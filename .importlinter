@@ -10,6 +10,14 @@ type = layers
 layers =
     domain.search | domain.planner | domain.tools | domain.graduation | domain.teacher | domain.reviews | domain.personalization
     domain.core
+# Allow cross-group TYPE_CHECKING imports for documented contract dependencies
+# (each is a type annotation behind `if TYPE_CHECKING:` — no runtime import).
+# See docs/superpowers/specs/2026-05-03-oopad-foundation-design.md §2.3.
+ignore_imports =
+    domain.planner.timetable_planner -> domain.graduation.tracker
+    domain.graduation.tracker -> domain.planner.timetable_version
+    domain.tools.enrollment_simulator -> domain.graduation.identity_profile
+    domain.personalization.calendar_sync -> domain.planner.timetable_version
 
 [importlinter:contract:no-django-in-domain]
 name = Pure domain must not depend on Django
