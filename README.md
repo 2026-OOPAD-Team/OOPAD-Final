@@ -49,3 +49,54 @@ python3 -m http.server 8766 --directory frontend
 4. 組員依 stub 填入 concrete 實作
 
 詳細分工與分層設計見 `期末Project規格.md` 的 Appendix A。
+
+## 組員快速上手
+
+### 1. Clone
+
+```bash
+git clone <repo-url> oopad-final
+cd oopad-final
+```
+
+### 2. 安裝依賴
+
+```bash
+# install uv if needed
+curl -LsSf https://astral.sh/uv/install.sh | sh
+uv sync
+```
+
+### 3. 啟動資料庫
+
+```bash
+docker compose up -d db
+uv run python manage.py migrate
+```
+
+### 4. 跑開發伺服器
+
+```bash
+uv run python manage.py runserver
+# → http://localhost:8000/
+```
+
+### 5. 找你負責的 UC
+
+- Group A（呂益鈞）：`domain/search/` + `apps/courses/`
+- Group B+D+F（黃以謙 + 張呈義）：`domain/planner/`、`domain/tools/` + `apps/planner/`
+- Group C（蔡政翰）：`domain/graduation/` + `apps/graduation/`
+- Group H（周星瑀）：`domain/teacher/` + `apps/teacher/`
+- Group E（待分配）：`domain/reviews/` + `apps/reviews/`
+- Group G（待分配）：`domain/personalization/` + `apps/personalization/`
+
+打開負責的 `domain/<group>/*.py`，找到 `raise NotImplementedError("UC-X 待 [你] 實作")`，刪掉 raise 寫實作。完成後 `uv run pytest -v` 全綠就可以開 PR。
+
+### 6. 跑測試
+
+```bash
+uv run pytest                # all tests
+uv run pytest --cov          # with coverage
+uv run lint-imports          # group isolation rules
+uv run ruff check .          # style + lint
+```
