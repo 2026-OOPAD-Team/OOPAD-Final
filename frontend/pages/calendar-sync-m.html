@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-Hant" data-primary="blue" data-accent="amber" data-radius="medium">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>N10m · Google Calendar 同步</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="../styles/tokens.css"/>
+<style>
+  body { width: 390px; height: 844px; overflow: hidden; }
+  .topbar { height: 56px; padding: 0 12px; display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--border); background: var(--bg-elevated); }
+  .scrollbody { height: calc(844px - 56px - 64px); overflow-y: auto; padding: 12px; }
+  .bottom-tab { height: 64px; border-top: 1px solid var(--border); background: var(--bg-elevated); display: flex; }
+  .bt-item { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 10px; color: var(--text-muted); }
+  .bt-item[data-active="true"] { color: var(--primary-700); }
+  .toggle { position:relative; width:42px; height:24px; border-radius:999px; background:var(--border-strong); cursor:pointer; transition:.15s; flex-shrink:0; }
+  .toggle[data-on="true"] { background:var(--primary-700); }
+  .toggle::after { content:''; position:absolute; top:2px; left:2px; width:20px; height:20px; border-radius:50%; background:white; transition:.15s; }
+  .toggle[data-on="true"]::after { left:20px; }
+  .row { display:flex; align-items:center; justify-content:space-between; padding:14px 12px; gap:10px; border-bottom:1px solid var(--border); }
+  .badge-conn { background:var(--success-50); color:var(--success-700); padding:3px 8px; border-radius:999px; font-size:11px; font-weight:600; display:inline-flex; align-items:center; gap:4px; }
+  [data-theme="dark"] .badge-conn { background:rgba(46,160,67,.15); color:#7ee2a8; }
+  .dot { width:6px; height:6px; border-radius:50%; background:var(--success-500); }
+</style>
+</head>
+<body data-screen-label="N10m Calendar Sync">
+<div class="topbar">
+  <button class="btn btn-ghost btn-sm" id="back"></button>
+  <p class="text-[14px] font-semibold flex-1">行事曆同步</p>
+</div>
+<div class="scrollbody">
+  <div class="app-card p-4 mb-3" style="background:var(--primary-50); border-color:rgba(58,97,144,.25)">
+    <div class="flex items-center gap-3">
+      <div class="w-10 h-10 rounded-full flex items-center justify-center text-[20px]" style="background:white">📅</div>
+      <div class="flex-1">
+        <p class="text-[13px] font-semibold">Google Calendar</p>
+        <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">b09****@ntu.edu.tw</p>
+      </div>
+      <span class="badge-conn"><span class="dot"></span>已連接</span>
+    </div>
+    <p class="text-[10.5px] mt-3 px-0.5" style="color:var(--text-muted)">最近同步：今天 14:32 · 23 項事件</p>
+  </div>
+
+  <p class="text-[11px] font-semibold mb-1.5 px-1" style="color:var(--text-muted)">同步內容</p>
+  <div class="app-card p-0 mb-3 overflow-hidden">
+    <div class="row">
+      <div>
+        <p class="text-[12.5px] font-medium">每週固定上課時段</p>
+        <p class="text-[10.5px] mt-0.5" style="color:var(--text-muted)">8 門課 · 跨整學期</p>
+      </div>
+      <div class="toggle" data-on="true"></div>
+    </div>
+    <div class="row">
+      <div>
+        <p class="text-[12.5px] font-medium">作業繳交期限</p>
+        <p class="text-[10.5px] mt-0.5" style="color:var(--text-muted)">提前 1 天通知</p>
+      </div>
+      <div class="toggle" data-on="true"></div>
+    </div>
+    <div class="row">
+      <div>
+        <p class="text-[12.5px] font-medium">期中 / 期末考</p>
+        <p class="text-[10.5px] mt-0.5" style="color:var(--text-muted)">提前 1 週通知</p>
+      </div>
+      <div class="toggle" data-on="true"></div>
+    </div>
+    <div class="row" style="border:none">
+      <div>
+        <p class="text-[12.5px] font-medium">調補課公告</p>
+        <p class="text-[10.5px] mt-0.5" style="color:var(--text-muted)">教師發布即同步</p>
+      </div>
+      <div class="toggle" data-on="false"></div>
+    </div>
+  </div>
+
+  <p class="text-[11px] font-semibold mb-1.5 px-1" style="color:var(--text-muted)">事件命名</p>
+  <div class="app-card p-3 mb-3 space-y-2">
+    <label class="flex items-start gap-2 cursor-pointer">
+      <input type="radio" name="nm" checked class="mt-1"/>
+      <div>
+        <p class="text-[12.5px] font-medium">課程名稱</p>
+        <p class="text-[10.5px] font-mono mt-0.5" style="color:var(--text-muted)">作業系統</p>
+      </div>
+    </label>
+    <label class="flex items-start gap-2 cursor-pointer">
+      <input type="radio" name="nm" class="mt-1"/>
+      <div>
+        <p class="text-[12.5px] font-medium">課程編號 + 名稱</p>
+        <p class="text-[10.5px] font-mono mt-0.5" style="color:var(--text-muted)">CSIE3110 作業系統</p>
+      </div>
+    </label>
+    <label class="flex items-start gap-2 cursor-pointer">
+      <input type="radio" name="nm" class="mt-1"/>
+      <div>
+        <p class="text-[12.5px] font-medium">名稱 + 教室</p>
+        <p class="text-[10.5px] font-mono mt-0.5" style="color:var(--text-muted)">作業系統 @ 資 207</p>
+      </div>
+    </label>
+  </div>
+
+  <button class="btn btn-secondary w-full">立即重新同步</button>
+</div>
+<div class="bottom-tab">
+  <a class="bt-item"><span id="i1"></span>搜尋</a>
+  <a class="bt-item"><span id="i2"></span>課表</a>
+  <a class="bt-item"><span id="i3"></span>畢業</a>
+  <a class="bt-item"><span id="i4"></span>評價</a>
+  <a class="bt-item" data-active="true"><span id="i5"></span>個人</a>
+</div>
+<script src="../js/icons.js"></script>
+<script>
+document.getElementById('back').innerHTML = window.icon('chevLeft','w-5 h-5');
+['i1','i2','i3','i4','i5'].forEach((id,i)=>{
+  document.getElementById(id).innerHTML = window.icon(['search','cal','cap','star','user'][i],'w-5 h-5');
+  document.getElementById(id).parentElement.append(['搜尋','課表','畢業','評價','個人'][i]);
+});
+document.querySelectorAll('.toggle').forEach(t => t.onclick = () => t.dataset.on = t.dataset.on==='true'?'false':'true');
+</script>
+</body>
+</html>

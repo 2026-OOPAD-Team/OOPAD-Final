@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh-Hant" data-primary="blue" data-accent="amber" data-radius="medium">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>X7 · iPad 平板版</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="../styles/tokens.css"/>
+<style>
+  body { width: 1024px; height: 1366px; overflow: hidden; }
+  .ipad-status { height: 24px; padding: 0 22px; display:flex; align-items:center; justify-content:space-between; font-size:12px; background: var(--bg); }
+  .topbar { height: 56px; padding: 0 20px; display:flex; align-items:center; gap:16px; border-bottom:1px solid var(--border); background:var(--bg-elevated); }
+  .sidebar { width: 240px; border-right: 1px solid var(--border); background: var(--bg-elevated); padding: 16px 12px; height: calc(1366px - 24px - 56px); overflow-y:auto; }
+  .nav-item { display:flex; align-items:center; gap:10px; padding:10px 12px; border-radius: 8px; font-size:13.5px; color:var(--text-muted); cursor:pointer; }
+  .nav-item:hover { background: var(--bg-hover); color:var(--text); }
+  .nav-item[data-on="true"] { background: var(--primary-50); color: var(--primary-700); font-weight:600; }
+  [data-theme="dark"] .nav-item[data-on="true"] { background: rgba(58,97,144,.18); color:#cfe1f5;}
+  .main { flex: 1; padding: 22px; height: calc(1366px - 24px - 56px); overflow-y:auto; }
+  .sched-grid { display:grid; grid-template-columns: 50px repeat(5,1fr); gap:0; border:1px solid var(--border); border-radius: 8px; overflow:hidden; background:var(--bg-elevated); }
+  .sched-grid > div { border-right:1px solid var(--border); border-bottom:1px solid var(--border); min-height:60px; padding:4px; }
+  .sched-h { background: var(--bg-subtle); text-align:center; font-size:11px; font-weight:600; color:var(--text-muted); padding:8px 4px; min-height: 32px !important; }
+  .blk { border-radius: 4px; padding:6px 8px; height:100%; font-size:11px; font-weight:600; }
+  .b1 { background: rgba(58,97,144,.18); color:#1e3a5f; border-left:3px solid var(--primary-500);}
+  .b2 { background: rgba(217,119,6,.18); color:var(--accent-700); border-left:3px solid var(--accent-500);}
+  .b3 { background: rgba(46,160,67,.16); color:var(--success-600); border-left:3px solid var(--success-500);}
+  .b4 { background: rgba(220,38,38,.14); color:var(--danger-500); border-left:3px solid var(--danger-500);}
+  [data-theme="dark"] .b1 { color:#cfe1f5;}
+  .panel { background: var(--bg-elevated); border:1px solid var(--border); border-radius:10px; padding:14px; }
+</style>
+</head>
+<body data-screen-label="X7 iPad · 平板主畫面">
+
+<div class="ipad-status">
+  <span style="font-weight:600">14:32</span>
+  <div style="display:flex; gap:5px; align-items:center">
+    <span>📶</span><span>📡</span><span>🔋 88%</span>
+  </div>
+</div>
+
+<div class="topbar">
+  <div style="width:36px; height:36px; border-radius:8px; background:linear-gradient(135deg,var(--primary-500),var(--primary-700)); color:white; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:16px">師</div>
+  <div>
+    <p class="text-[15px] font-semibold">NTNU 智慧排課</p>
+    <p class="text-[11px]" style="color:var(--text-muted)">114-2 · 加退選中</p>
+  </div>
+  <div class="flex-1 max-w-[420px] ml-6">
+    <input class="w-full px-3 py-2 border rounded-md text-[13px]" style="border-color:var(--border); background:var(--bg-subtle)" placeholder="🔍 搜尋課程、教師、學程…"/>
+  </div>
+  <button class="btn btn-ghost btn-sm">🔔 7</button>
+  <div style="width:32px; height:32px; border-radius:50%; background:var(--primary-500); color:white; display:flex; align-items:center; justify-content:center; font-weight:600; font-size:12px">王</div>
+</div>
+
+<div style="display:flex">
+  <aside class="sidebar">
+    <p class="text-[10.5px] font-semibold mb-2 px-2" style="color:var(--text-muted); letter-spacing:.04em">主要功能</p>
+    <div class="nav-item" data-on="true">📅 我的課表</div>
+    <div class="nav-item">🔍 搜尋課程</div>
+    <div class="nav-item">⊞ 並排比較</div>
+    <div class="nav-item">💾 我的方案 <span class="ml-auto badge">3</span></div>
+
+    <p class="text-[10.5px] font-semibold mb-2 mt-4 px-2" style="color:var(--text-muted); letter-spacing:.04em">規劃</p>
+    <div class="nav-item">🎓 畢業儀表板</div>
+    <div class="nav-item">📊 四年預排</div>
+    <div class="nav-item">↗ 學分抵免</div>
+
+    <p class="text-[10.5px] font-semibold mb-2 mt-4 px-2" style="color:var(--text-muted); letter-spacing:.04em">社群</p>
+    <div class="nav-item">⭐ 評價瀏覽</div>
+    <div class="nav-item">📝 徵文榜</div>
+    <div class="nav-item">👨‍🏫 教師檔案</div>
+
+    <p class="text-[10.5px] font-semibold mb-2 mt-4 px-2" style="color:var(--text-muted); letter-spacing:.04em">個人</p>
+    <div class="nav-item">📅 Calendar 同步</div>
+    <div class="nav-item">🎨 主題商店</div>
+    <div class="nav-item">⚙ 設定</div>
+  </aside>
+
+  <main class="main">
+    <div class="flex items-end justify-between mb-4">
+      <div>
+        <p class="text-[11px]" style="color:var(--text-muted); font-family:var(--font-mono)">114-2 · 方案 B (平衡型)</p>
+        <h1 class="text-[24px] font-bold">我的課表</h1>
+        <p class="text-[12px] mt-0.5" style="color:var(--text-muted)">17 學分 · <span style="color:var(--success-600)">無衝堂</span> · 預估 GPA 3.7</p>
+      </div>
+      <div class="flex gap-2">
+        <button class="btn btn-secondary btn-sm">↶ Undo</button>
+        <button class="btn btn-secondary btn-sm">↷ Redo</button>
+        <button class="btn btn-primary btn-sm">+ 加入課程</button>
+      </div>
+    </div>
+
+    <!-- Schedule grid -->
+    <div class="sched-grid mb-4">
+      <div class="sched-h"></div>
+      <div class="sched-h">一</div>
+      <div class="sched-h">二</div>
+      <div class="sched-h">三</div>
+      <div class="sched-h">四</div>
+      <div class="sched-h">五</div>
+
+      <div class="sched-h" style="display:flex; align-items:center; justify-content:center">2</div>
+      <div></div><div><div class="blk b1">資料結構<br/><span style="opacity:.7; font-weight:400">資 207</span></div></div><div></div><div><div class="blk b1">資料結構<br/><span style="opacity:.7; font-weight:400">資 207</span></div></div><div></div>
+
+      <div class="sched-h" style="display:flex; align-items:center; justify-content:center">3</div>
+      <div></div><div><div class="blk b1">資料結構</div></div><div><div class="blk b2">線性代數</div></div><div><div class="blk b1">資料結構</div></div><div><div class="blk b2">線性代數</div></div>
+
+      <div class="sched-h" style="display:flex; align-items:center; justify-content:center">5</div>
+      <div><div class="blk b3">演算法<br/><span style="opacity:.7; font-weight:400">資 102</span></div></div><div></div><div><div class="blk b3">演算法</div></div><div><div class="blk b4">作業系統<br/><span style="opacity:.7; font-weight:400">綜 401</span></div></div><div></div>
+
+      <div class="sched-h" style="display:flex; align-items:center; justify-content:center">6</div>
+      <div><div class="blk b3">演算法</div></div><div></div><div><div class="blk b3">演算法</div></div><div><div class="blk b4">作業系統</div></div><div></div>
+
+      <div class="sched-h" style="display:flex; align-items:center; justify-content:center">7</div>
+      <div></div><div></div><div><div class="blk b2">藝術與生活<br/><span style="opacity:.7; font-weight:400">通 105</span></div></div><div></div><div></div>
+
+      <div class="sched-h" style="display:flex; align-items:center; justify-content:center">8</div>
+      <div></div><div></div><div><div class="blk b2">藝術與生活</div></div><div></div><div></div>
+    </div>
+
+    <!-- Bottom panels -->
+    <div class="grid grid-cols-2 gap-3">
+      <div class="panel">
+        <div class="flex items-center justify-between mb-2">
+          <p class="text-[13px] font-semibold">畢業進度</p>
+          <span class="text-[11px]" style="color:var(--text-muted)">76%</span>
+        </div>
+        <div style="height:8px; background:var(--bg-subtle); border-radius:999px; overflow:hidden">
+          <div style="width:76%; height:100%; background:linear-gradient(90deg,var(--primary-500),var(--primary-700));"></div>
+        </div>
+        <p class="text-[11.5px] mt-2" style="color:var(--text-muted)">已修 88 / 128 學分 · 還缺 1 必修、4 通識、3 系選</p>
+      </div>
+      <div class="panel">
+        <p class="text-[13px] font-semibold mb-2">本週通知 (3)</p>
+        <p class="text-[12px]" style="color:var(--text-muted)">📋 林教授調整作業系統課綱</p>
+        <p class="text-[12px] mt-1" style="color:var(--text-muted)">+ 機器學習導論 加簽成功</p>
+        <p class="text-[12px] mt-1" style="color:var(--text-muted)">⭐ 評論獲 23 讚 +50 點</p>
+      </div>
+    </div>
+  </main>
+</div>
+
+</body>
+</html>

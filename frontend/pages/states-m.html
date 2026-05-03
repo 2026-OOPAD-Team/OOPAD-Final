@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-Hant" data-primary="blue" data-accent="amber" data-radius="medium">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>X3m · 狀態合集</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="../styles/tokens.css"/>
+<style>
+  body { width: 390px; height: 844px; overflow-y: auto; background: var(--bg); padding: 16px; }
+  .state-card { background: var(--bg-elevated); border:1px solid var(--border); border-radius: 12px; overflow: hidden; margin-bottom: 12px;}
+  .state-head { padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--bg-subtle); display:flex; align-items:center; justify-content:space-between; font-size:10.5px; }
+  .state-body { padding: 22px 18px; min-height: 180px; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; }
+  .empty-art { width: 64px; height: 64px; border-radius: 14px; background: var(--primary-50); display:flex; align-items:center; justify-content:center; font-size:26px; margin-bottom: 10px; }
+  [data-theme="dark"] .empty-art { background: rgba(58,97,144,.18); }
+  .err-art { width: 64px; height: 64px; border-radius: 14px; background: var(--danger-50); color:var(--danger-500); display:flex; align-items:center; justify-content:center; font-size:26px; margin-bottom: 10px; }
+  [data-theme="dark"] .err-art { background: rgba(220,38,38,.15); }
+  .skeleton { background: linear-gradient(90deg, var(--bg-subtle) 0%, var(--bg-hover) 50%, var(--bg-subtle) 100%); background-size: 200% 100%; animation: skel 1.4s infinite; border-radius: 4px; }
+  @keyframes skel { 0% { background-position: 200% 0 } 100% { background-position: -200% 0 } }
+  .spinner { width: 28px; height: 28px; border: 3px solid var(--bg-subtle); border-top-color: var(--primary-700); border-radius: 50%; animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg) } }
+</style>
+</head>
+<body data-screen-label="X3m States · 邊界狀態 (行動)">
+<p class="text-[10.5px] mb-1" style="color: var(--text-muted); font-family: var(--font-mono); letter-spacing:.04em;">X3m · UI STATES (MOBILE)</p>
+<h1 class="text-[18px] font-bold mb-3">空 / 載入 / 錯誤</h1>
+
+<p class="text-[11px] font-semibold mb-2" style="color:var(--text-muted); letter-spacing:.04em">EMPTY</p>
+<div class="state-card">
+  <div class="state-head"><span class="font-mono">/search?q=量子</span><span class="badge">空</span></div>
+  <div class="state-body">
+    <div class="empty-art">🔍</div>
+    <p class="text-[14px] font-semibold">找不到符合的課</p>
+    <p class="text-[11.5px] mt-1" style="color:var(--text-muted)">調整篩選條件或試 AI 搜尋</p>
+    <button class="btn btn-primary btn-sm mt-3" style="width:100%; max-width:240px">改用 AI 搜尋</button>
+  </div>
+</div>
+<div class="state-card">
+  <div class="state-head"><span class="font-mono">/my-schedules</span><span class="badge">首次</span></div>
+  <div class="state-body">
+    <div class="empty-art">📅</div>
+    <p class="text-[14px] font-semibold">還沒有任何方案</p>
+    <p class="text-[11.5px] mt-1" style="color:var(--text-muted)">建立第一個方案，或從模板開始</p>
+    <button class="btn btn-primary btn-sm mt-3" style="width:100%; max-width:240px">+ 建立方案</button>
+  </div>
+</div>
+
+<p class="text-[11px] font-semibold mt-4 mb-2" style="color:var(--text-muted); letter-spacing:.04em">LOADING</p>
+<div class="state-card">
+  <div class="state-head"><span class="font-mono">骨架載入</span><span class="badge">推薦</span></div>
+  <div class="state-body" style="padding: 16px;">
+    <div class="space-y-3 w-full">
+      <div style="display:flex; gap:10px; align-items:center">
+        <div class="skeleton" style="width:42px; height:42px; border-radius:6px"></div>
+        <div style="flex:1">
+          <div class="skeleton" style="width:75%; height:13px; margin-bottom:7px"></div>
+          <div class="skeleton" style="width:50%; height:10px"></div>
+        </div>
+      </div>
+      <div style="display:flex; gap:10px; align-items:center">
+        <div class="skeleton" style="width:42px; height:42px; border-radius:6px"></div>
+        <div style="flex:1">
+          <div class="skeleton" style="width:65%; height:13px; margin-bottom:7px"></div>
+          <div class="skeleton" style="width:45%; height:10px"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="state-card">
+  <div class="state-head"><span class="font-mono">spinner</span><span class="badge">短暫</span></div>
+  <div class="state-body">
+    <div class="spinner mb-3"></div>
+    <p class="text-[13px] font-semibold">正在計算最佳方案…</p>
+    <p class="text-[10.5px] mt-1" style="color:var(--text-muted)">已組合 1,238 種，再 4 秒</p>
+    <div class="mt-2" style="width: 80%; height: 4px; background:var(--bg-subtle); border-radius:999px; overflow:hidden">
+      <div style="width:62%; height:100%; background:var(--primary-700);"></div>
+    </div>
+  </div>
+</div>
+
+<p class="text-[11px] font-semibold mt-4 mb-2" style="color:var(--text-muted); letter-spacing:.04em">ERROR</p>
+<div class="state-card">
+  <div class="state-head"><span class="font-mono">network</span><span class="badge" style="background:var(--danger-100); color:var(--danger-600)">無網路</span></div>
+  <div class="state-body">
+    <div class="err-art">📡</div>
+    <p class="text-[14px] font-semibold">網路連線中斷</p>
+    <p class="text-[11.5px] mt-1" style="color:var(--text-muted)">已快取的課表仍可瀏覽</p>
+    <div class="flex gap-2 mt-3 w-full">
+      <button class="btn btn-secondary btn-sm flex-1">離線模式</button>
+      <button class="btn btn-primary btn-sm flex-1">重試</button>
+    </div>
+  </div>
+</div>
+<div class="state-card">
+  <div class="state-head"><span class="font-mono">503</span><span class="badge" style="background:var(--danger-100); color:var(--danger-600)">伺服器</span></div>
+  <div class="state-body">
+    <div class="err-art">⚠</div>
+    <p class="text-[14px] font-semibold">系統暫時無法回應</p>
+    <p class="text-[11.5px] mt-1" style="color:var(--text-muted)">錯誤代碼 <span class="font-mono">503-SCH-A1</span></p>
+    <button class="btn btn-primary btn-sm mt-3" style="width:100%; max-width:240px">重試</button>
+  </div>
+</div>
+</body>
+</html>

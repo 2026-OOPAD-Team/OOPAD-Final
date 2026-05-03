@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>NTNU CourseHub · Design Canvas</title>
+<title>NTNU 智慧排課 · Design Canvas</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
 <script src="https://cdn.tailwindcss.com"></script>
 <link rel="stylesheet" href="styles/tokens.css"/>
@@ -16,7 +16,7 @@
   body { background: var(--dc-canvas-bg); }
   .iframe-board { width: 100%; height: 100%; border: 0; display: block; background: var(--dc-iframe-bg); border-radius: var(--radius); }
   /* dc-card border in dark so artboards lift off canvas */
-  [data-theme="dark"] .dc-card { box-shadow: 0 1px 3px rgba(0,0,0,.5), 0 8px 24px rgba(0,0,0,.35) !important; }
+  [data-theme="dark"] .dc-card { box-shadow: 0 1px 3px rgba(0,0,0,.5), 0 8px 24px rgba(0,0,0,.35) !important; background: var(--dc-iframe-bg) !important; }
   [data-theme="dark"] .dc-labeltext { color: #cdd1da; }
   [data-theme="dark"] .dc-labeltext:hover { background: rgba(255,255,255,.06) !important; }
   [data-theme="dark"] .dc-grip:hover { background: rgba(255,255,255,.08) !important; }
@@ -38,7 +38,7 @@ const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
   "radius": "soft",
   "showHotmap": false,
   "density": "compact",
-  "dark": true
+  "dark": false
 }/*EDITMODE-END*/;
 
 function Frame({ src, w, h }) {
@@ -87,7 +87,7 @@ function App() {
 
   return (
     <>
-      <DesignCanvas title="NTNU CourseHub · 師大選課平台">
+      <DesignCanvas title="NTNU 智慧排課 · 師大選課平台">
         <DCSection id="brand" title="00 · 設計系統">
           <DCArtboard id="ds" label="Design System · Tokens · Components" width={1440} height={2400}>
             <Frame src="pages/design-system.html" w={1440} h={2400}/>
@@ -136,6 +136,150 @@ function App() {
           </DCArtboard>
           <DCArtboard id="d-home" label="P0 · 首頁 / 儀表板" width={1440} height={1100}>
             <Frame src="pages/home.html" w={1440} h={1100}/>
+          </DCArtboard>
+        </DCSection>
+
+        <DCSection id="new-smart-search" title="03 · 智慧搜尋 (補頁)" subtitle="UC-2 · LLM 解析自然語言為 filter chip">
+          <DCArtboard id="d-nl" label="N1 · 自然語言搜尋" width={1440} height={1100}>
+            <Frame src="pages/search-nl.html" w={1440} h={1100}/>
+          </DCArtboard>
+          <DCArtboard id="m-nl" label="N1m · 自然語言搜尋" width={390} height={844}>
+            <Frame src="pages/search-nl-m.html" w={390} h={844}/>
+          </DCArtboard>
+        </DCSection>
+
+        <DCSection id="new-planner-tools" title="04 · 排課工具 (補頁)" subtitle="UC-5 / UC-9 / UC-10 / UC-14 / UC-15">
+          <DCArtboard id="d-edit" label="N2 · 編輯 + Undo/Redo 歷史" width={1440} height={1100}>
+            <Frame src="pages/planner-edit.html" w={1440} h={1100}/>
+          </DCArtboard>
+          <DCArtboard id="d-fouryear" label="N3 · 四年預排" width={1440} height={1100}>
+            <Frame src="pages/planner-four-year.html" w={1440} h={1100}/>
+          </DCArtboard>
+          <DCArtboard id="m-fouryear" label="N3m · 四年預排 (點選 Modal)" width={390} height={844}>
+            <Frame src="pages/planner-four-year-m.html" w={390} h={844}/>
+          </DCArtboard>
+          <DCArtboard id="d-edit2" label="N2 · 編輯 + Undo/Redo (補)" width={1440} height={1100}>
+            <Frame src="pages/planner-edit.html" w={1440} h={1100}/>
+          </DCArtboard>
+          <DCArtboard id="m-edit" label="N2m · 編輯歷史" width={390} height={844}>
+            <Frame src="pages/planner-edit-m.html" w={390} h={844}/>
+          </DCArtboard>
+          <DCArtboard id="d-empty" label="N4 · 空堂推薦" width={1440} height={1100}>
+            <Frame src="pages/planner-empty-slots.html" w={1440} h={1100}/>
+          </DCArtboard>
+          <DCArtboard id="m-empty" label="N4m · 空堂推薦" width={390} height={844}>
+            <Frame src="pages/planner-empty-slots-m.html" w={390} h={844}/>
+          </DCArtboard>
+          <DCArtboard id="d-sim" label="N5 · 登記選課模擬" width={1440} height={1100}>
+            <Frame src="pages/planner-simulate.html" w={1440} h={1100}/>
+          </DCArtboard>
+          <DCArtboard id="m-sim" label="N5m · 登記模擬" width={390} height={844}>
+            <Frame src="pages/planner-simulate-m.html" w={390} h={844}/>
+          </DCArtboard>
+          <DCArtboard id="d-email" label="N6 · 加簽信模板" width={1440} height={1100}>
+            <Frame src="pages/planner-email.html" w={1440} h={1100}/>
+          </DCArtboard>
+          <DCArtboard id="m-email" label="N6m · 加簽信" width={390} height={844}>
+            <Frame src="pages/planner-email-m.html" w={390} h={844}/>
+          </DCArtboard>
+        </DCSection>
+
+        <DCSection id="new-graduation" title="05 · 畢業規劃 (補頁)" subtitle="UC-7 / UC-8">
+          <DCArtboard id="d-feas" label="N7 · 目標畢業可行性" width={1440} height={1300}>
+            <Frame src="pages/graduation-feasibility.html" w={1440} h={1300}/>
+          </DCArtboard>
+          <DCArtboard id="m-feas" label="N7m · 提前畢業可行性" width={390} height={844}>
+            <Frame src="pages/graduation-feasibility-m.html" w={390} h={844}/>
+          </DCArtboard>
+          <DCArtboard id="d-prog" label="N8 · 相似學程推薦" width={1440} height={1100}>
+            <Frame src="pages/graduation-programs.html" w={1440} h={1100}/>
+          </DCArtboard>
+          <DCArtboard id="m-prog" label="N8m · 相似學程" width={390} height={844}>
+            <Frame src="pages/graduation-programs-m.html" w={390} h={844}/>
+          </DCArtboard>
+        </DCSection>
+
+        <DCSection id="new-reviews" title="06 · 評價 (補頁)" subtitle="UC-13 · 徵文榜">
+          <DCArtboard id="d-wanted" label="N9 · 徵文榜" width={1440} height={1400}>
+            <Frame src="pages/reviews-wanted.html" w={1440} h={1400}/>
+          </DCArtboard>
+          <DCArtboard id="m-wanted" label="N9m · 徵文榜" width={390} height={844}>
+            <Frame src="pages/reviews-wanted-m.html" w={390} h={844}/>
+          </DCArtboard>
+        </DCSection>
+
+        <DCSection id="new-personal" title="07 · 個人化 (補頁)" subtitle="UC-16 / UC-17">
+          <DCArtboard id="d-cal" label="N10 · Google Calendar 同步" width={1440} height={1100}>
+            <Frame src="pages/calendar-sync.html" w={1440} h={1100}/>
+          </DCArtboard>
+          <DCArtboard id="m-cal" label="N10m · Calendar 同步" width={390} height={844}>
+            <Frame src="pages/calendar-sync-m.html" w={390} h={844}/>
+          </DCArtboard>
+          <DCArtboard id="d-themes" label="N11 · 課表主題商店" width={1440} height={1100}>
+            <Frame src="pages/themes.html" w={1440} h={1100}/>
+          </DCArtboard>
+          <DCArtboard id="m-themes" label="N11m · 主題商店" width={390} height={844}>
+            <Frame src="pages/themes-m.html" w={390} h={844}/>
+          </DCArtboard>
+        </DCSection>
+
+        <DCSection id="new-extras" title="09 · 補強：登入 / Onboarding / 通知 / 狀態 / 結帳 / Flow / iPad" subtitle="X 系列 · 全產品所需的進入點與輔助頁">
+          <DCArtboard id="x-flow" label="X6 · User Flow Map (整體)" width={1320} height={1100}>
+            <Frame src="pages/user-flow.html" w={1320} h={1100}/>
+          </DCArtboard>
+          <DCArtboard id="x-auth" label="X1 · 登入 / 註冊" width={1100} height={1100}>
+            <Frame src="pages/auth.html" w={1100} h={1100}/>
+          </DCArtboard>
+          <DCArtboard id="x-auth-m" label="X1m · 登入 (行動)" width={390} height={844}>
+            <Frame src="pages/auth-m.html" w={390} h={844}/>
+          </DCArtboard>
+          <DCArtboard id="x-onb" label="X2 · 首次登入 Onboarding" width={1100} height={1100}>
+            <Frame src="pages/onboarding.html" w={1100} h={1100}/>
+          </DCArtboard>
+          <DCArtboard id="x-onb-m" label="X2m · Onboarding (行動)" width={390} height={844}>
+            <Frame src="pages/onboarding-m.html" w={390} h={844}/>
+          </DCArtboard>
+          <DCArtboard id="x-states" label="X3 · 空 / 載入 / 錯誤 狀態" width={1320} height={1100}>
+            <Frame src="pages/states.html" w={1320} h={1100}/>
+          </DCArtboard>
+          <DCArtboard id="x-states-m" label="X3m · 狀態合集 (行動)" width={390} height={1480}>
+            <Frame src="pages/states-m.html" w={390} h={1480}/>
+          </DCArtboard>
+          <DCArtboard id="x-notif" label="X4 · 通知中心" width={820} height={1100}>
+            <Frame src="pages/notifications.html" w={820} h={1100}/>
+          </DCArtboard>
+          <DCArtboard id="x-notif-m" label="X4m · 通知中心 (行動)" width={390} height={844}>
+            <Frame src="pages/notifications-m.html" w={390} h={844}/>
+          </DCArtboard>
+          <DCArtboard id="x-checkout" label="X5 · 點數 / 付費 結帳 Modal" width={1200} height={1000}>
+            <Frame src="pages/checkout.html" w={1200} h={1000}/>
+          </DCArtboard>
+          <DCArtboard id="x-checkout-m" label="X5m · 結帳 Bottom Sheet (行動)" width={390} height={844}>
+            <Frame src="pages/checkout-m.html" w={390} h={844}/>
+          </DCArtboard>
+          <DCArtboard id="x-ipad" label="X7 · iPad 平板版主畫面" width={1024} height={1366}>
+            <Frame src="pages/ipad.html" w={1024} h={1366}/>
+          </DCArtboard>
+        </DCSection>
+
+        <DCSection id="new-teacher" title="08 · 教師端 (補頁)" subtitle="UC-18 / UC-19 + 教師對外檔案">
+          <DCArtboard id="d-tcedit" label="N12 · 課程資訊編輯" width={1440} height={1500}>
+            <Frame src="pages/teacher-course-edit.html" w={1440} h={1500}/>
+          </DCArtboard>
+          <DCArtboard id="m-tcedit" label="N12m · 課程編輯" width={390} height={844}>
+            <Frame src="pages/teacher-course-edit-m.html" w={390} h={844}/>
+          </DCArtboard>
+          <DCArtboard id="d-tsyl" label="N13 · 課綱調整公告" width={1440} height={1300}>
+            <Frame src="pages/teacher-syllabus.html" w={1440} h={1300}/>
+          </DCArtboard>
+          <DCArtboard id="m-tsyl" label="N13m · 課綱調整" width={390} height={844}>
+            <Frame src="pages/teacher-syllabus-m.html" w={390} h={844}/>
+          </DCArtboard>
+          <DCArtboard id="d-tpub" label="N14 · 教師檔案 (學生視角)" width={1440} height={1500}>
+            <Frame src="pages/teacher-public.html" w={1440} h={1500}/>
+          </DCArtboard>
+          <DCArtboard id="m-tpub" label="N14m · 教師檔案" width={390} height={844}>
+            <Frame src="pages/teacher-public-m.html" w={390} h={844}/>
           </DCArtboard>
         </DCSection>
 

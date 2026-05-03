@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="zh-Hant" data-primary="blue" data-accent="amber" data-radius="medium">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>N2 · 課表編輯 (Undo/Redo)</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="../styles/tokens.css"/>
+<style>
+  .grid-schedule { display: grid; grid-template-columns: 36px repeat(5, 1fr); gap: 0; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--bg-elevated); }
+  .gs-cell { border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); min-height: 40px; position: relative; padding: 3px; }
+  .gs-cell:last-child { border-right: none; }
+  .gs-head { background: var(--bg-subtle); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; color: var(--text-muted); }
+  .gs-block { font-size: 11px; font-weight: 600; padding: 4px 5px; border-radius: 4px; line-height: 1.2; height: 100%; }
+  .hist-row { display: flex; gap: 10px; align-items: flex-start; padding: 8px 12px; border-radius: var(--radius); cursor: pointer; transition: background .12s; position: relative; }
+  .hist-row:hover { background: var(--bg-hover); }
+  .hist-row[data-current="true"] { background: var(--primary-50); }
+  [data-theme="dark"] .hist-row[data-current="true"] { background: rgba(96,150,210,.14); }
+  .hist-row[data-future="true"] { opacity: .45; }
+  .hist-marker { width: 18px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; padding-top: 4px; }
+  .hist-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--border-strong); border: 2px solid var(--bg-elevated); position: relative; z-index: 1; }
+  .hist-row[data-current="true"] .hist-dot { background: var(--primary-700); transform: scale(1.3); box-shadow: 0 0 0 3px var(--primary-100); }
+  .hist-row[data-action="add"] .hist-dot { background: var(--success-500); }
+  .hist-row[data-action="remove"] .hist-dot { background: var(--danger-500); }
+  .hist-line { width: 2px; flex: 1; background: var(--border); margin-top: 2px; min-height: 14px; }
+  .hist-row:last-child .hist-line { display: none; }
+</style>
+</head>
+<body data-screen-label="N2 Planner Edit · 編輯歷史">
+
+<div id="nav-bar" class="hot" data-hot="top-nav"></div>
+
+<div class="max-w-[1400px] mx-auto px-6 py-5">
+  <div class="flex items-baseline justify-between mb-1">
+    <div class="flex items-baseline gap-3">
+      <h1 class="text-[22px] font-bold tracking-tight">課表編輯：方案 B · 平衡型</h1>
+      <span class="badge">草稿</span>
+    </div>
+    <span class="text-xs font-mono" style="color: var(--text-muted)">N2 · UC-5</span>
+  </div>
+  <p class="text-sm mb-4" style="color: var(--text-muted)">右側歷史紀錄記下每一步操作，點任一步驟回到該狀態；綠點＝加入、紅點＝移除。</p>
+
+  <!-- toolbar -->
+  <div class="flex items-center justify-between mb-3 hot" data-hot="toolbar">
+    <div class="flex items-center gap-1">
+      <button class="btn btn-secondary btn-sm" id="undo-btn">
+        <span id="undo-i"></span> Undo
+        <span class="kbd ml-2">⌘</span><span class="kbd">Z</span>
+      </button>
+      <button class="btn btn-secondary btn-sm" id="redo-btn" aria-disabled="true">
+        Redo <span id="redo-i"></span>
+        <span class="kbd ml-2">⇧⌘</span><span class="kbd">Z</span>
+      </button>
+      <div style="width: 1px; height: 20px; background: var(--border); margin: 0 8px;"></div>
+      <button class="btn btn-ghost btn-sm">加入課程</button>
+      <button class="btn btn-ghost btn-sm">移除</button>
+      <button class="btn btn-ghost btn-sm">複製方案</button>
+    </div>
+    <div class="flex items-center gap-2 text-xs" style="color: var(--text-muted)">
+      <span>步驟 <strong style="color: var(--text)">7</strong> / 10</span>
+      <span>·</span>
+      <span>17 學分</span>
+      <span>·</span>
+      <span style="color: var(--success-600)">無衝堂</span>
+      <button class="btn btn-primary btn-sm ml-2">儲存方案</button>
+    </div>
+  </div>
+
+  <div class="grid gap-5" style="grid-template-columns: 1fr 320px;">
+    <!-- LEFT: schedule grid -->
+    <main class="min-w-0">
+      <div class="app-card p-4 hot" data-hot="schedule">
+        <div class="grid-schedule">
+          <div class="gs-cell gs-head"></div>
+          <div class="gs-cell gs-head">週一</div>
+          <div class="gs-cell gs-head">週二</div>
+          <div class="gs-cell gs-head">週三</div>
+          <div class="gs-cell gs-head">週四</div>
+          <div class="gs-cell gs-head">週五</div>
+
+          <!-- rows: just 1-10 for compactness -->
+          <!-- p1 -->
+          <div class="gs-cell gs-head">1</div><div class="gs-cell"></div><div class="gs-cell"></div><div class="gs-cell"></div><div class="gs-cell"></div><div class="gs-cell"></div>
+          <!-- p2 -->
+          <div class="gs-cell gs-head">2</div>
+          <div class="gs-cell"><div class="gs-block course-c1">離散數學<br><span style="font-weight:400; opacity:.7">陳教授</span></div></div>
+          <div class="gs-cell"><div class="gs-block course-c0">資料結構<br><span style="font-weight:400; opacity:.7">張教授</span></div></div>
+          <div class="gs-cell"><div class="gs-block course-c1">離散數學</div></div>
+          <div class="gs-cell"></div><div class="gs-cell"></div>
+          <!-- p3 -->
+          <div class="gs-cell gs-head">3</div>
+          <div class="gs-cell"><div class="gs-block course-c1">離散數學</div></div>
+          <div class="gs-cell"><div class="gs-block course-c0">資料結構</div></div>
+          <div class="gs-cell"><div class="gs-block course-c1">離散數學</div></div>
+          <div class="gs-cell"></div><div class="gs-cell"></div>
+          <!-- p4 -->
+          <div class="gs-cell gs-head">4</div><div class="gs-cell"></div><div class="gs-cell"></div><div class="gs-cell"></div><div class="gs-cell"></div><div class="gs-cell"></div>
+          <!-- p5 -->
+          <div class="gs-cell gs-head">5</div>
+          <div class="gs-cell"><div class="gs-block course-c2">演算法<br><span style="font-weight:400; opacity:.7">王副</span></div></div>
+          <div class="gs-cell"></div>
+          <div class="gs-cell"><div class="gs-block course-c2">演算法</div></div>
+          <div class="gs-cell"><div class="gs-block course-c3">線性代數<br><span style="font-weight:400; opacity:.7">蔡副</span></div></div>
+          <div class="gs-cell"></div>
+          <!-- p6 -->
+          <div class="gs-cell gs-head">6</div>
+          <div class="gs-cell"><div class="gs-block course-c2">演算法</div></div>
+          <div class="gs-cell"></div>
+          <div class="gs-cell"><div class="gs-block course-c2">演算法</div></div>
+          <div class="gs-cell"><div class="gs-block course-c3">線性代數</div></div>
+          <div class="gs-cell"></div>
+          <!-- p7 -->
+          <div class="gs-cell gs-head">7</div>
+          <div class="gs-cell"></div>
+          <div class="gs-cell"></div>
+          <div class="gs-cell"><div class="gs-block course-c4">藝術與生活<br><span style="font-weight:400; opacity:.7">蘇</span></div></div>
+          <div class="gs-cell"><div class="gs-block course-c3">線性代數</div></div>
+          <div class="gs-cell"></div>
+          <!-- p8 -->
+          <div class="gs-cell gs-head">8</div>
+          <div class="gs-cell"></div>
+          <div class="gs-cell"></div>
+          <div class="gs-cell"><div class="gs-block course-c4">藝術與生活</div></div>
+          <div class="gs-cell"></div>
+          <div class="gs-cell"></div>
+          <!-- p9 -->
+          <div class="gs-cell gs-head">9</div>
+          <div class="gs-cell"></div><div class="gs-cell"></div><div class="gs-cell"></div><div class="gs-cell"></div><div class="gs-cell"></div>
+          <!-- p10 -->
+          <div class="gs-cell gs-head">10</div>
+          <div class="gs-cell"></div><div class="gs-cell"></div><div class="gs-cell"></div><div class="gs-cell"></div><div class="gs-cell"></div>
+        </div>
+
+        <!-- enrolled list -->
+        <div class="mt-4 grid grid-cols-2 gap-2">
+          <div class="flex items-center gap-2 text-[12.5px] p-2 rounded" style="background: var(--bg-subtle)">
+            <span class="course-c0" style="display:inline-block; width:10px; height:10px; border-radius:2px;"></span>
+            <span class="font-medium">資料結構</span>
+            <span style="color: var(--text-muted)">3 學分</span>
+          </div>
+          <div class="flex items-center gap-2 text-[12.5px] p-2 rounded" style="background: var(--bg-subtle)">
+            <span class="course-c1" style="display:inline-block; width:10px; height:10px; border-radius:2px;"></span>
+            <span class="font-medium">離散數學</span>
+            <span style="color: var(--text-muted)">3 學分</span>
+          </div>
+          <div class="flex items-center gap-2 text-[12.5px] p-2 rounded" style="background: var(--bg-subtle)">
+            <span class="course-c2" style="display:inline-block; width:10px; height:10px; border-radius:2px;"></span>
+            <span class="font-medium">演算法概論</span>
+            <span style="color: var(--text-muted)">3 學分</span>
+          </div>
+          <div class="flex items-center gap-2 text-[12.5px] p-2 rounded" style="background: var(--bg-subtle)">
+            <span class="course-c3" style="display:inline-block; width:10px; height:10px; border-radius:2px;"></span>
+            <span class="font-medium">線性代數</span>
+            <span style="color: var(--text-muted)">3 學分</span>
+          </div>
+          <div class="flex items-center gap-2 text-[12.5px] p-2 rounded" style="background: var(--bg-subtle)">
+            <span class="course-c4" style="display:inline-block; width:10px; height:10px; border-radius:2px;"></span>
+            <span class="font-medium">藝術與生活</span>
+            <span style="color: var(--text-muted)">2 學分</span>
+          </div>
+          <div class="flex items-center gap-2 text-[12.5px] p-2 rounded" style="background: var(--bg-subtle); border: 1px dashed var(--border-strong)">
+            <span style="color: var(--text-soft)">+ 加入</span>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- RIGHT: history sidebar -->
+    <aside class="hot" data-hot="history-sidebar">
+      <div class="app-card p-3" style="position: sticky; top: 12px;">
+        <div class="flex items-baseline justify-between px-2 pb-2 mb-1" style="border-bottom: 1px solid var(--border)">
+          <p class="text-[13px] font-semibold">編輯歷史</p>
+          <button class="text-[11px]" style="color: var(--text-muted)">清除</button>
+        </div>
+
+        <div id="hist"></div>
+
+        <div class="mt-3 px-2 pt-3" style="border-top: 1px solid var(--border)">
+          <p class="text-[11px]" style="color: var(--text-soft)">歷史與此方案一同儲存，重新開啟可從中斷處繼續。</p>
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script src="../js/icons.js"></script>
+<script src="../js/nav.js"></script>
+<script>
+window.renderNav('planner', '#nav-bar');
+document.getElementById('undo-i').innerHTML = window.icon('arrowU','w-3.5 h-3.5');
+document.getElementById('redo-i').innerHTML = window.icon('arrowR','w-3.5 h-3.5');
+
+const history = [
+  { t: '14:02', a: '建立方案 B', action: 'add', detail: '從方案 A 複製' },
+  { t: '14:05', a: '加入 資料結構', action: 'add', detail: 'CSIE2110 · 3 學分' },
+  { t: '14:06', a: '加入 演算法概論', action: 'add', detail: 'CSIE2120 · 3 學分' },
+  { t: '14:08', a: '加入 機器學習', action: 'add', detail: 'CSIE3170 · 3 學分' },
+  { t: '14:10', a: '移除 機器學習', action: 'remove', detail: '與演算法衝堂' },
+  { t: '14:11', a: '加入 線性代數', action: 'add', detail: 'MATH1010 · 3 學分' },
+  { t: '14:12', a: '加入 離散數學', action: 'add', detail: 'CSIE2030 · 3 學分' },
+  { t: '14:14', a: '加入 藝術與生活', action: 'add', detail: '通識 · 2 學分', current: true },
+  { t: '14:16', a: '加入 計算機網路', action: 'add', detail: 'CSIE3220 · 3 學分', future: true },
+  { t: '14:17', a: '移除 藝術與生活', action: 'remove', detail: '改用流行音樂', future: true },
+];
+document.getElementById('hist').innerHTML = history.map(h => `
+  <div class="hist-row" data-current="${!!h.current}" data-future="${!!h.future}" data-action="${h.action}">
+    <div class="hist-marker">
+      <div class="hist-dot"></div>
+      <div class="hist-line"></div>
+    </div>
+    <div class="flex-1 min-w-0">
+      <div class="flex items-baseline gap-2">
+        <p class="text-[13px] font-medium">${h.a}</p>
+        ${h.current?'<span class="badge" style="background:var(--primary-700); color:#fff">目前</span>':''}
+      </div>
+      <p class="text-[11px]" style="color: var(--text-muted)">${h.detail}</p>
+      <p class="text-[10px] font-mono mt-0.5" style="color: var(--text-soft)">${h.t}</p>
+    </div>
+  </div>
+`).join('');
+</script>
+</body>
+</html>

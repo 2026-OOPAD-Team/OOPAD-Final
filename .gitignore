@@ -31,3 +31,5 @@ staticfiles/
 .env
 .env.local
 .docs-local/
+.design-fetch/
+frontend/.design-canvas.state.json

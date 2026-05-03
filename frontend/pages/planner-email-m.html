@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-Hant" data-primary="blue" data-accent="amber" data-radius="medium">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>N6m · 加簽信</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="../styles/tokens.css"/>
+<style>
+  body{ width:390px; height:844px; overflow:hidden;}
+  .topbar{ height:56px; padding:0 12px; display:flex; align-items:center; gap:6px; border-bottom:1px solid var(--border); background:var(--bg-elevated);}
+  .body{ height: calc(844px - 56px - 64px - 64px); overflow-y: auto; padding: 14px;}
+  .actionbar{ height: 64px; padding: 0 12px; display:flex; gap:8px; align-items:center; border-top:1px solid var(--border); background: var(--bg-elevated);}
+  .bt{ height:64px; border-top:1px solid var(--border); background:var(--bg-elevated); display:flex;}
+  .seg{ display:flex; gap:4px; padding:3px; border-radius:8px; background: var(--bg-subtle);}
+  .seg button{ flex:1; padding: 6px 0; font-size: 12px; border-radius: 6px;}
+  .seg button[data-active]{ background: var(--bg-elevated); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.05);}
+  .letter{ font-size: 13px; line-height: 1.75; }
+  .letter mark{ background: rgba(217,144,30,.18); color: var(--accent-700); padding: 0 2px; border-radius: 3px;}
+</style>
+</head>
+<body data-screen-label="N6m Email · 加簽信">
+<div class="topbar">
+  <button class="btn btn-ghost btn-sm"><span id="back"></span></button>
+  <p class="text-[14px] font-semibold flex-1">加簽信</p>
+  <button class="btn btn-ghost btn-sm">儲存</button>
+</div>
+<div class="px-3 pt-3"><div class="seg">
+  <button data-active>預覽</button>
+  <button>編輯</button>
+</div></div>
+<div class="body">
+  <div class="app-card p-3 mb-3">
+    <div class="flex items-baseline gap-2 mb-1"><span class="text-[10.5px] font-mono" style="color:var(--text-muted)">收件人</span><span class="text-[12px] font-medium">林軒田 教授</span></div>
+    <div class="flex items-baseline gap-2"><span class="text-[10.5px] font-mono" style="color:var(--text-muted)">課程</span><span class="text-[12px]">CSIE3170 機器學習導論</span></div>
+  </div>
+  <div class="app-card p-3 letter">
+    <p style="font-weight:600; padding-bottom:8px; border-bottom:1px solid var(--border); margin-bottom:10px">主旨：<mark>機器學習導論</mark> 加簽申請</p>
+    <p><mark>林軒田</mark> 老師 您好：</p><br/>
+    <p>學生為資訊工程學系三年級的 <mark>王小明</mark>，學號 <mark>B11005028</mark>。冒昧來信，懇請老師考慮加簽本學期所開設之機器學習導論。</p><br/>
+    <p>學生已修畢線性代數 (A)、機率 (A+)、資料結構 (A+)，並自學完 Andrew Ng 的 ML 課程。</p><br/>
+    <p>由於本門課為學生畢業學程「AI 學程」核心必選，若無法於本學期修課，將延畢一學期...</p>
+  </div>
+</div>
+<div class="actionbar">
+  <button class="btn btn-secondary flex-1 btn-sm">複製</button>
+  <button class="btn btn-primary flex-1">📧 開啟寄信</button>
+</div>
+<div class="bt">
+  <a class="flex-1 flex flex-col items-center justify-center text-[10px]" style="color:var(--text-muted)"><span id="i1"></span>搜尋</a>
+  <a class="flex-1 flex flex-col items-center justify-center text-[10px]" style="color:var(--primary-700)"><span id="i2"></span>課表</a>
+  <a class="flex-1 flex flex-col items-center justify-center text-[10px]" style="color:var(--text-muted)"><span id="i3"></span>畢業</a>
+  <a class="flex-1 flex flex-col items-center justify-center text-[10px]" style="color:var(--text-muted)"><span id="i4"></span>評價</a>
+  <a class="flex-1 flex flex-col items-center justify-center text-[10px]" style="color:var(--text-muted)"><span id="i5"></span>個人</a>
+</div>
+<script src="../js/icons.js"></script>
+<script>
+document.getElementById('back').innerHTML = window.icon('chevLeft','w-5 h-5');
+['search','cal','cap','star','user'].forEach((k,i)=>document.getElementById('i'+(i+1)).innerHTML=window.icon(k,'w-5 h-5'));
+</script>
+</body>
+</html>

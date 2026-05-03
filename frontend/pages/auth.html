@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-Hant" data-primary="blue" data-accent="amber" data-radius="medium">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>X1 · 登入 / 註冊</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="../styles/tokens.css"/>
+<style>
+  .auth-bg { min-height: 1100px; background: linear-gradient(135deg, var(--primary-50) 0%, var(--bg) 60%); }
+  [data-theme="dark"] .auth-bg { background: linear-gradient(135deg, rgba(58,97,144,.12) 0%, var(--bg) 60%); }
+  .auth-card { background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow-2); padding: 36px 36px 28px; width: 420px; }
+  .ntnu-mark { width: 56px; height: 56px; border-radius: 12px; background: linear-gradient(135deg, var(--primary-500), var(--primary-700)); display:flex; align-items:center; justify-content:center; color:white; font-size:22px; font-weight:800; letter-spacing:1px; margin: 0 auto 16px; }
+  .or-divider { display:flex; align-items:center; gap:10px; color:var(--text-muted); font-size:11.5px; margin: 16px 0; }
+  .or-divider::before, .or-divider::after { content:''; flex:1; height:1px; background:var(--border); }
+  .pill-step { display:flex; gap:6px; margin-bottom: 20px; justify-content:center; }
+  .pill-step span { width: 24px; height: 4px; border-radius: 999px; background: var(--bg-subtle); }
+  .pill-step span[data-on="true"] { background: var(--primary-700); }
+  .scope-row { display:flex; gap:10px; padding: 10px 12px; border:1px solid var(--border); border-radius: 8px; margin-bottom: 8px; align-items:flex-start; }
+  .scope-icon { width:28px; height:28px; border-radius:6px; background:var(--primary-50); color:var(--primary-700); display:flex; align-items:center; justify-content:center; font-size:14px; flex-shrink:0; }
+  [data-theme="dark"] .scope-icon { background: rgba(58,97,144,.18); }
+</style>
+</head>
+<body data-screen-label="X1 Auth · 師大 SSO + Google 連結">
+
+<div class="auth-bg flex flex-col items-center pt-16 pb-12">
+  <div class="flex items-center gap-3 mb-10">
+    <div class="ntnu-mark">師</div>
+    <div>
+      <p class="text-[20px] font-bold tracking-tight">NTNU 智慧排課</p>
+      <p class="text-[12px]" style="color: var(--text-muted)">國立臺灣師範大學 · 學生選課與排課平台</p>
+    </div>
+  </div>
+
+  <!-- Two cards side by side: SSO login + Google OAuth -->
+  <div class="flex gap-6 items-start">
+    <!-- LEFT: Login -->
+    <div class="auth-card">
+      <p class="text-[11px] font-semibold mb-2" style="color: var(--accent-700); letter-spacing:.04em">STEP 1 OF 4 · 登入</p>
+      <div class="pill-step">
+        <span data-on="true"></span><span></span><span></span><span></span>
+      </div>
+
+      <h2 class="text-[20px] font-bold mb-1.5">登入您的帳號</h2>
+      <p class="text-[12.5px] mb-5" style="color: var(--text-muted)">建議使用師大信箱註冊，以便驗證學生身份與享有完整功能。</p>
+
+      <div class="space-y-2">
+        <input class="w-full px-3.5 py-2.5 border rounded-md text-[13.5px]" style="border-color:var(--border); background:var(--bg-elevated)" placeholder="電子信箱（建議使用 @ntnu.edu.tw）"/>
+        <input class="w-full px-3.5 py-2.5 border rounded-md text-[13.5px]" style="border-color:var(--border); background:var(--bg-elevated)" placeholder="密碼" type="password"/>
+        <div class="flex items-center justify-between">
+          <label class="flex items-center gap-2 text-[12px]" style="color:var(--text-muted)">
+            <input type="checkbox" checked/> 7 天內保持登入
+          </label>
+          <a class="text-[12px] underline" style="color:var(--primary-700)">忘記密碼？</a>
+        </div>
+        <button class="btn btn-primary w-full mt-2" style="height:44px; font-size:14px">登入</button>
+      </div>
+
+      <div class="or-divider">還沒有帳號？</div>
+
+      <button class="btn btn-secondary w-full">建立新帳號</button>
+
+      <p class="text-[11px] mt-5 pt-4 border-t" style="border-color:var(--border); color: var(--text-soft)">
+        註冊即表示同意 <a class="underline">服務條款</a> 與 <a class="underline">隱私政策</a>。我們僅儲存必要的學業規劃資料，不分享給第三方。
+      </p>
+    </div>
+
+    <!-- RIGHT: Google OAuth (will become STEP 3) -->
+    <div class="auth-card" style="opacity:.95">
+      <p class="text-[11px] font-semibold mb-2" style="color: var(--accent-700); letter-spacing:.04em">STEP 3 OF 4 · 連結行事曆 (選用)</p>
+      <div class="pill-step">
+        <span data-on="true"></span><span data-on="true"></span><span data-on="true"></span><span></span>
+      </div>
+
+      <h2 class="text-[20px] font-bold mb-1.5">連結 Google Calendar</h2>
+      <p class="text-[12.5px] mb-4" style="color: var(--text-muted)">同步您的課表到 Google Calendar，自動加入考試與作業期限。</p>
+
+      <div class="rounded-md p-3 mb-4" style="background: var(--primary-50); border: 1px solid rgba(58,97,144,.2)">
+        <p class="text-[12px] font-semibold mb-0.5">已偵測 Google 帳號</p>
+        <p class="text-[11.5px] font-mono" style="color:var(--text-muted)">b1118****@gm.ntnu.edu.tw</p>
+      </div>
+
+      <p class="text-[11.5px] font-semibold mb-2" style="color:var(--text-muted)">將授權以下權限：</p>
+      <div class="scope-row">
+        <span class="scope-icon">📝</span>
+        <div>
+          <p class="text-[12.5px] font-semibold">建立日曆事件</p>
+          <p class="text-[11px]" style="color:var(--text-muted)">在指定日曆寫入課程時段、考試、作業期限。</p>
+        </div>
+      </div>
+      <div class="scope-row">
+        <span class="scope-icon">👁</span>
+        <div>
+          <p class="text-[12.5px] font-semibold">讀取現有事件</p>
+          <p class="text-[11px]" style="color:var(--text-muted)">用於偵測時間衝突，不會分享給第三方。</p>
+        </div>
+      </div>
+
+      <div class="flex gap-2 mt-4">
+        <button class="btn btn-ghost flex-1">略過此步</button>
+        <button class="btn btn-primary flex-1">同意並連結</button>
+      </div>
+
+      <p class="text-[10.5px] mt-3" style="color: var(--text-soft)">
+        您可隨時於 [個人 → 連結帳號] 解除授權。
+      </p>
+    </div>
+  </div>
+
+  <p class="text-[11px] mt-8" style="color: var(--text-soft)">
+    需要協助？聯絡 <a class="underline">開發團隊</a> · kg.cheng777@gmail.com
+  </p>
+</div>
+</body>
+</html>

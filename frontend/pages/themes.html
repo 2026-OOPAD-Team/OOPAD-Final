@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-Hant" data-primary="blue" data-accent="amber" data-radius="medium">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>N11 · 主題商店</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="../styles/tokens.css"/>
+<style>
+  .theme-card { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--bg-elevated); transition: transform .15s, box-shadow .15s; cursor: pointer;}
+  .theme-card:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(0,0,0,.08); }
+  .mini-grid { display: grid; grid-template-columns: 16px repeat(5, 1fr); gap: 1px; padding: 8px; aspect-ratio: 4/3;}
+  .mini-cell { background: var(--mini-bg); border-radius: 2px; }
+  .mini-block { border-radius: 2px; }
+  .theme-card[data-current="true"] { box-shadow: 0 0 0 2px var(--primary-500); }
+</style>
+</head>
+<body data-screen-label="N11 Themes · 主題商店">
+<div id="nav-bar"></div>
+<div class="max-w-[1400px] mx-auto px-6 py-5">
+  <div class="flex items-baseline justify-between mb-1">
+    <h1 class="text-[22px] font-bold tracking-tight">課表主題商店</h1>
+    <span class="text-xs font-mono" style="color: var(--text-muted)">N11 · UC-17</span>
+  </div>
+  <p class="text-sm mb-4" style="color: var(--text-muted)">為你的課表選擇配色與字型；可隨時切換、儲存到個人收藏。</p>
+
+  <!-- Filter bar -->
+  <div class="app-card p-3 mb-4 flex items-center gap-2 flex-wrap">
+    <div class="flex gap-1.5">
+      <span class="chip chip-active">全部</span>
+      <span class="chip">免費 (8)</span>
+      <span class="chip">付費 (4)</span>
+      <span class="chip">我的收藏 (3)</span>
+      <span class="chip">深色系</span>
+      <span class="chip">淺色系</span>
+    </div>
+    <div class="ml-auto flex items-center gap-2">
+      <input type="text" class="form-input text-[12.5px]" placeholder="搜尋主題..." style="width: 200px;"/>
+      <select class="form-input text-[12.5px]" style="width: 130px;">
+        <option>排序：人氣</option>
+        <option>排序：最新</option>
+        <option>排序：價格</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="grid gap-4" style="grid-template-columns: repeat(4, 1fr);" id="grid"></div>
+</div>
+
+<script src="../js/icons.js"></script>
+<script src="../js/nav.js"></script>
+<script>
+window.renderNav('profile', '#nav-bar');
+
+const themes = [
+  { name:'師大藍 (預設)',    meta:'免費 · 已套用',  bg:'#fafaf9', cell:'#ffffff', blocks:['#3a6190','#bd8a3a','#629a6e','#a85a5a'], price:'已套用', current:true },
+  { name:'深空墨黑',         meta:'免費 · 12.4k 人在用', bg:'#1a1a1f', cell:'#2a2a30', blocks:['#5b8dc9','#d4a14e','#7fb392','#c97676'], dark:true, price:'免費' },
+  { name:'莫蘭迪柔粉',       meta:'免費',           bg:'#f5ede5', cell:'#fff7ef', blocks:['#c8a8a8','#dcc4a4','#a8b8a8','#b8a8c8'], price:'免費' },
+  { name:'櫻花季',           meta:'限定 · 春',     bg:'#fff5f7', cell:'#ffffff', blocks:['#e8a4b8','#f4c8d4','#b8c8e0','#d8b4d8'], price:'NT$ 30', tag:'限定' },
+  { name:'極簡白',           meta:'免費 · 設計師選' , bg:'#fefefe', cell:'#ffffff', blocks:['#1a1a1a','#666666','#999999','#444444'], price:'免費' },
+  { name:'復古綠',           meta:'付費',           bg:'#e8efe4', cell:'#f4f9f2', blocks:['#5a7d4e','#8a9d4e','#4e6a5a','#7d8a4e'], price:'NT$ 40' },
+  { name:'霓虹電子',         meta:'付費 · 動態效果', bg:'#0a0a18', cell:'#15152a', blocks:['#ff4ea8','#4ec5ff','#ffd84e','#a4ff4e'], dark:true, price:'NT$ 60', tag:'NEW' },
+  { name:'日系手帳',         meta:'免費',           bg:'#faf6f0', cell:'#ffffff', blocks:['#c4a484','#a8c4a4','#84a4c4','#c48484'], price:'免費' },
+  { name:'暮光紫',           meta:'付費',           bg:'#241f2c', cell:'#332c3c', blocks:['#9c7ec8','#c87e9c','#7e9cc8','#c8a87e'], dark:true, price:'NT$ 40' },
+  { name:'晨曦橙',           meta:'免費',           bg:'#fff4e8', cell:'#fffaf0', blocks:['#e89a4a','#e8c44a','#c4884a','#a8543a'], price:'免費' },
+  { name:'薄荷檸檬',         meta:'免費',           bg:'#f0fafa', cell:'#fafffe', blocks:['#5ac4b4','#c4d44a','#84c4b4','#4ab494'], price:'免費' },
+  { name:'學長姐手寫',       meta:'付費 · 含 Note 字型', bg:'#fdfaf3', cell:'#ffffff', blocks:['#5a7090','#a87a5a','#7a9070','#90705a'], price:'NT$ 80', tag:'★ Pro' },
+];
+
+document.getElementById('grid').innerHTML = themes.map(t => {
+  const blocks = [
+    {d:0, p:1, h:2, c:0}, {d:0, p:5, h:2, c:1},
+    {d:1, p:2, h:1, c:2}, {d:1, p:6, h:2, c:0},
+    {d:2, p:1, h:1, c:3}, {d:2, p:4, h:2, c:1},
+    {d:3, p:3, h:2, c:2}, {d:3, p:7, h:1, c:0},
+    {d:4, p:1, h:1, c:1}, {d:4, p:5, h:1, c:3},
+  ];
+  // build mini grid as inline HTML
+  const cells = [];
+  // header row (5 day cells)
+  // Use 8 period rows
+  let preview = `<div style="background: ${t.bg}; padding: 8px; aspect-ratio: 4/3; position: relative;">`;
+  preview += `<div style="display: grid; grid-template-columns: 14px repeat(5, 1fr); grid-template-rows: 12px repeat(8, 1fr); gap: 1.5px; height: 100%;">`;
+  // header
+  preview += `<div></div>`;
+  for (let d=0; d<5; d++) preview += `<div style="background: ${t.cell}; opacity: .5; border-radius: 2px;"></div>`;
+  // body
+  for (let p=0; p<8; p++) {
+    preview += `<div style="background: ${t.cell}; opacity: .4; border-radius: 2px;"></div>`;
+    for (let d=0; d<5; d++) {
+      const block = blocks.find(b => b.d===d && p>=b.p && p<b.p+b.h);
+      if (block) {
+        preview += `<div style="background: ${t.blocks[block.c]}; border-radius: 2px;"></div>`;
+      } else {
+        preview += `<div style="background: ${t.cell}; border-radius: 2px;"></div>`;
+      }
+    }
+  }
+  preview += `</div></div>`;
+
+  return `
+    <div class="theme-card" data-current="${!!t.current}">
+      ${preview}
+      <div class="p-3">
+        <div class="flex items-baseline gap-2">
+          <p class="text-[13.5px] font-semibold flex-1">${t.name}</p>
+          ${t.tag ? `<span class="badge" style="background: var(--accent-100); color: var(--accent-700); font-size: 10px;">${t.tag}</span>` : ''}
+        </div>
+        <p class="text-[11px] mt-0.5" style="color: var(--text-muted)">${t.meta}</p>
+        <div class="mt-3 flex items-center gap-2">
+          <div class="flex gap-1">
+            ${t.blocks.map(c => `<span style="width:12px; height:12px; background:${c}; border-radius: 2px;"></span>`).join('')}
+          </div>
+          <span class="ml-auto text-[12px] font-semibold" style="color: ${t.current ? 'var(--success-700)' : t.price.startsWith('NT') ? 'var(--accent-700)' : 'var(--text-soft)'};">${t.price}</span>
+        </div>
+        <button class="btn ${t.current?'btn-secondary':'btn-primary'} btn-sm w-full mt-3">${t.current ? '使用中' : t.price.startsWith('NT') ? '購買' : '套用'}</button>
+      </div>
+    </div>
+  `;
+}).join('');
+</script>
+</body>
+</html>

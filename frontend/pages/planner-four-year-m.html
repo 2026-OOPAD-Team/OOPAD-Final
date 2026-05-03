@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-Hant" data-primary="blue" data-accent="amber" data-radius="medium">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>N3m · 四年預排</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="../styles/tokens.css"/>
+<style>
+  body { width: 390px; height: 844px; overflow: hidden; }
+  .topbar { height: 56px; padding: 0 12px; display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--border); background: var(--bg-elevated); }
+  .scrollbody { height: calc(844px - 56px - 64px); overflow-y: auto; padding: 12px; }
+  .bottom-tab { height: 64px; border-top: 1px solid var(--border); background: var(--bg-elevated); display: flex; }
+  .bt-item { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 10px; color: var(--text-muted); }
+  .bt-item[data-active="true"] { color: var(--primary-700); }
+  [data-theme="dark"] .bt-item[data-active="true"] { color: #cfe1f5; }
+  .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: flex-end; }
+  .modal-sheet { background: var(--bg-elevated); border-top-left-radius: 20px; border-top-right-radius: 20px; width: 100%; padding: 20px 16px 28px; }
+  .term-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .term-pick-cell { padding: 14px 10px; border: 1.5px solid var(--border); border-radius: var(--radius); cursor: pointer; }
+  .term-pick-cell:hover { border-color: var(--primary-500); background: var(--primary-50); }
+  [data-theme="dark"] .term-pick-cell:hover { background: rgba(96,150,210,.12); }
+  .term-pick-cell[data-state="done"] { background: var(--bg-subtle); opacity: .6; cursor: default; }
+  .term-pick-cell[data-state="recommended"] { border-color: var(--primary-700); background: var(--primary-50); }
+  [data-theme="dark"] .term-pick-cell[data-state="recommended"] { background: rgba(96,150,210,.18); }
+</style>
+</head>
+<body data-screen-label="N3m Four-Year Planner · 四年預排">
+
+<div class="topbar">
+  <button class="btn btn-ghost btn-sm" id="back"></button>
+  <p class="text-[14px] font-semibold flex-1">四年預排</p>
+  <span class="text-[10px] font-mono" style="color: var(--text-muted)">100/128</span>
+</div>
+
+<div class="scrollbody">
+  <p class="text-[12px] mb-3" style="color: var(--text-muted)">點選課程 → 選擇學期；先修依賴會自動檢查。</p>
+
+  <!-- term cards stacked vertically -->
+  <div class="space-y-3" id="terms"></div>
+</div>
+
+<div class="bottom-tab">
+  <a class="bt-item"><span id="i1"></span>搜尋</a>
+  <a class="bt-item"><span id="i2"></span>課表</a>
+  <a class="bt-item" data-active="true"><span id="i3"></span>畢業</a>
+  <a class="bt-item"><span id="i4"></span>評價</a>
+  <a class="bt-item"><span id="i5"></span>個人</a>
+</div>
+
+<!-- Modal: pick term for course -->
+<div class="modal-bg" id="modal" style="display: none;">
+  <div class="modal-sheet">
+    <div style="width: 36px; height: 4px; background: var(--border-strong); border-radius: 999px; margin: -8px auto 14px;"></div>
+    <p class="text-[14px] font-semibold mb-1" id="m-name">機器學習</p>
+    <p class="text-[12px]" style="color: var(--text-muted)">CSIE3170 · 3 學分 · 必修</p>
+    <p class="text-[11px] mt-1" style="color: var(--accent-700)">⚠ 需先修：演算法（已排於大二下）</p>
+    <p class="text-[11px] mt-3 mb-2" style="color: var(--text-muted)">移到哪個學期？</p>
+    <div class="term-pick">
+      <div class="term-pick-cell" data-state="done"><p class="text-[12px] font-medium">大一上</p><p class="text-[10px]" style="color:var(--text-muted)">已修 18 學分</p></div>
+      <div class="term-pick-cell" data-state="done"><p class="text-[12px] font-medium">大一下</p><p class="text-[10px]" style="color:var(--text-muted)">已修 18 學分</p></div>
+      <div class="term-pick-cell" data-state="done"><p class="text-[12px] font-medium">大二上</p><p class="text-[10px]" style="color:var(--text-muted)">已修 17 學分</p></div>
+      <div class="term-pick-cell"><p class="text-[12px] font-medium">大二下</p><p class="text-[10px]" style="color:var(--text-muted)">本學期 · 16 學分</p></div>
+      <div class="term-pick-cell"><p class="text-[12px] font-medium">大三上</p><p class="text-[10px]" style="color:var(--text-muted)">已排 15 學分</p></div>
+      <div class="term-pick-cell" data-state="recommended">
+        <div class="flex items-baseline justify-between">
+          <p class="text-[12px] font-medium">大三下</p>
+          <span class="badge" style="background:var(--primary-700); color:#fff">建議</span>
+        </div>
+        <p class="text-[10px]" style="color:var(--primary-700)">已排 12 → 15 學分</p>
+      </div>
+      <div class="term-pick-cell"><p class="text-[12px] font-medium">大四上</p><p class="text-[10px]" style="color:var(--text-muted)">已排 12 學分</p></div>
+      <div class="term-pick-cell"><p class="text-[12px] font-medium">大四下</p><p class="text-[10px]" style="color:var(--text-muted)">已排 9 學分</p></div>
+    </div>
+    <button class="btn btn-secondary w-full mt-4" onclick="document.getElementById('modal').style.display='none'">取消</button>
+  </div>
+</div>
+
+<script src="../js/icons.js"></script>
+<script>
+document.getElementById('back').innerHTML = window.icon('chevLeft','w-5 h-5');
+['i1','i2','i3','i4','i5'].forEach((id,i) => {
+  const ic = ['search','cal','cap','star','user'][i];
+  document.getElementById(id).innerHTML = window.icon(ic,'w-5 h-5');
+  document.getElementById(id).parentElement.append(['搜尋','課表','畢業','評價','個人'][i]);
+});
+
+const terms = [
+  { name:'大二下 · 本學期', cr:16, cs:[{n:'演算法',c:0},{n:'計算機組織',c:0},{n:'微分方程',c:2},{n:'數位邏輯',c:0},{n:'通識:社會',c:1}], current:true },
+  { name:'大三上', cr:15, cs:[{n:'作業系統',c:0},{n:'計算機網路',c:0},{n:'軟體工程',c:3},{n:'資料庫系統',c:3},{n:'通識:自然',c:1}] },
+  { name:'大三下', cr:15, cs:[{n:'機器學習',c:3,modal:true},{n:'計算機圖學',c:3},{n:'編譯器',c:0},{n:'人工智慧',c:3},{n:'通識:藝術',c:1}] },
+  { name:'大四上', cr:12, cs:[{n:'畢業專題(一)',c:2},{n:'分散式系統',c:3},{n:'進階機器學習',c:3},{n:'資訊安全',c:3}] },
+  { name:'大四下', cr:9, cs:[{n:'畢業專題(二)',c:2},{n:'深度學習',c:3},{n:'NLP',c:3}] },
+];
+document.getElementById('terms').innerHTML = terms.map(t => `
+  <div class="app-card p-3" ${t.current?'style="box-shadow: 0 0 0 2px var(--primary-500)"':''}>
+    <div class="flex items-baseline justify-between mb-2">
+      <p class="text-[13px] font-semibold">${t.name}</p>
+      <span class="text-[10.5px] font-mono" style="color: var(--text-muted)">${t.cs.length}門 · ${t.cr}學分</span>
+    </div>
+    <div class="flex flex-wrap gap-1.5">
+      ${t.cs.map(c => `<span class="course-c${c.c}" style="font-size:11.5px; padding:5px 8px; border-radius:5px; cursor:pointer;" ${c.modal?'onclick="document.getElementById(\\'modal\\').style.display=\\'flex\\'"':''}>${c.n}${c.modal?' ✏':''}</span>`).join('')}
+      <button class="chip" style="border-style: dashed;">+</button>
+    </div>
+  </div>
+`).join('');
+</script>
+</body>
+</html>

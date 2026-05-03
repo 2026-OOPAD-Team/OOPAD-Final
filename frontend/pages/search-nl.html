@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh-Hant" data-primary="blue" data-accent="amber" data-radius="medium">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>N1 · 自然語言搜尋</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="../styles/tokens.css"/>
+<style>
+  .nl-input {
+    width: 100%; min-height: 64px; resize: none;
+    padding: 18px 20px; font-size: 17px; line-height: 1.5;
+    background: var(--bg-elevated); border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    color: var(--text); outline: none;
+    font-family: var(--font-sans);
+    transition: border-color .15s, box-shadow .15s;
+  }
+  .nl-input:focus { border-color: var(--primary-500); box-shadow: var(--shadow-focus); }
+  .nl-prompt { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; font-size: 13px; border-radius: 999px; background: var(--bg-elevated); border: 1px solid var(--border); color: var(--text-muted); cursor: pointer; transition: all .12s; }
+  .nl-prompt:hover { background: var(--bg-hover); color: var(--text); border-color: var(--border-strong); }
+  .parse-step { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 12.5px; color: var(--text-muted); font-family: var(--font-mono); }
+  .parse-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--success-500); flex-shrink: 0; }
+  .filter-out-chip { background: var(--accent-50); border: 1px solid rgba(217,119,6,.35); color: var(--accent-700); }
+  [data-theme="dark"] .filter-out-chip { background: rgba(245,158,11,.16); color: #f5cf85; border-color: rgba(245,158,11,.45); }
+</style>
+</head>
+<body data-screen-label="N1 NL Search · 自然語言搜尋">
+
+<div id="nav-bar" class="hot" data-hot="top-nav"></div>
+
+<div class="max-w-[1080px] mx-auto px-6 py-8">
+  <div class="text-center mb-1">
+    <span class="text-xs font-mono" style="color: var(--text-muted)">N1 · UC-2</span>
+  </div>
+  <h1 class="text-[28px] font-bold tracking-tight text-center mb-1">用一句話問選課</h1>
+  <p class="text-sm text-center mb-7" style="color: var(--text-muted)">直接告訴我們你的條件，AI 會解析成具體篩選並列出符合的課。</p>
+
+  <!-- big NL input -->
+  <div class="hot" data-hot="nl-input">
+    <div style="position: relative;">
+      <textarea class="nl-input" id="nl-input" rows="2">想找週三早上、評分 4 以上、不要太硬的通識課</textarea>
+      <button class="btn btn-primary" id="nl-go" style="position: absolute; right: 12px; bottom: 12px;">
+        <span id="go-icon"></span>解析並搜尋
+      </button>
+    </div>
+    <div class="flex flex-wrap gap-2 mt-3" id="prompts">
+      <span class="text-xs font-semibold mr-1 self-center" style="color: var(--text-soft)">試試：</span>
+    </div>
+  </div>
+
+  <!-- parsed result -->
+  <section class="app-card p-5 mt-6 hot" data-hot="parse-output" style="background: linear-gradient(180deg, var(--primary-50) 0%, var(--bg-elevated) 100%);">
+    <div class="flex items-center justify-between mb-3">
+      <div class="flex items-center gap-2">
+        <span id="sparkle-icon" style="color: var(--accent-600)"></span>
+        <p class="text-sm font-semibold">AI 解析結果</p>
+        <span class="text-[11px] font-mono" style="color: var(--text-muted)">claude-haiku · 0.4s</span>
+      </div>
+      <button class="btn btn-ghost btn-sm">重新解析</button>
+    </div>
+
+    <!-- parse trace -->
+    <div class="mb-4" style="border-left: 2px solid var(--border); padding-left: 14px;">
+      <p class="parse-step"><span class="parse-dot"></span>偵測「週三早上」 → 時段 = 週三 1–4 節</p>
+      <p class="parse-step"><span class="parse-dot"></span>偵測「評分 4 以上」 → 教學評分 ≥ 4.0</p>
+      <p class="parse-step"><span class="parse-dot"></span>偵測「不要太硬」 → 學習負擔 ≤ 3.0</p>
+      <p class="parse-step"><span class="parse-dot"></span>偵測「通識課」 → 類別 = 通識 (任意領域)</p>
+      <p class="parse-step" style="color: var(--text-soft)">套用既有限制：扣除已修課程、剔除衝堂</p>
+    </div>
+
+    <!-- filter chips (editable) -->
+    <p class="text-[11px] font-semibold mb-2" style="color: var(--text-muted); letter-spacing: .04em">解析後條件 · 點 × 移除、點 + 新增</p>
+    <div class="flex flex-wrap gap-2 items-center">
+      <span class="chip filter-out-chip">時段：週三 1–4 節 <span class="chip-x">×</span></span>
+      <span class="chip filter-out-chip">類別：通識 <span class="chip-x">×</span></span>
+      <span class="chip filter-out-chip">評分 ≥ 4.0 <span class="chip-x">×</span></span>
+      <span class="chip filter-out-chip">負擔 ≤ 3.0 <span class="chip-x">×</span></span>
+      <button class="chip" style="border-style: dashed; cursor: pointer;">+ 新增條件</button>
+    </div>
+  </section>
+
+  <!-- results header -->
+  <div class="flex items-center justify-between mt-7 mb-3">
+    <p class="text-sm"><strong>5</strong> 門符合 · <span style="color: var(--text-muted)">已剔除 2 門衝堂</span></p>
+    <div class="flex items-center gap-2 text-xs" style="color: var(--text-muted)">
+      <span>排序</span>
+      <button class="btn btn-ghost btn-sm">綜合評分 ↓</button>
+      <a href="search.html" class="btn btn-secondary btn-sm">改用一般搜尋</a>
+    </div>
+  </div>
+
+  <div id="results" class="grid grid-cols-2 gap-3"></div>
+</div>
+
+<script src="../js/icons.js"></script>
+<script src="../js/mock-data.js"></script>
+<script src="../js/nav.js"></script>
+<script>
+window.renderNav('search', '#nav-bar');
+document.getElementById('go-icon').innerHTML = window.icon('sparkle','w-4 h-4');
+document.getElementById('sparkle-icon').innerHTML = window.icon('sparkle','w-4 h-4');
+
+const prompts = [
+  '週三早上的通識',
+  '資工選修不要太硬',
+  '跟林軒田老師同領域',
+  'A+ 率 30% 以上的程式課',
+  '學分多但給分甜的'
+];
+document.getElementById('prompts').insertAdjacentHTML('beforeend',
+  prompts.map(p => `<span class="nl-prompt">${p}</span>`).join('')
+);
+
+// reuse same card style as P1
+function card(c) {
+  const slots = MOCK_HELPERS.fmtSlots(c);
+  const aplus = c.aplus >= 30 ? `<span class="badge badge-aplus">A+ ${c.aplus}%</span>` : '';
+  return `<a href="course-detail.html" class="app-card app-card-hover p-4 block">
+    <div class="flex items-start justify-between mb-1 gap-2">
+      <span class="text-xs font-mono" style="color:var(--text-muted)">${c.id}</span>
+      <div class="flex gap-1">${aplus}</div>
+    </div>
+    <p class="font-semibold text-[15px]">${c.name}</p>
+    <p class="text-xs mt-0.5" style="color:var(--text-muted)">${c.teacher} · ${c.credits} 學分 · ${c.cat}</p>
+    <p class="text-xs mt-2" style="color: var(--text-muted)">${slots}</p>
+    <div class="flex items-center gap-3 mt-3 text-[11px]">
+      <span><span style="color:var(--text-soft)">教學</span> <strong style="font-variant-numeric: tabular-nums">${c.rating.teach.toFixed(1)}</strong></span>
+      <span><span style="color:var(--text-soft)">負擔</span> <strong style="font-variant-numeric: tabular-nums; color:${c.rating.workload<=3?'var(--success-600)':'var(--accent-600)'}">${c.rating.workload.toFixed(1)}</strong></span>
+      <span><span style="color:var(--text-soft)">給分</span> <strong style="font-variant-numeric: tabular-nums">${c.rating.grade.toFixed(1)}</strong></span>
+      <div class="flex-1"></div>
+      <span style="color:var(--text-muted)">${c.enrolled}/${c.cap}</span>
+    </div>
+  </a>`;
+}
+
+// Filter to通識+rating>=4+workload<=3
+const matches = MOCK.courses.filter(c => c.cat.startsWith('通識') && c.rating.teach >= 4.0 && c.rating.workload <= 3.0).slice(0, 5);
+document.getElementById('results').innerHTML = matches.map(card).join('');
+</script>
+</body>
+</html>

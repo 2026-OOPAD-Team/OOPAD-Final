@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="zh-Hant" data-primary="blue" data-accent="amber" data-radius="medium">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>X5 · 點數 / 付費結帳</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="../styles/tokens.css"/>
+<style>
+  .stage { padding: 32px; background: var(--bg); min-height: 1000px; position: relative; }
+  .scrim-stage { position:relative; min-height: 880px; background: var(--bg-subtle); border-radius: 12px; overflow: hidden; }
+  .scrim-stage::before { content:''; position:absolute; inset:0; background: rgba(15,23,42,.55); }
+  [data-theme="dark"] .scrim-stage::before { background: rgba(0,0,0,.65); }
+  .modal { position: absolute; left: 50%; top: 60px; transform: translateX(-50%); width: 480px; background: var(--bg-elevated); border:1px solid var(--border); border-radius: 14px; box-shadow: 0 20px 60px rgba(0,0,0,.3); overflow:hidden; }
+  .modal-h { padding: 18px 22px; border-bottom: 1px solid var(--border); display:flex; align-items:center; justify-content:space-between; }
+  .modal-b { padding: 22px; }
+  .opt { display:flex; gap:12px; padding: 14px; border:1px solid var(--border); border-radius:10px; cursor:pointer; transition:.12s; align-items:center; }
+  .opt:hover { border-color: var(--primary-500); }
+  .opt[data-on="true"] { border-color: var(--primary-700); background: var(--primary-50); box-shadow: 0 0 0 3px rgba(58,97,144,.1); }
+  [data-theme="dark"] .opt[data-on="true"] { background: rgba(58,97,144,.15); }
+  .pts-badge { background: var(--accent-500); color: white; padding:3px 9px; border-radius:999px; font-size:11px; font-weight:600; }
+  .save-tag { background: var(--success-50); color: var(--success-600); padding:1px 6px; border-radius:3px; font-size:10px; font-weight:600; }
+  [data-theme="dark"] .save-tag { background: rgba(46,160,67,.15); color:#7ee2a8;}
+</style>
+</head>
+<body data-screen-label="X5 Checkout · 點數兌換 / 付費結帳">
+<div class="stage">
+  <div class="max-w-[1200px] mx-auto">
+    <div class="mb-5">
+      <p class="text-[11px] mb-1" style="color: var(--text-muted); font-family: var(--font-mono); letter-spacing:.04em;">X5 · UC-17 主題商店付費</p>
+      <h1 class="text-[24px] font-bold tracking-tight">結帳 / 點數兌換 Modal</h1>
+      <p class="text-[12.5px] mt-1" style="color: var(--text-muted)">主題商店點擊購買後彈出，可選用點數或付費。</p>
+    </div>
+
+    <div class="scrim-stage">
+      <!-- preview content underneath (faded theme grid) -->
+      <div class="grid grid-cols-4 gap-4 p-6" style="opacity:.35; pointer-events:none">
+        <div class="app-card" style="aspect-ratio:4/3"></div>
+        <div class="app-card" style="aspect-ratio:4/3"></div>
+        <div class="app-card" style="aspect-ratio:4/3"></div>
+        <div class="app-card" style="aspect-ratio:4/3"></div>
+        <div class="app-card" style="aspect-ratio:4/3"></div>
+        <div class="app-card" style="aspect-ratio:4/3"></div>
+        <div class="app-card" style="aspect-ratio:4/3"></div>
+        <div class="app-card" style="aspect-ratio:4/3"></div>
+      </div>
+
+      <!-- the modal -->
+      <div class="modal">
+        <div class="modal-h">
+          <div class="flex items-center gap-3">
+            <div style="width:42px; height:42px; border-radius:8px; background:linear-gradient(135deg,#ff4d8d,#a35cf5,#3ee6f5);"></div>
+            <div>
+              <p class="text-[14px] font-semibold">霓虹東京</p>
+              <p class="text-[11px]" style="color:var(--text-muted)">主題商店 · 付費內容</p>
+            </div>
+          </div>
+          <button class="btn btn-ghost btn-sm">✕</button>
+        </div>
+        <div class="modal-b">
+          <p class="text-[12.5px] mb-3" style="color:var(--text-muted)">選擇您的取得方式：</p>
+
+          <div class="space-y-2 mb-4">
+            <div class="opt" data-on="true">
+              <input type="radio" checked class="mr-1"/>
+              <div class="flex-1">
+                <div class="flex items-center gap-2">
+                  <p class="text-[13.5px] font-semibold">點數兌換</p>
+                  <span class="save-tag">推薦</span>
+                </div>
+                <p class="text-[11.5px] mt-0.5" style="color:var(--text-muted)">使用您寫評論累積的點數</p>
+              </div>
+              <div style="display:flex; flex-direction:column; align-items:flex-end; gap:4px; min-width:96px">
+                <span class="pts-badge" style="white-space:nowrap">120 點</span>
+                <p class="text-[10.5px]" style="color:var(--text-muted); white-space:nowrap">餘 380 點</p>
+              </div>
+            </div>
+            <div class="opt">
+              <input type="radio" class="mr-1"/>
+              <div class="flex-1">
+                <p class="text-[13.5px] font-semibold">信用卡 / Apple Pay</p>
+                <p class="text-[11.5px] mt-0.5" style="color:var(--text-muted)">由師大第三方金流處理 · TapPay</p>
+              </div>
+              <p class="text-[14px] font-semibold">NT$60</p>
+            </div>
+            <div class="opt">
+              <input type="radio" class="mr-1"/>
+              <div class="flex-1">
+                <p class="text-[13.5px] font-semibold">學生方案訂閱</p>
+                <p class="text-[11.5px] mt-0.5" style="color:var(--text-muted)">解鎖全部主題、無廣告 · 每學期</p>
+              </div>
+              <div style="display:flex; flex-direction:column; align-items:flex-end; gap:4px; min-width:108px">
+                <p class="text-[14px] font-semibold" style="white-space:nowrap">NT$99 <span class="text-[11px] font-normal" style="color:var(--text-muted)">/ 學期</span></p>
+                <span class="save-tag" style="white-space:nowrap">省 NT$240</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="rounded-md p-3 mb-4" style="background: var(--bg-subtle)">
+            <div class="flex items-center justify-between text-[12px]">
+              <span style="color:var(--text-muted)">小計</span>
+              <span class="font-semibold">120 點</span>
+            </div>
+            <div class="flex items-center justify-between text-[12px] mt-1">
+              <span style="color:var(--text-muted)">學生折扣 (-20%)</span>
+              <span class="font-semibold" style="color:var(--success-600)">−24 點</span>
+            </div>
+            <div class="flex items-center justify-between mt-2 pt-2 border-t" style="border-color:var(--border)">
+              <span class="text-[13px] font-semibold">應付</span>
+              <span class="text-[18px] font-bold">96 點</span>
+            </div>
+          </div>
+
+          <label class="flex items-start gap-2 text-[11.5px] mb-3" style="color:var(--text-muted)">
+            <input type="checkbox" checked class="mt-0.5"/>
+            <span>我同意 <a class="underline">主題使用條款</a>，購買後不退費；訂閱可隨時取消。</span>
+          </label>
+
+          <div class="flex gap-2">
+            <button class="btn btn-ghost flex-1">取消</button>
+            <button class="btn btn-primary flex-1" style="height:42px; font-size:14px">確認兌換</button>
+          </div>
+
+          <p class="text-center text-[10.5px] mt-3" style="color:var(--text-soft)">
+            付款後將立即套用至您的所有裝置
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

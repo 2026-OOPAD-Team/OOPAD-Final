@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-Hant" data-primary="blue" data-accent="amber" data-radius="medium">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>N13m · 教師 · 課綱調整</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="../styles/tokens.css"/>
+<style>
+  body { width: 390px; height: 844px; overflow: hidden; }
+  .role-strip { height: 28px; background: linear-gradient(90deg, #6b21a8, #9333ea); color: white; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; gap: 6px; }
+  .topbar { height: 56px; padding: 0 12px; display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--border); background: var(--bg-elevated); }
+  .scrollbody { height: calc(844px - 28px - 56px - 64px); overflow-y: auto; padding: 12px; }
+  .bottom-tab { height: 64px; border-top: 1px solid var(--border); background: var(--bg-elevated); display: flex; }
+  .bt-item { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 10px; color: var(--text-muted); }
+  .bt-item[data-active="true"] { color: var(--primary-700); }
+  .week-row { display:flex; align-items:center; gap:8px; padding:10px 8px; border-radius:6px; }
+  .week-row.changed { background: var(--accent-50); border:1px dashed rgba(217,119,6,.4); }
+  [data-theme="dark"] .week-row.changed { background: rgba(245,158,11,.1); border-color: rgba(245,158,11,.4); }
+  .week-num { font-family: var(--font-mono); font-size:10.5px; font-weight:700; color:var(--text-muted); width:22px; flex-shrink:0; }
+  .strike { text-decoration: line-through; color: var(--text-muted); }
+  .add-tag { background: var(--accent-100); color: var(--accent-700); padding: 1px 5px; border-radius: 3px; font-size: 9.5px; font-weight: 600; }
+  .imp-tag { background: var(--danger-100); color: var(--danger-600); padding: 1px 5px; border-radius: 3px; font-size: 10px; font-weight: 600; }
+  .stat-pill { padding: 8px 10px; border-radius: 6px; background: var(--bg-subtle); }
+  .stat-num { font-size:18px; font-weight:700; font-variant-numeric:tabular-nums; }
+</style>
+</head>
+<body data-screen-label="N13m Teacher Syllabus · 課綱調整">
+<div class="role-strip"><span>👨‍🏫 教師端</span><span style="opacity:.7">|</span><span>調整課綱</span></div>
+<div class="topbar">
+  <button class="btn btn-ghost btn-sm" id="back"></button>
+  <div class="flex-1 min-w-0">
+    <p class="text-[13px] font-semibold truncate">作業系統 · 期中後調整</p>
+    <p class="text-[10.5px]" style="color:var(--text-muted)">變動 3 週 · 將通知 56 位選課同學</p>
+  </div>
+</div>
+<div class="scrollbody">
+  <div class="grid grid-cols-3 gap-2 mb-3">
+    <div class="stat-pill">
+      <p class="text-[10.5px]" style="color:var(--text-muted)">變動週數</p>
+      <p class="stat-num" style="color:var(--accent-700)">3</p>
+    </div>
+    <div class="stat-pill">
+      <p class="text-[10.5px]" style="color:var(--text-muted)">影響人數</p>
+      <p class="stat-num">56</p>
+    </div>
+    <div class="stat-pill">
+      <p class="text-[10.5px]" style="color:var(--text-muted)">作業變動</p>
+      <p class="stat-num" style="color:var(--danger-600)">2</p>
+    </div>
+  </div>
+
+  <div class="app-card p-3 mb-3" style="background:var(--accent-50); border-color:rgba(217,119,6,.3)">
+    <p class="text-[12px] font-semibold" style="color:var(--accent-700)">⚠ 重大變動偵測</p>
+    <p class="text-[11px] mt-1">期末專題佔比由 20% → 30%，依規定需 <strong>於期中考前 1 週公告</strong>。</p>
+  </div>
+
+  <p class="text-[12px] font-semibold mb-2 px-1">每週進度差異</p>
+  <div class="space-y-1.5 mb-3">
+    <div class="week-row">
+      <span class="week-num">W6</span>
+      <p class="text-[12.5px] flex-1">期中考</p>
+    </div>
+    <div class="week-row changed">
+      <span class="week-num">W7</span>
+      <div class="flex-1 min-w-0">
+        <p class="text-[12px] strike">記憶體管理 (一)</p>
+        <p class="text-[12.5px] font-medium">虛擬記憶體</p>
+        <span class="add-tag">+ 提早 1 週</span>
+      </div>
+    </div>
+    <div class="week-row changed">
+      <span class="week-num">W9</span>
+      <div class="flex-1 min-w-0">
+        <p class="text-[12.5px] font-medium">分頁演算法</p>
+        <span class="add-tag">+ 新增</span>
+        <span class="imp-tag ml-1">作業 #3</span>
+      </div>
+    </div>
+    <div class="week-row changed">
+      <span class="week-num">W14</span>
+      <div class="flex-1 min-w-0">
+        <p class="text-[12px] strike">分散式系統 (選讀)</p>
+        <p class="text-[12.5px] font-medium">期末專題提案</p>
+        <span class="imp-tag">調整</span>
+      </div>
+    </div>
+    <div class="week-row">
+      <span class="week-num">W18</span>
+      <p class="text-[12.5px] flex-1">期末考 (不變)</p>
+    </div>
+  </div>
+
+  <p class="text-[12px] font-semibold mb-2 px-1">通知方式</p>
+  <div class="app-card p-3 mb-3 space-y-2">
+    <label class="flex items-start gap-2"><input type="checkbox" checked class="mt-1"/><div><p class="text-[12.5px]">推播至排課助手</p><p class="text-[10.5px]" style="color:var(--text-muted)">即時 · 56 人</p></div></label>
+    <label class="flex items-start gap-2"><input type="checkbox" checked class="mt-1"/><div><p class="text-[12.5px]">同步學生 Google Calendar</p><p class="text-[10.5px]" style="color:var(--text-muted)">已授權 48 人</p></div></label>
+    <label class="flex items-start gap-2"><input type="checkbox" class="mt-1"/><div><p class="text-[12.5px]">寄送 Email 摘要</p></div></label>
+  </div>
+
+  <div class="flex gap-2">
+    <button class="btn btn-secondary flex-1">預覽公告</button>
+    <button class="btn btn-primary flex-1">發布並通知</button>
+  </div>
+</div>
+<div class="bottom-tab">
+  <a class="bt-item" data-active="true"><span id="i1"></span>課程</a>
+  <a class="bt-item"><span id="i2"></span>學生</a>
+  <a class="bt-item"><span id="i3"></span>公告</a>
+  <a class="bt-item"><span id="i4"></span>分析</a>
+  <a class="bt-item"><span id="i5"></span>個人</a>
+</div>
+<script src="../js/icons.js"></script>
+<script>
+document.getElementById('back').innerHTML = window.icon('chevLeft','w-5 h-5');
+['i1','i2','i3','i4','i5'].forEach((id,i)=>{
+  document.getElementById(id).innerHTML = window.icon(['cap','user','alert','star','user'][i],'w-5 h-5');
+  document.getElementById(id).parentElement.append(['課程','學生','公告','分析','個人'][i]);
+});
+</script>
+</body>
+</html>

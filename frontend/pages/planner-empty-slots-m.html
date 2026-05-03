@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-Hant" data-primary="blue" data-accent="amber" data-radius="medium">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>N4m · 空堂推薦</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="../styles/tokens.css"/>
+<style>
+  body { width: 390px; height: 844px; overflow: hidden; }
+  .topbar { height: 56px; padding: 0 12px; display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--border); background: var(--bg-elevated); }
+  .scrollbody { height: calc(844px - 56px - 64px); overflow-y: auto; padding: 12px; }
+  .bottom-tab { height: 64px; border-top: 1px solid var(--border); background: var(--bg-elevated); display: flex; }
+  .bt-item { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 10px; color: var(--text-muted); }
+  .bt-item[data-active="true"] { color: var(--primary-700); }
+  .urg-h { background: var(--danger-100); color: var(--danger-600); padding:1px 5px; border-radius:3px; font-size:10px; font-weight:600; }
+  .urg-m { background: var(--accent-100); color: var(--accent-700); padding:1px 5px; border-radius:3px; font-size:10px; font-weight:600; }
+  .slot-pill { padding: 10px 12px; border-radius: var(--radius); background: var(--accent-50); border: 1px solid rgba(217,119,6,.3); }
+  [data-theme="dark"] .slot-pill { background: rgba(245,158,11,.12); border-color: rgba(245,158,11,.3); }
+</style>
+</head>
+<body data-screen-label="N4m Empty Slots · 空堂推薦">
+<div class="topbar">
+  <button class="btn btn-ghost btn-sm" id="back"></button>
+  <p class="text-[14px] font-semibold flex-1">空堂推薦</p>
+  <span class="text-[10px]" style="color: var(--accent-700)">3 個空堂</span>
+</div>
+<div class="scrollbody">
+  <p class="text-[12px] mb-3" style="color: var(--text-muted)">系統依「畢業急迫度 × 評分」推薦可填入空堂的課。</p>
+
+  <div class="space-y-2.5 mb-4" id="slots"></div>
+  <div id="recs" class="space-y-4"></div>
+</div>
+<div class="bottom-tab">
+  <a class="bt-item"><span id="i1"></span>搜尋</a>
+  <a class="bt-item" data-active="true"><span id="i2"></span>課表</a>
+  <a class="bt-item"><span id="i3"></span>畢業</a>
+  <a class="bt-item"><span id="i4"></span>評價</a>
+  <a class="bt-item"><span id="i5"></span>個人</a>
+</div>
+
+<script src="../js/icons.js"></script>
+<script>
+document.getElementById('back').innerHTML = window.icon('chevLeft','w-5 h-5');
+['i1','i2','i3','i4','i5'].forEach((id,i)=>{
+  document.getElementById(id).innerHTML = window.icon(['search','cal','cap','star','user'][i],'w-5 h-5');
+  document.getElementById(id).parentElement.append(['搜尋','課表','畢業','評價','個人'][i]);
+});
+
+const slots = [
+  { name:'週三 5–6 節', n:5 },
+  { name:'週四 3–4 節', n:4 },
+  { name:'週五 6–7 節', n:3 },
+];
+document.getElementById('slots').innerHTML = slots.map(s => `
+  <div class="slot-pill flex items-center justify-between">
+    <span class="font-medium text-[12.5px]">${s.name}</span>
+    <span class="text-[11px]" style="color: var(--text-muted)">推薦 ${s.n} 門 →</span>
+  </div>
+`).join('');
+
+const groups = [
+  { slot:'週三 5–6 節', cs:[
+    { id:'CSIE3110', n:'作業系統', t:'林教授', cat:'必修', r:4.3, urg:'h' },
+    { id:'CSIE3170', n:'機器學習導論', t:'李教授', cat:'選修', r:4.7, urg:'m' },
+    { id:'GETW1102', n:'臺灣文學概論', t:'許老師', cat:'通識', r:4.4 },
+  ]},
+  { slot:'週四 3–4 節', cs:[
+    { id:'CSIE3140', n:'軟體工程', t:'周副教授', cat:'選修', r:4.0, urg:'m' },
+    { id:'GEPH1003', n:'西洋哲學史', t:'梁教授', cat:'通識', r:4.2 },
+  ]},
+  { slot:'週五 6–7 節', cs:[
+    { id:'GEMU1004', n:'流行音樂賞析', t:'柯老師', cat:'通識', r:4.7, urg:'m' },
+  ]},
+];
+document.getElementById('recs').innerHTML = groups.map(g => `
+  <section>
+    <p class="text-[12px] font-semibold mb-2 px-1">${g.slot}</p>
+    <div class="space-y-2">
+      ${g.cs.map(c => `
+        <a class="app-card app-card-hover p-3 block">
+          <div class="flex items-start justify-between gap-2 mb-2">
+            <div class="flex-1 min-w-0">
+              <p class="text-[13.5px] font-semibold">${c.n}</p>
+              <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">${c.id} · ${c.t} · ${c.cat}</p>
+            </div>
+            <div class="flex items-center gap-1.5 flex-shrink-0">
+              ${c.urg?`<span class="urg-${c.urg}">${c.urg==='h'?'急':'中'}</span>`:''}
+              <span class="text-[11.5px]"><strong>★ ${c.r}</strong></span>
+            </div>
+          </div>
+          <p class="text-[11px]" style="color:var(--accent-700)">→ 塞入 ${g.slot}</p>
+        </a>
+      `).join('')}
+    </div>
+  </section>
+`).join('');
+</script>
+</body>
+</html>

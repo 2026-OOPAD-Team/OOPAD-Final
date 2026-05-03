@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="zh-Hant" data-primary="blue" data-accent="amber" data-radius="medium">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>X2 · Onboarding 首次登入</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="../styles/tokens.css"/>
+<style>
+  .stage { background: var(--bg); padding: 32px; min-height: 1100px; }
+  .step-card { background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 14px; padding: 24px; box-shadow: var(--shadow-1); }
+  .step-num { width:28px; height:28px; border-radius:50%; background:var(--bg-subtle); color:var(--text-muted); display:inline-flex; align-items:center; justify-content:center; font-weight:700; font-size:13px; }
+  .step-num[data-on="true"] { background: var(--primary-700); color: white; }
+  .step-num[data-done="true"] { background: var(--success-500); color: white; }
+  .progress-track { height:4px; background:var(--bg-subtle); border-radius:999px; overflow:hidden; margin: 12px 0 0; }
+  .progress-fill { height:100%; background: var(--primary-700); border-radius:999px; }
+  .pick-card { padding: 14px; border:1px solid var(--border); border-radius: 10px; cursor: pointer; transition: .15s; }
+  .pick-card:hover { border-color: var(--primary-500); }
+  .pick-card[data-on="true"] { border-color: var(--primary-700); background: var(--primary-50); box-shadow: 0 0 0 3px rgba(58,97,144,.1); }
+  [data-theme="dark"] .pick-card[data-on="true"] { background: rgba(58,97,144,.15); }
+  .imp-row { padding: 10px 12px; border:1px solid var(--border); border-radius: 8px; display:flex; align-items:center; gap:10px; margin-bottom: 6px; background:var(--bg-elevated); }
+  .imp-grade { font-family: var(--font-mono); font-size: 12px; padding:2px 8px; border-radius:4px; background:var(--success-50); color:var(--success-600); font-weight:700; }
+  [data-theme="dark"] .imp-grade { background:rgba(46,160,67,.15); color:#7ee2a8; }
+</style>
+</head>
+<body data-screen-label="X2 Onboarding · 首次登入引導">
+
+<div class="stage">
+  <div class="max-w-[920px] mx-auto">
+
+    <div class="flex items-center justify-between mb-3">
+      <p class="text-[12px]" style="color:var(--text-muted)">歡迎使用 NTNU 智慧排課</p>
+      <p class="text-[11px]" style="color:var(--text-muted); font-family:var(--font-mono)">STEP 2 / 4</p>
+    </div>
+    <div class="flex items-center gap-2 mb-1">
+      <span class="step-num" data-done="true">✓</span>
+      <span style="flex:1; height:1px; background:var(--success-500)"></span>
+      <span class="step-num" data-on="true">2</span>
+      <span style="flex:1; height:1px; background:var(--border)"></span>
+      <span class="step-num">3</span>
+      <span style="flex:1; height:1px; background:var(--border)"></span>
+      <span class="step-num">4</span>
+    </div>
+    <div class="flex items-center text-[10.5px] mb-6 mt-1" style="color:var(--text-muted)">
+      <span style="flex:1">登入</span>
+      <span style="flex:1; text-align:center; color:var(--primary-700); font-weight:600">基本資料</span>
+      <span style="flex:1; text-align:center">已修匯入</span>
+      <span style="flex:1; text-align:right">畢業目標</span>
+    </div>
+
+    <!-- Step 2 active card -->
+    <div class="step-card mb-4">
+      <h2 class="text-[20px] font-bold mb-1.5">您是哪個學系？</h2>
+      <p class="text-[12.5px] mb-5" style="color:var(--text-muted)">用於推薦必修進度與相符選修。可以隨時修改。</p>
+
+      <div class="grid grid-cols-3 gap-2.5 mb-5">
+        <div class="pick-card" data-on="false">
+          <p class="text-[11px] font-mono" style="color:var(--text-muted)">CSIE</p>
+          <p class="text-[14px] font-semibold mt-0.5">資訊工程學系</p>
+          <p class="text-[10.5px]" style="color:var(--text-muted)">理學院</p>
+        </div>
+        <div class="pick-card" data-on="true">
+          <p class="text-[11px] font-mono" style="color:var(--text-muted)">CSIE 大三</p>
+          <p class="text-[14px] font-semibold mt-0.5">資訊工程學系</p>
+          <p class="text-[10.5px]" style="color:var(--primary-700)">✓ 已選</p>
+        </div>
+        <div class="pick-card">
+          <p class="text-[11px] font-mono" style="color:var(--text-muted)">EDU</p>
+          <p class="text-[14px] font-semibold mt-0.5">教育學系</p>
+          <p class="text-[10.5px]" style="color:var(--text-muted)">教育學院</p>
+        </div>
+      </div>
+
+      <p class="text-[12.5px] font-semibold mb-2">入學年度</p>
+      <div class="flex gap-2 mb-5">
+        <button class="btn btn-secondary btn-sm">110</button>
+        <button class="btn btn-secondary btn-sm">111</button>
+        <button class="btn btn-primary btn-sm">112 學年</button>
+        <button class="btn btn-secondary btn-sm">113</button>
+        <span class="text-[11px] self-center ml-2" style="color:var(--text-muted)">大三 (預估畢業 116-1)</span>
+      </div>
+
+      <p class="text-[12.5px] font-semibold mb-2">輔系/雙主修/學程 (可選)</p>
+      <div class="flex flex-wrap gap-1.5">
+        <span class="chip">人工智慧學分學程 +</span>
+        <span class="chip">資料科學學分學程 +</span>
+        <span class="chip">教育學程 +</span>
+        <span class="chip" style="background:var(--primary-100); color:var(--primary-700)">資訊安全學分學程 ✓</span>
+      </div>
+    </div>
+
+    <!-- Step 3 preview (collapsed) -->
+    <div class="step-card mb-4" style="opacity:.7">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-[16px] font-semibold mb-0.5">3 · 匯入已修課程</h3>
+          <p class="text-[11.5px]" style="color:var(--text-muted)">從師大成績單 PDF 匯入或手動輸入。預覽：</p>
+        </div>
+        <span class="text-[11px]" style="color:var(--text-muted)">下一步 →</span>
+      </div>
+      <div class="mt-3 grid grid-cols-2 gap-2">
+        <div class="imp-row">
+          <span class="imp-grade">A+</span>
+          <div class="flex-1">
+            <p class="text-[12.5px] font-medium">資料結構</p>
+            <p class="text-[10.5px]" style="color:var(--text-muted)">CSIE2110 · 3 學分 · 111-2</p>
+          </div>
+        </div>
+        <div class="imp-row">
+          <span class="imp-grade">A</span>
+          <div class="flex-1">
+            <p class="text-[12.5px] font-medium">線性代數</p>
+            <p class="text-[10.5px]" style="color:var(--text-muted)">MATH1010 · 3 學分 · 111-2</p>
+          </div>
+        </div>
+        <div class="imp-row">
+          <span class="imp-grade">A-</span>
+          <div class="flex-1">
+            <p class="text-[12.5px] font-medium">微積分 (一)</p>
+            <p class="text-[10.5px]" style="color:var(--text-muted)">MATH1001 · 4 學分 · 111-1</p>
+          </div>
+        </div>
+        <div class="imp-row">
+          <span class="imp-grade">B+</span>
+          <div class="flex-1">
+            <p class="text-[12.5px] font-medium">大學國文</p>
+            <p class="text-[10.5px]" style="color:var(--text-muted)">CHIN1001 · 3 學分 · 111-1</p>
+          </div>
+        </div>
+      </div>
+      <p class="text-[11px] mt-3" style="color:var(--success-600)">✓ 已自動辨識 32 門課，總計 88 學分。</p>
+    </div>
+
+    <!-- Step 4 preview -->
+    <div class="step-card mb-6" style="opacity:.5">
+      <h3 class="text-[16px] font-semibold mb-0.5">4 · 設定畢業目標</h3>
+      <p class="text-[11.5px]" style="color:var(--text-muted)">選擇您預計畢業的學期，系統將自動規劃進度。</p>
+    </div>
+
+    <!-- Bottom nav -->
+    <div class="flex items-center justify-between">
+      <button class="btn btn-ghost">← 上一步</button>
+      <div class="flex items-center gap-3">
+        <button class="btn btn-secondary">略過 (稍後再設)</button>
+        <button class="btn btn-primary">繼續 →</button>
+      </div>
+    </div>
+
+  </div>
+</div>
+</body>
+</html>

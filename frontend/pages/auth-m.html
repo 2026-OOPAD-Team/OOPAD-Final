@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-Hant" data-primary="blue" data-accent="amber" data-radius="medium">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>X1m · 登入 / 註冊</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="../styles/tokens.css"/>
+<style>
+  body { width: 390px; height: 844px; overflow: hidden; background: linear-gradient(180deg, var(--primary-50) 0%, var(--bg) 50%); }
+  [data-theme="dark"] body { background: linear-gradient(180deg, rgba(58,97,144,.12) 0%, var(--bg) 50%); }
+  .ntnu-mark { width: 64px; height: 64px; border-radius: 14px; background: linear-gradient(135deg, var(--primary-500), var(--primary-700)); display:flex; align-items:center; justify-content:center; color:white; font-size:26px; font-weight:800; letter-spacing:1px; margin: 0 auto 14px; }
+  .scope-row { display:flex; gap:10px; padding: 10px 12px; background:var(--bg-elevated); border:1px solid var(--border); border-radius: 10px; margin-bottom: 8px; align-items:flex-start; }
+  .scope-icon { width:28px; height:28px; border-radius:6px; background:var(--primary-50); color:var(--primary-700); display:flex; align-items:center; justify-content:center; font-size:14px; flex-shrink:0; }
+  [data-theme="dark"] .scope-icon { background: rgba(58,97,144,.18); }
+</style>
+</head>
+<body data-screen-label="X1m Auth · SSO + Google">
+
+<div class="px-6 pt-16 pb-6">
+  <div class="ntnu-mark">師</div>
+  <p class="text-center text-[18px] font-bold">NTNU 智慧排課</p>
+  <p class="text-center text-[11.5px] mt-1" style="color: var(--text-muted)">國立臺灣師範大學選課平台</p>
+</div>
+
+<div class="px-5">
+  <div class="app-card p-5">
+    <p class="text-[11px] font-semibold mb-1" style="color: var(--accent-700); letter-spacing:.04em">登入</p>
+    <h2 class="text-[18px] font-bold mb-1">登入您的帳號</h2>
+    <p class="text-[11.5px] mb-3" style="color: var(--text-muted)">建議使用師大信箱以驗證學生身份</p>
+
+    <div class="space-y-2">
+      <input class="w-full px-3 py-2.5 border rounded-md text-[13.5px]" style="border-color:var(--border); background:var(--bg-elevated)" placeholder="電子信箱"/>
+      <input class="w-full px-3 py-2.5 border rounded-md text-[13.5px]" style="border-color:var(--border); background:var(--bg-elevated)" placeholder="密碼" type="password"/>
+      <div class="flex items-center justify-between text-[11.5px]">
+        <label class="flex items-center gap-1.5" style="color:var(--text-muted)"><input type="checkbox" checked/> 保持登入</label>
+        <a class="underline" style="color:var(--primary-700)">忘記密碼？</a>
+      </div>
+      <button class="btn btn-primary w-full mt-2" style="height:44px; font-size:14px">登入</button>
+      <button class="btn btn-secondary w-full">建立新帳號</button>
+    </div>
+
+    <p class="text-[10.5px] mt-4 pt-3 border-t" style="border-color:var(--border); color: var(--text-soft)">
+      註冊即表示同意 <span class="underline">服務條款</span>。
+    </p>
+  </div>
+
+  <div class="app-card p-4 mt-4" style="background:var(--accent-50); border-color: rgba(217,119,6,.25)">
+    <p class="text-[12px] font-semibold mb-2" style="color: var(--accent-700)">登入後將引導您：</p>
+    <ol class="text-[11.5px] space-y-1 ml-3" style="list-style:decimal; color:var(--text-muted)">
+      <li>選擇學系與年級</li>
+      <li>匯入已修課程</li>
+      <li>連結 Google Calendar (選用)</li>
+      <li>設定畢業目標</li>
+    </ol>
+  </div>
+
+  <p class="text-center text-[10.5px] mt-6" style="color: var(--text-soft)">
+    需要協助？聯絡開發團隊 · kg.cheng777@gmail.com
+  </p>
+</div>
+</body>
+</html>

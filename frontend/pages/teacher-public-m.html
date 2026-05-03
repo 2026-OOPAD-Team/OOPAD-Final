@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-Hant" data-primary="blue" data-accent="amber" data-radius="medium">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>N14m · 教師檔案 (學生視角)</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="../styles/tokens.css"/>
+<style>
+  body { width: 390px; height: 844px; overflow: hidden; }
+  .topbar { height: 56px; padding: 0 12px; display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--border); background: var(--bg-elevated); }
+  .scrollbody { height: calc(844px - 56px - 64px); overflow-y: auto; }
+  .bottom-tab { height: 64px; border-top: 1px solid var(--border); background: var(--bg-elevated); display: flex; }
+  .bt-item { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 10px; color: var(--text-muted); }
+  .bt-item[data-active="true"] { color: var(--primary-700); }
+  .hero { padding: 20px 16px 16px; background: linear-gradient(180deg, var(--primary-50), transparent); display: flex; gap: 12px; align-items: center; }
+  [data-theme="dark"] .hero { background: linear-gradient(180deg, rgba(58,97,144,.12), transparent); }
+  .avatar { width: 64px; height: 64px; border-radius: 50%; background: linear-gradient(135deg, var(--primary-500), var(--primary-700)); color: white; display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 700; flex-shrink: 0; }
+  .verify { background: var(--success-100); color: var(--success-700); padding: 1px 6px; border-radius: 3px; font-size: 10px; font-weight: 600; }
+  [data-theme="dark"] .verify { background: rgba(46,160,67,.18); color:#7ee2a8;}
+  .stat-pill { padding: 10px; border-radius: 6px; background: var(--bg-subtle); text-align:center; }
+  .seg { display:flex; gap:4px; padding:3px; background:var(--bg-subtle); border-radius:8px; margin: 0 12px 12px; }
+  .seg button { flex:1; padding:6px 4px; border-radius:6px; font-size:11.5px; color:var(--text-muted); }
+  .seg button[data-on="true"] { background:var(--bg-elevated); color:var(--text); box-shadow:var(--shadow-1); font-weight:600; }
+  .stars { color: var(--accent-500); letter-spacing: -1px; }
+</style>
+</head>
+<body data-screen-label="N14m Teacher Public · 教師檔案">
+<div class="topbar">
+  <button class="btn btn-ghost btn-sm" id="back"></button>
+  <p class="text-[14px] font-semibold flex-1">教師檔案</p>
+  <button class="btn btn-ghost btn-sm" id="more"></button>
+</div>
+<div class="scrollbody">
+  <div class="hero">
+    <div class="avatar">林</div>
+    <div class="flex-1 min-w-0">
+      <div class="flex items-center gap-1.5">
+        <p class="text-[16px] font-bold">林教授</p>
+        <span class="verify">✓ 已驗證</span>
+      </div>
+      <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">資訊工程學系 · 系統組</p>
+      <p class="text-[10.5px] mt-0.5" style="color:var(--text-muted)">研究：作業系統 / 分散式系統</p>
+    </div>
+  </div>
+
+  <div class="px-3 mb-3">
+    <div class="grid grid-cols-3 gap-2">
+      <div class="stat-pill">
+        <p class="text-[16px] font-bold" style="color:var(--accent-600)">★ 4.3</p>
+        <p class="text-[10.5px]" style="color:var(--text-muted)">綜合評分</p>
+      </div>
+      <div class="stat-pill">
+        <p class="text-[16px] font-bold">7</p>
+        <p class="text-[10.5px]" style="color:var(--text-muted)">開課科目</p>
+      </div>
+      <div class="stat-pill">
+        <p class="text-[16px] font-bold">128</p>
+        <p class="text-[10.5px]" style="color:var(--text-muted)">學生評論</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="px-3 mb-3">
+    <p class="text-[11px] font-semibold mb-1.5" style="color:var(--text-muted)">教師簡介</p>
+    <div class="app-card p-3">
+      <p class="text-[12.5px] leading-relaxed">研究領域為作業系統核心、分散式儲存與虛擬化。授課重視實作與系統思維，鼓勵學生動手撰寫 xv6 與 Linux 模組。</p>
+    </div>
+  </div>
+
+  <div class="seg">
+    <button data-on="true">本學期開課</button>
+    <button data-on="false">學生評論</button>
+    <button data-on="false">研究發表</button>
+  </div>
+
+  <div class="px-3 space-y-2 mb-3" id="courses"></div>
+</div>
+<div class="bottom-tab">
+  <a class="bt-item" data-active="true"><span id="i1"></span>搜尋</a>
+  <a class="bt-item"><span id="i2"></span>課表</a>
+  <a class="bt-item"><span id="i3"></span>畢業</a>
+  <a class="bt-item"><span id="i4"></span>評價</a>
+  <a class="bt-item"><span id="i5"></span>個人</a>
+</div>
+<script src="../js/icons.js"></script>
+<script>
+document.getElementById('back').innerHTML = window.icon('chevLeft','w-5 h-5');
+document.getElementById('more').innerHTML = window.icon('more','w-5 h-5');
+['i1','i2','i3','i4','i5'].forEach((id,i)=>{
+  document.getElementById(id).innerHTML = window.icon(['search','cal','cap','star','user'][i],'w-5 h-5');
+  document.getElementById(id).parentElement.append(['搜尋','課表','畢業','評價','個人'][i]);
+});
+document.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.seg button').forEach(x => x.dataset.on='false');
+  b.dataset.on='true';
+});
+
+const courses = [
+  { id:'CSIE3110', n:'作業系統', sem:'113-1', cr:3, r:4.3, n2:56, kind:'必修' },
+  { id:'CSIE5410', n:'分散式系統', sem:'113-1', cr:3, r:4.5, n2:32, kind:'選修' },
+];
+document.getElementById('courses').innerHTML = courses.map(c => `
+  <a class="app-card app-card-hover p-3 block">
+    <div class="flex items-start justify-between gap-2 mb-1">
+      <div class="flex-1">
+        <p class="text-[13.5px] font-semibold">${c.n}</p>
+        <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">${c.id} · ${c.sem} · ${c.cr}學分 · ${c.kind}</p>
+      </div>
+      <div class="text-right">
+        <p class="font-bold text-[13.5px]" style="color:var(--accent-600)">★ ${c.r}</p>
+        <p class="text-[10px]" style="color:var(--text-muted)">${c.n2} 評論</p>
+      </div>
+    </div>
+  </a>
+`).join('');
+</script>
+</body>
+</html>

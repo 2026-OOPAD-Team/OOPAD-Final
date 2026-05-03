@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-Hant" data-primary="blue" data-accent="amber" data-radius="medium">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>N12m · 教師 · 課程資訊編輯</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="../styles/tokens.css"/>
+<style>
+  body { width: 390px; height: 844px; overflow: hidden; }
+  .topbar { height: 56px; padding: 0 12px; display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--border); background: var(--bg-elevated); }
+  .scrollbody { height: calc(844px - 56px - 64px - 56px); overflow-y: auto; padding: 12px; }
+  .bottom-tab { height: 64px; border-top: 1px solid var(--border); background: var(--bg-elevated); display: flex; }
+  .bt-item { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 10px; color: var(--text-muted); }
+  .bt-item[data-active="true"] { color: var(--primary-700); }
+  .role-strip { height: 28px; background: linear-gradient(90deg, #6b21a8, #9333ea); color: white; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; gap: 6px; }
+  .form-section { padding: 14px 12px; border-bottom: 1px solid var(--border); }
+  .form-label { font-size: 11px; color: var(--text-muted); display: block; margin-bottom: 4px; font-weight: 500; }
+  .form-input { width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; background: var(--bg-elevated); }
+  .save-bar { height: 56px; border-top: 1px solid var(--border); background: var(--bg-elevated); display: flex; align-items: center; justify-content: space-between; padding: 0 12px; gap: 8px; }
+  .chip-tag { display:inline-flex; align-items:center; gap:4px; padding:3px 7px; background:var(--primary-100); color:var(--primary-700); border-radius:4px; font-size:11px; font-weight:500; white-space: nowrap; }
+</style>
+</head>
+<body data-screen-label="N12m Teacher Edit · 課程編輯">
+<div class="role-strip">
+  <span>👨‍🏫 教師端</span><span style="opacity:.7">|</span><span>編輯模式</span>
+</div>
+<div class="topbar">
+  <button class="btn btn-ghost btn-sm" id="back"></button>
+  <div class="flex-1 min-w-0">
+    <p class="text-[13px] font-semibold truncate">作業系統 · CSIE3110</p>
+    <p class="text-[10.5px]" style="color:var(--text-muted)">113-1 · 林教授</p>
+  </div>
+  <span class="text-[10px]" style="color:var(--accent-700); font-weight:600; white-space:nowrap">●未儲存</span>
+</div>
+<div class="scrollbody" style="padding:0">
+  <div class="form-section">
+    <label class="form-label">課程名稱</label>
+    <input class="form-input" value="作業系統"/>
+    <label class="form-label" style="margin-top:8px">英文名稱</label>
+    <input class="form-input" value="Operating Systems"/>
+  </div>
+
+  <div class="form-section">
+    <label class="form-label">課程簡介</label>
+    <textarea class="form-input" rows="4" style="font-family:inherit; resize:vertical">介紹現代作業系統核心概念：行程、執行緒、排程、記憶體管理、檔案系統與並行控制。透過撰寫 xv6 模組強化實作能力。</textarea>
+    <p class="text-[10.5px] mt-1" style="color:var(--text-muted)">86 / 500 字</p>
+  </div>
+
+  <div class="form-section">
+    <label class="form-label">先修建議</label>
+    <div class="flex flex-wrap gap-1.5 mb-2">
+      <span class="chip-tag">資料結構 ×</span>
+      <span class="chip-tag">系統程式設計 ×</span>
+      <span class="chip-tag">計算機組織 ×</span>
+    </div>
+    <button class="btn btn-secondary btn-sm">+ 新增先修</button>
+  </div>
+
+  <div class="form-section">
+    <label class="form-label">評分方式</label>
+    <div class="space-y-2">
+      <div class="flex items-center gap-2">
+        <input class="form-input flex-1" value="期中考"/>
+        <input class="form-input" style="width:70px" value="25%"/>
+      </div>
+      <div class="flex items-center gap-2">
+        <input class="form-input flex-1" value="期末考"/>
+        <input class="form-input" style="width:70px" value="30%"/>
+      </div>
+      <div class="flex items-center gap-2">
+        <input class="form-input flex-1" value="作業 (4 次)"/>
+        <input class="form-input" style="width:70px" value="30%"/>
+      </div>
+      <div class="flex items-center gap-2">
+        <input class="form-input flex-1" value="課堂參與"/>
+        <input class="form-input" style="width:70px" value="15%"/>
+      </div>
+    </div>
+    <p class="text-[10.5px] mt-2" style="color:var(--success-600); font-weight:500">✓ 總計 100%</p>
+  </div>
+
+  <div class="form-section">
+    <label class="form-label">課程屬性</label>
+    <div class="space-y-1.5 text-[12.5px]">
+      <label class="flex items-center gap-2"><input type="checkbox" checked/> 程式作業多</label>
+      <label class="flex items-center gap-2"><input type="checkbox" checked/> 期末專題</label>
+      <label class="flex items-center gap-2"><input type="checkbox"/> 點名計分</label>
+      <label class="flex items-center gap-2"><input type="checkbox"/> 開放旁聽</label>
+    </div>
+  </div>
+
+  <div class="form-section" style="border:none">
+    <label class="form-label">教科書</label>
+    <input class="form-input mb-2" value="Operating System Concepts (10th ed.)"/>
+    <p class="text-[11px]" style="color:var(--text-muted)">最後編輯：3 天前</p>
+  </div>
+</div>
+<div class="save-bar">
+  <button class="btn btn-ghost flex-1">取消</button>
+  <button class="btn btn-secondary flex-1">儲存草稿</button>
+  <button class="btn btn-primary flex-1">發布</button>
+</div>
+<script src="../js/icons.js"></script>
+<script>
+document.getElementById('back').innerHTML = window.icon('chevLeft','w-5 h-5');
+</script>
+</body>
+</html>

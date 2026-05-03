@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="zh-Hant" data-primary="blue" data-accent="amber" data-radius="medium">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>X3 · 狀態 (空 / 載入 / 錯誤)</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="../styles/tokens.css"/>
+<style>
+  .stage { padding: 32px; background: var(--bg); }
+  .state-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  .state-card { background: var(--bg-elevated); border:1px solid var(--border); border-radius: 12px; overflow: hidden; }
+  .state-head { padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--bg-subtle); display:flex; align-items:center; justify-content:space-between; }
+  .state-body { padding: 36px 24px; min-height: 280px; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; }
+  .empty-art { width: 88px; height: 88px; border-radius: 16px; background: var(--primary-50); display:flex; align-items:center; justify-content:center; font-size:36px; margin-bottom: 14px; }
+  [data-theme="dark"] .empty-art { background: rgba(58,97,144,.18); }
+  .skeleton { background: linear-gradient(90deg, var(--bg-subtle) 0%, var(--bg-hover) 50%, var(--bg-subtle) 100%); background-size: 200% 100%; animation: skel 1.4s infinite; border-radius: 4px; }
+  @keyframes skel { 0% { background-position: 200% 0 } 100% { background-position: -200% 0 } }
+  .err-art { width: 88px; height: 88px; border-radius: 16px; background: var(--danger-50); color:var(--danger-500); display:flex; align-items:center; justify-content:center; font-size:36px; margin-bottom: 14px; }
+  [data-theme="dark"] .err-art { background: rgba(220,38,38,.15); }
+  .spinner { width: 36px; height: 36px; border: 3px solid var(--bg-subtle); border-top-color: var(--primary-700); border-radius: 50%; animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg) } }
+</style>
+</head>
+<body data-screen-label="X3 States · 邊界狀態合集">
+
+<div class="stage">
+  <div class="max-w-[1320px] mx-auto">
+    <div class="mb-6">
+      <p class="text-[11px] mb-1" style="color: var(--text-muted); font-family: var(--font-mono); letter-spacing:.04em;">X3 · UI STATES</p>
+      <h1 class="text-[26px] font-bold tracking-tight">空狀態 / 載入 / 錯誤</h1>
+      <p class="text-[12.5px] mt-1" style="color: var(--text-muted)">系統各邊界狀態的視覺處理範本，確保前端工程師有明確規範可遵循。</p>
+    </div>
+
+    <!-- Section 1: Empty States -->
+    <p class="text-[13px] font-semibold mb-3 px-1" style="color:var(--text-muted); letter-spacing:.04em">EMPTY · 空狀態</p>
+    <div class="state-grid mb-10">
+      <div class="state-card">
+        <div class="state-head"><span class="text-[12px] font-mono">/search?q=...</span><span class="badge">空</span></div>
+        <div class="state-body">
+          <div class="empty-art">🔍</div>
+          <p class="text-[15px] font-semibold">找不到符合的課</p>
+          <p class="text-[12px] mt-1" style="color:var(--text-muted)">試試調整篩選條件，或用自然語言搜尋。</p>
+          <div class="flex gap-2 mt-4">
+            <button class="btn btn-secondary btn-sm">清除篩選</button>
+            <button class="btn btn-primary btn-sm">改用 AI 搜尋</button>
+          </div>
+        </div>
+      </div>
+      <div class="state-card">
+        <div class="state-head"><span class="text-[12px] font-mono">/my-schedules</span><span class="badge">首次</span></div>
+        <div class="state-body">
+          <div class="empty-art">📅</div>
+          <p class="text-[15px] font-semibold">還沒有任何方案</p>
+          <p class="text-[12px] mt-1" style="color:var(--text-muted)">建立第一個方案，或從建議模板開始。</p>
+          <div class="flex gap-2 mt-4">
+            <button class="btn btn-secondary btn-sm">查看模板</button>
+            <button class="btn btn-primary btn-sm">+ 建立方案</button>
+          </div>
+        </div>
+      </div>
+      <div class="state-card">
+        <div class="state-head"><span class="text-[12px] font-mono">/reviews/CSIE3110</span><span class="badge">空</span></div>
+        <div class="state-body">
+          <div class="empty-art">⭐</div>
+          <p class="text-[15px] font-semibold">這門課還沒有評論</p>
+          <p class="text-[12px] mt-1" style="color:var(--text-muted)">寫下第一篇心得，可獲得 200 點獎勵。</p>
+          <div class="flex gap-2 mt-4">
+            <button class="btn btn-secondary btn-sm">查看徵文榜</button>
+            <button class="btn btn-accent btn-sm">+ 寫評論</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Section 2: Loading States -->
+    <p class="text-[13px] font-semibold mb-3 px-1" style="color:var(--text-muted); letter-spacing:.04em">LOADING · 載入中</p>
+    <div class="state-grid mb-10">
+      <div class="state-card">
+        <div class="state-head"><span class="text-[12px] font-mono">骨架載入 (列表)</span><span class="badge">推薦</span></div>
+        <div class="state-body" style="align-items: stretch; padding: 20px;">
+          <div class="space-y-3">
+            <div style="display:flex; gap:10px; align-items:center"><div class="skeleton" style="width:48px; height:48px; border-radius:6px"></div><div style="flex:1"><div class="skeleton" style="width:70%; height:14px; margin-bottom:8px"></div><div class="skeleton" style="width:50%; height:11px"></div></div></div>
+            <div style="display:flex; gap:10px; align-items:center"><div class="skeleton" style="width:48px; height:48px; border-radius:6px"></div><div style="flex:1"><div class="skeleton" style="width:60%; height:14px; margin-bottom:8px"></div><div class="skeleton" style="width:45%; height:11px"></div></div></div>
+            <div style="display:flex; gap:10px; align-items:center"><div class="skeleton" style="width:48px; height:48px; border-radius:6px"></div><div style="flex:1"><div class="skeleton" style="width:80%; height:14px; margin-bottom:8px"></div><div class="skeleton" style="width:40%; height:11px"></div></div></div>
+          </div>
+        </div>
+      </div>
+      <div class="state-card">
+        <div class="state-head"><span class="text-[12px] font-mono">spinner (操作中)</span><span class="badge">短暫</span></div>
+        <div class="state-body">
+          <div class="spinner mb-4"></div>
+          <p class="text-[14px] font-semibold">正在計算最佳方案…</p>
+          <p class="text-[11.5px] mt-1" style="color:var(--text-muted)">已組合 1,238 種，預估再 4 秒</p>
+          <div class="mt-3" style="width: 200px; height: 4px; background:var(--bg-subtle); border-radius:999px; overflow:hidden">
+            <div style="width:62%; height:100%; background:var(--primary-700); border-radius:999px"></div>
+          </div>
+        </div>
+      </div>
+      <div class="state-card">
+        <div class="state-head"><span class="text-[12px] font-mono">部分載入 (背景)</span><span class="badge">無干擾</span></div>
+        <div class="state-body" style="align-items:stretch; padding: 16px;">
+          <div class="flex items-center gap-2 mb-2 px-1">
+            <div class="spinner" style="width:14px; height:14px; border-width:2px"></div>
+            <span class="text-[11.5px]" style="color:var(--text-muted)">同步徵文榜更新…</span>
+          </div>
+          <div class="space-y-2">
+            <div class="app-card p-2.5 text-[12px]">機器學習導論 · ★ 4.7</div>
+            <div class="app-card p-2.5 text-[12px]">演算法 · ★ 4.5</div>
+            <div class="app-card p-2.5 text-[12px]" style="opacity:.5">資料庫系統 · 載入中</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Section 3: Error States -->
+    <p class="text-[13px] font-semibold mb-3 px-1" style="color:var(--text-muted); letter-spacing:.04em">ERROR · 錯誤</p>
+    <div class="state-grid">
+      <div class="state-card">
+        <div class="state-head"><span class="text-[12px] font-mono">network</span><span class="badge" style="background:var(--danger-100); color:var(--danger-600)">無網路</span></div>
+        <div class="state-body">
+          <div class="err-art">📡</div>
+          <p class="text-[15px] font-semibold">網路連線中斷</p>
+          <p class="text-[12px] mt-1" style="color:var(--text-muted)">您仍可瀏覽已快取的課表，新搜尋將在恢復後同步。</p>
+          <div class="flex gap-2 mt-4">
+            <button class="btn btn-secondary btn-sm">離線模式</button>
+            <button class="btn btn-primary btn-sm">重試</button>
+          </div>
+        </div>
+      </div>
+      <div class="state-card">
+        <div class="state-head"><span class="text-[12px] font-mono">5xx · server</span><span class="badge" style="background:var(--danger-100); color:var(--danger-600)">伺服器</span></div>
+        <div class="state-body">
+          <div class="err-art">⚠</div>
+          <p class="text-[15px] font-semibold">系統暫時無法回應</p>
+          <p class="text-[12px] mt-1" style="color:var(--text-muted)">錯誤代碼 <span class="font-mono">503-SCH-A1</span>，已自動回報。</p>
+          <div class="flex gap-2 mt-4">
+            <button class="btn btn-secondary btn-sm">查看狀態頁</button>
+            <button class="btn btn-primary btn-sm">重試</button>
+          </div>
+        </div>
+      </div>
+      <div class="state-card">
+        <div class="state-head"><span class="text-[12px] font-mono">403 · auth</span><span class="badge" style="background:var(--danger-100); color:var(--danger-600)">權限</span></div>
+        <div class="state-body">
+          <div class="err-art">🔒</div>
+          <p class="text-[15px] font-semibold">需要登入才能查看</p>
+          <p class="text-[12px] mt-1" style="color:var(--text-muted)">徵文榜、評論等功能需以師大帳號登入。</p>
+          <div class="flex gap-2 mt-4">
+            <button class="btn btn-ghost btn-sm">返回</button>
+            <button class="btn btn-primary btn-sm">登入</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh-Hant" data-primary="blue" data-accent="amber" data-radius="medium">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>X6 · User Flow Map</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="../styles/tokens.css"/>
+<style>
+  .map { padding: 32px; background: var(--bg); min-height: 1100px; }
+  .swim { background: var(--bg-elevated); border:1px solid var(--border); border-radius: 12px; padding: 18px; margin-bottom: 14px; }
+  .swim-h { font-size: 11.5px; color: var(--text-muted); font-weight: 600; letter-spacing: .04em; margin-bottom: 10px; }
+  .nodes { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  .node { padding: 9px 14px; border:1px solid var(--border); border-radius: 8px; background:var(--bg-subtle); font-size: 12px; font-weight:500; display:inline-flex; align-items:center; gap:6px; }
+  .node-id { font-family: var(--font-mono); font-size: 10px; padding:1px 5px; border-radius:3px; background:var(--bg-elevated); color:var(--text-muted); }
+  .node[data-kind="entry"] { background: var(--primary-50); border-color: var(--primary-300); color:var(--primary-700); font-weight:600; }
+  .node[data-kind="key"] { background: var(--accent-50); border-color: rgba(217,119,6,.4); color:var(--accent-700); font-weight:600; }
+  .node[data-kind="exit"] { background: var(--success-50); border-color: rgba(46,160,67,.4); color:var(--success-600); font-weight:600; }
+  [data-theme="dark"] .node[data-kind="entry"] { background: rgba(58,97,144,.15); color:#9bbfdf; }
+  [data-theme="dark"] .node[data-kind="key"] { background: rgba(245,158,11,.15); color:#f5c563; }
+  [data-theme="dark"] .node[data-kind="exit"] { background: rgba(46,160,67,.15); color:#7ee2a8; }
+  .arrow { color: var(--text-muted); font-size: 14px; }
+  .arrow-d { color: var(--text-muted); font-size: 14px; padding: 0 6px; }
+  .legend-row { display:inline-flex; align-items:center; gap:6px; margin-right:14px; font-size:11px; color:var(--text-muted); }
+  .legend-dot { width:14px; height:14px; border-radius:3px; }
+</style>
+</head>
+<body data-screen-label="X6 User Flow · 整體串接">
+<div class="map">
+  <div class="max-w-[1320px] mx-auto">
+    <p class="text-[11px] mb-1" style="color: var(--text-muted); font-family: var(--font-mono); letter-spacing:.04em;">X6 · USER FLOW</p>
+    <h1 class="text-[26px] font-bold tracking-tight">主要使用者流程圖</h1>
+    <p class="text-[12.5px] mt-1 mb-5" style="color: var(--text-muted)">五大旅程串接 28 個畫面 · 用於開發優先序與測試覆蓋</p>
+
+    <div class="mb-5">
+      <span class="legend-row"><span class="legend-dot" style="background:var(--primary-50); border:1px solid var(--primary-300)"></span>進入點</span>
+      <span class="legend-row"><span class="legend-dot" style="background:var(--accent-50); border:1px solid rgba(217,119,6,.4)"></span>關鍵動作</span>
+      <span class="legend-row"><span class="legend-dot" style="background:var(--success-50); border:1px solid rgba(46,160,67,.4)"></span>完成</span>
+      <span class="legend-row"><span class="legend-dot" style="background:var(--bg-subtle); border:1px solid var(--border)"></span>一般頁</span>
+    </div>
+
+    <!-- Journey 1: Onboarding -->
+    <div class="swim">
+      <div class="swim-h">JOURNEY 1 · 首次登入 (UC-1)</div>
+      <div class="nodes">
+        <span class="node" data-kind="entry"><span class="node-id">X1</span>登入 / 註冊</span>
+        <span class="arrow">→</span>
+        <span class="node"><span class="node-id">X2.1</span>選學系/年級</span>
+        <span class="arrow">→</span>
+        <span class="node"><span class="node-id">X2.2</span>匯入成績單</span>
+        <span class="arrow">→</span>
+        <span class="node" data-kind="key"><span class="node-id">X1.3</span>連 Google Cal</span>
+        <span class="arrow">→</span>
+        <span class="node"><span class="node-id">X2.4</span>畢業目標</span>
+        <span class="arrow">→</span>
+        <span class="node" data-kind="exit"><span class="node-id">P0</span>首頁</span>
+      </div>
+    </div>
+
+    <!-- Journey 2: Search & Schedule -->
+    <div class="swim">
+      <div class="swim-h">JOURNEY 2 · 搜尋 → 排課 (UC-2 / 3 / 4 / 5)</div>
+      <div class="nodes">
+        <span class="node" data-kind="entry"><span class="node-id">P0</span>首頁</span>
+        <span class="arrow">→</span>
+        <span class="node"><span class="node-id">P1</span>搜尋</span>
+        <span class="arrow-d">⇄</span>
+        <span class="node"><span class="node-id">N1</span>NL 搜尋</span>
+        <span class="arrow">→</span>
+        <span class="node"><span class="node-id">P14</span>課程詳情</span>
+        <span class="arrow">→</span>
+        <span class="node"><span class="node-id">P6</span>批次加入</span>
+        <span class="arrow">→</span>
+        <span class="node" data-kind="key"><span class="node-id">P3</span>課表編輯</span>
+        <span class="arrow-d">⇄</span>
+        <span class="node"><span class="node-id">N2</span>編輯歷史</span>
+        <span class="arrow">→</span>
+        <span class="node"><span class="node-id">P7</span>衝堂解決</span>
+        <span class="arrow">→</span>
+        <span class="node"><span class="node-id">P4</span>並排比較</span>
+        <span class="arrow">→</span>
+        <span class="node"><span class="node-id">N5</span>登記模擬</span>
+        <span class="arrow">→</span>
+        <span class="node" data-kind="exit"><span class="node-id">P5</span>儲存方案</span>
+      </div>
+    </div>
+
+    <!-- Journey 3: Graduation -->
+    <div class="swim">
+      <div class="swim-h">JOURNEY 3 · 畢業規劃 (UC-7 / 8 / 11)</div>
+      <div class="nodes">
+        <span class="node" data-kind="entry"><span class="node-id">P0</span>首頁</span>
+        <span class="arrow">→</span>
+        <span class="node"><span class="node-id">P10</span>畢業儀表板</span>
+        <span class="arrow">→</span>
+        <span class="node" data-kind="key"><span class="node-id">N7</span>可行性檢查</span>
+        <span class="arrow">→</span>
+        <span class="node"><span class="node-id">N3</span>四年預排</span>
+        <span class="arrow">→</span>
+        <span class="node"><span class="node-id">N4</span>空堂推薦</span>
+        <span class="arrow">→</span>
+        <span class="node"><span class="node-id">N8</span>相似學程</span>
+        <span class="arrow">→</span>
+        <span class="node"><span class="node-id">P11</span>學分抵免</span>
+        <span class="arrow">→</span>
+        <span class="node" data-kind="exit"><span class="node-id">P3</span>套用至課表</span>
+      </div>
+    </div>
+
+    <!-- Journey 4: Reviews -->
+    <div class="swim">
+      <div class="swim-h">JOURNEY 4 · 評價 (UC-12 / 13)</div>
+      <div class="nodes">
+        <span class="node" data-kind="entry"><span class="node-id">P14</span>課程詳情</span>
+        <span class="arrow">→</span>
+        <span class="node"><span class="node-id">P12</span>評價瀏覽</span>
+        <span class="arrow">→</span>
+        <span class="node"><span class="node-id">P8</span>教師檔案</span>
+        <span class="arrow-d">⇄</span>
+        <span class="node"><span class="node-id">N9</span>徵文榜</span>
+        <span class="arrow">→</span>
+        <span class="node" data-kind="key"><span class="node-id">P13</span>撰寫評價</span>
+        <span class="arrow">→</span>
+        <span class="node" data-kind="exit"><span class="node-id">X4</span>+50 點通知</span>
+      </div>
+    </div>
+
+    <!-- Journey 5: Personalization -->
+    <div class="swim">
+      <div class="swim-h">JOURNEY 5 · 個人化 (UC-16 / 17)</div>
+      <div class="nodes">
+        <span class="node" data-kind="entry"><span class="node-id">P0</span>個人</span>
+        <span class="arrow">→</span>
+        <span class="node"><span class="node-id">N10</span>Calendar 同步</span>
+        <span class="arrow-d">⇄</span>
+        <span class="node"><span class="node-id">N11</span>主題商店</span>
+        <span class="arrow">→</span>
+        <span class="node" data-kind="key"><span class="node-id">X5</span>結帳 / 兌換</span>
+        <span class="arrow">→</span>
+        <span class="node" data-kind="exit"><span class="node-id">P0</span>套用主題</span>
+      </div>
+    </div>
+
+    <!-- Journey 6: Teacher -->
+    <div class="swim">
+      <div class="swim-h">JOURNEY 6 · 教師端 (UC-18 / 19)</div>
+      <div class="nodes">
+        <span class="node" data-kind="entry"><span class="node-id">X1</span>教師登入</span>
+        <span class="arrow">→</span>
+        <span class="node"><span class="node-id">N12</span>課程資訊編輯</span>
+        <span class="arrow">→</span>
+        <span class="node" data-kind="key"><span class="node-id">N13</span>課綱調整公告</span>
+        <span class="arrow">→</span>
+        <span class="node"><span class="node-id">X4</span>推播至學生</span>
+        <span class="arrow">→</span>
+        <span class="node" data-kind="exit"><span class="node-id">N14</span>對外檔案更新</span>
+      </div>
+    </div>
+
+  </div>
+</div>
+</body>
+</html>

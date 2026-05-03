@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="zh-Hant" data-primary="blue" data-accent="amber" data-radius="medium">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>N7m · 目標畢業可行性</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="../styles/tokens.css"/>
+<style>
+  body { width: 390px; height: 844px; overflow: hidden; }
+  .topbar { height: 56px; padding: 0 12px; display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--border); background: var(--bg-elevated); }
+  .scrollbody { height: calc(844px - 56px - 64px); overflow-y: auto; padding: 12px; }
+  .bottom-tab { height: 64px; border-top: 1px solid var(--border); background: var(--bg-elevated); display: flex; }
+  .bt-item { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 10px; color: var(--text-muted); }
+  .bt-item[data-active="true"] { color: var(--primary-700); }
+  .seg { display:flex; gap:4px; padding:3px; background:var(--bg-subtle); border-radius:8px; }
+  .seg button { flex:1; padding:6px 4px; border-radius:6px; font-size:11.5px; color:var(--text-muted); }
+  .seg button[data-on="true"] { background:var(--bg-elevated); color:var(--text); box-shadow:var(--shadow-1); font-weight:600; }
+  .verdict-ok { background:var(--success-50); border:1px solid var(--success-100); color:var(--success-700); }
+  [data-theme="dark"] .verdict-ok { background:rgba(46,160,67,.12); border-color:rgba(46,160,67,.25); color:#7ee2a8; }
+  .verdict-tight { background:var(--accent-50); border:1px solid rgba(217,119,6,.25); color:var(--accent-700); }
+  [data-theme="dark"] .verdict-tight { background:rgba(245,158,11,.12); border-color:rgba(245,158,11,.25); color:#f5c563; }
+  .verdict-fail { background:var(--danger-50); border:1px solid rgba(220,38,38,.25); color:var(--danger-600); }
+  [data-theme="dark"] .verdict-fail { background:rgba(248,81,73,.12); border-color:rgba(248,81,73,.25); color:#ff9e94; }
+  .ring { position:relative; width:96px; height:96px; }
+  .ring svg { transform:rotate(-90deg); }
+  .ring .ring-num { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; flex-direction:column; }
+</style>
+</head>
+<body data-screen-label="N7m Feasibility · 提前畢業可行性">
+<div class="topbar">
+  <button class="btn btn-ghost btn-sm" id="back"></button>
+  <p class="text-[14px] font-semibold flex-1">畢業時程模擬</p>
+</div>
+<div class="scrollbody">
+  <p class="text-[12px] mb-2" style="color:var(--text-muted)">挑一個目標，看是否可行</p>
+  <div class="seg mb-3">
+    <button data-on="false">3.5 年</button>
+    <button data-on="true">4 年</button>
+    <button data-on="false">4.5 年</button>
+    <button data-on="false">5 年</button>
+  </div>
+
+  <div class="app-card p-4 mb-3" style="background:var(--primary-50); border-color:rgba(58,97,144,.25)">
+    <div class="flex items-center gap-3">
+      <div class="ring">
+        <svg width="96" height="96" viewBox="0 0 96 96">
+          <circle cx="48" cy="48" r="40" stroke="var(--bg-subtle)" stroke-width="8" fill="none"/>
+          <circle cx="48" cy="48" r="40" stroke="var(--primary-700)" stroke-width="8" fill="none"
+            stroke-dasharray="251.3" stroke-dashoffset="60" stroke-linecap="round"/>
+        </svg>
+        <div class="ring-num">
+          <span class="text-[20px] font-bold">76%</span>
+          <span class="text-[10px]" style="color:var(--text-muted)">已修</span>
+        </div>
+      </div>
+      <div class="flex-1">
+        <p class="text-[13px] font-semibold">目標：113 學年畢業</p>
+        <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">距離畢業還剩 <strong>32 學分</strong></p>
+        <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">尚需 <strong>3 學期</strong></p>
+      </div>
+    </div>
+  </div>
+
+  <div class="rounded-[8px] p-3 mb-3 verdict-ok">
+    <p class="text-[12.5px] font-semibold">✓ 可行 · 建議路徑</p>
+    <p class="text-[11px] mt-1">大三下 16 學分 · 大四上 11 學分 · 大四下 5 學分</p>
+  </div>
+
+  <p class="text-[12px] font-semibold mb-2 px-1">每學期負擔</p>
+  <div class="space-y-2 mb-3">
+    <div class="app-card p-2.5 flex items-center justify-between">
+      <span class="text-[12.5px] font-medium">大三下</span>
+      <div class="flex items-center gap-2">
+        <span class="font-mono font-bold">16</span>
+        <span class="urg-pill" style="background:var(--success-100); color:var(--success-700); padding:1px 6px; border-radius:3px; font-size:10px">適中</span>
+      </div>
+    </div>
+    <div class="app-card p-2.5 flex items-center justify-between">
+      <span class="text-[12.5px] font-medium">大四上</span>
+      <div class="flex items-center gap-2">
+        <span class="font-mono font-bold">11</span>
+        <span style="background:var(--success-100); color:var(--success-700); padding:1px 6px; border-radius:3px; font-size:10px">輕</span>
+      </div>
+    </div>
+    <div class="app-card p-2.5 flex items-center justify-between">
+      <span class="text-[12.5px] font-medium">大四下</span>
+      <div class="flex items-center gap-2">
+        <span class="font-mono font-bold">5</span>
+        <span style="background:var(--success-100); color:var(--success-700); padding:1px 6px; border-radius:3px; font-size:10px">極輕</span>
+      </div>
+    </div>
+  </div>
+
+  <p class="text-[12px] font-semibold mb-2 px-1">關鍵未修</p>
+  <div class="space-y-2 mb-3">
+    <div class="app-card p-3">
+      <p class="text-[12.5px] font-semibold">必修：作業系統</p>
+      <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">大三下開課 · 衝堂風險低</p>
+    </div>
+    <div class="app-card p-3">
+      <p class="text-[12.5px] font-semibold">必修：編譯器</p>
+      <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">大四上開課 · 必須通過</p>
+    </div>
+    <div class="app-card p-3">
+      <p class="text-[12.5px] font-semibold">通識：第二外語</p>
+      <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">尚缺 4 學分</p>
+    </div>
+  </div>
+
+  <button class="btn btn-primary w-full">→ 套用此路徑到課表</button>
+</div>
+<div class="bottom-tab">
+  <a class="bt-item"><span id="i1"></span>搜尋</a>
+  <a class="bt-item"><span id="i2"></span>課表</a>
+  <a class="bt-item" data-active="true"><span id="i3"></span>畢業</a>
+  <a class="bt-item"><span id="i4"></span>評價</a>
+  <a class="bt-item"><span id="i5"></span>個人</a>
+</div>
+<script src="../js/icons.js"></script>
+<script>
+document.getElementById('back').innerHTML = window.icon('chevLeft','w-5 h-5');
+['i1','i2','i3','i4','i5'].forEach((id,i)=>{
+  document.getElementById(id).innerHTML = window.icon(['search','cal','cap','star','user'][i],'w-5 h-5');
+  document.getElementById(id).parentElement.append(['搜尋','課表','畢業','評價','個人'][i]);
+});
+document.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.seg button').forEach(x => x.dataset.on='false');
+  b.dataset.on='true';
+});
+</script>
+</body>
+</html>

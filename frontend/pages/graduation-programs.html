@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-Hant" data-primary="blue" data-accent="amber" data-radius="medium">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>N8 · 相似學程推薦</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="../styles/tokens.css"/>
+<style>
+  .ring-svg { transform: rotate(-90deg); }
+  .program-card { padding: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-elevated); transition: box-shadow .15s, transform .15s;}
+  .program-card:hover { box-shadow: 0 6px 16px rgba(0,0,0,.06); }
+  .miss-pill { display: inline-block; padding: 3px 8px; background: var(--bg-subtle); border-radius: 999px; font-size: 11px; margin: 0 4px 4px 0;}
+</style>
+</head>
+<body data-screen-label="N8 Programs · 相似學程">
+<div id="nav-bar"></div>
+<div class="max-w-[1400px] mx-auto px-6 py-5">
+  <div class="flex items-baseline justify-between mb-1">
+    <h1 class="text-[22px] font-bold tracking-tight">相似學程推薦</h1>
+    <span class="text-xs font-mono" style="color: var(--text-muted)">N8 · UC-8</span>
+  </div>
+  <p class="text-sm mb-4" style="color: var(--text-muted)">根據你已修課程，找出最少加選即可完成的學程；按完成度排序。</p>
+
+  <!-- Credit summary -->
+  <div class="app-card p-4 mb-4">
+    <div class="flex items-center gap-6">
+      <div>
+        <p class="text-[11px]" style="color: var(--text-muted)">我的累積學分</p>
+        <p class="text-[28px] font-bold" style="font-variant-numeric: tabular-nums">94 <span class="text-[14px] font-normal" style="color: var(--text-muted)">/ 128</span></p>
+      </div>
+      <div class="h-8" style="border-left: 1px solid var(--border)"></div>
+      <div>
+        <p class="text-[11px]" style="color: var(--text-muted)">已修主領域</p>
+        <div class="flex gap-1.5 mt-1">
+          <span class="badge" style="background: var(--primary-100); color: var(--primary-700)">資工</span>
+          <span class="badge" style="background: var(--accent-100); color: var(--accent-700)">數學</span>
+          <span class="badge">統計</span>
+        </div>
+      </div>
+      <div class="h-8" style="border-left: 1px solid var(--border)"></div>
+      <div>
+        <p class="text-[11px]" style="color: var(--text-muted)">已加入學程</p>
+        <p class="text-[16px] font-semibold mt-0.5">AI 學程 (進行中)</p>
+      </div>
+      <div class="ml-auto flex gap-2">
+        <button class="btn btn-ghost btn-sm">篩選 ▾</button>
+        <button class="btn btn-secondary btn-sm">排序：完成度 ▾</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid gap-3" style="grid-template-columns: repeat(3, 1fr);" id="grid"></div>
+</div>
+
+<script src="../js/icons.js"></script>
+<script src="../js/nav.js"></script>
+<script>
+window.renderNav('graduation', '#nav-bar');
+
+const programs = [
+  { name: '資料科學學程', dept: '統計系主辦', req: 18, have: 16, pct: 89, missing: ['資料視覺化 (3)'], hot: true },
+  { name: 'AI 學程',       dept: '資工系主辦', req: 15, have: 12, pct: 80, missing: ['機器學習 (3)'], joined: true },
+  { name: '數位人文學程',   dept: '中文系主辦', req: 18, have: 13, pct: 72, missing: ['數位敘事 (3)','文本分析 (2)'] },
+  { name: '科技管理學程',   dept: '管理學院',  req: 21, have: 14, pct: 67, missing: ['創業管理 (3)','行銷 (2)','財報分析 (2)'] },
+  { name: '生醫資訊學程',   dept: '生科院',    req: 24, have: 14, pct: 58, missing: ['生物統計 (3)','基因體學 (3)','生醫資料庫 (3)','跨領域專題 (1)'] },
+  { name: '永續發展學程',   dept: '環境院',    req: 20, have: 8,  pct: 40, missing: ['環境經濟 (3)','永續政策 (3)','永續實作 (3)','量化分析 (3)'] },
+];
+
+document.getElementById('grid').innerHTML = programs.map(p => {
+  const C = 50, R = 36, circ = 2 * Math.PI * R;
+  const dash = circ * (p.pct / 100);
+  const color = p.pct >= 80 ? 'var(--success-500)' : p.pct >= 60 ? 'var(--accent-500)' : 'var(--primary-500)';
+  return `
+  <div class="program-card">
+    <div class="flex items-start gap-3">
+      <svg width="80" height="80" class="ring-svg flex-shrink-0">
+        <circle cx="40" cy="40" r="${R}" stroke="var(--bg-subtle)" stroke-width="6" fill="none"/>
+        <circle cx="40" cy="40" r="${R}" stroke="${color}" stroke-width="6" fill="none"
+          stroke-dasharray="${dash} ${circ}" stroke-linecap="round"/>
+        <text x="40" y="42" text-anchor="middle" fill="var(--text-strong)" font-size="14" font-weight="700"
+          transform="rotate(90 40 40)" style="font-variant-numeric: tabular-nums">${p.pct}%</text>
+      </svg>
+      <div class="flex-1 min-w-0">
+        <div class="flex items-baseline gap-1.5 flex-wrap">
+          ${p.joined ? '<span class="badge" style="background: var(--primary-100); color: var(--primary-700)">已加入</span>' : ''}
+          ${p.hot ? '<span class="badge" style="background: var(--accent-100); color: var(--accent-700)">★ 高完成度</span>' : ''}
+        </div>
+        <h3 class="text-[15px] font-semibold mt-1">${p.name}</h3>
+        <p class="text-[11.5px]" style="color: var(--text-muted)">${p.dept} · ${p.req} 學分</p>
+        <p class="text-[12px] mt-2" style="color: var(--text-soft)">已有 <strong style="color: var(--text-strong)">${p.have}</strong>/${p.req} 學分 · 還缺 <strong style="color: var(--danger-700)">${p.req - p.have}</strong> 學分</p>
+      </div>
+    </div>
+    <div class="mt-3 pt-3" style="border-top: 1px solid var(--border)">
+      <p class="text-[11px] mb-1.5" style="color: var(--text-muted)">缺少課程</p>
+      <div>${p.missing.map(m => `<span class="miss-pill">${m}</span>`).join('')}</div>
+    </div>
+    <div class="mt-3 flex gap-2">
+      <button class="btn btn-ghost btn-sm flex-1">查看詳情</button>
+      <button class="btn btn-primary btn-sm flex-1">${p.joined ? '更新規劃' : '加入規劃'}</button>
+    </div>
+  </div>
+`}).join('');
+</script>
+</body>
+</html>
