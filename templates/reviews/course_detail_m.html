@@ -1,0 +1,67 @@
+{% extends "base_mobile.html" %}
+{% load static %}
+{% block title %}課程詳情 · NTNU CourseHub{% endblock %}
+{% block mobile_title %}資料結構{% endblock %}
+
+{% block content %}
+<div class="flex items-center gap-2 mb-2">
+  <span class="text-[11px] font-mono" style="color:var(--text-muted)">CSIE2110</span>
+  <span class="badge">必修</span>
+  <span class="badge badge-aplus">A+ 42%</span>
+</div>
+<h1 class="text-[22px] font-bold tracking-tight">資料結構</h1>
+<p class="text-[12.5px] mt-1" style="color: var(--text-muted)">張文宏 教授 · 3 學分 · 公館 S101</p>
+
+<div class="flex items-baseline gap-3 mt-4 mb-4">
+  <p class="text-[34px] font-bold leading-none" style="font-variant-numeric:tabular-nums">4.4</p>
+  <p class="text-[12px]" style="color:var(--text-muted)">/ 5 · 47 則評價</p>
+</div>
+
+<div class="grid grid-cols-4 gap-2 mb-4">
+  <div class="text-center"><p class="text-[10px]" style="color:var(--text-muted)">授課</p><p class="text-[16px] font-bold" style="color:var(--primary-700)">4.6</p></div>
+  <div class="text-center"><p class="text-[10px]" style="color:var(--text-muted)">內容</p><p class="text-[16px] font-bold" style="color:var(--primary-700)">4.5</p></div>
+  <div class="text-center"><p class="text-[10px]" style="color:var(--text-muted)">負擔</p><p class="text-[16px] font-bold" style="color:var(--accent-500)">3.2</p></div>
+  <div class="text-center"><p class="text-[10px]" style="color:var(--text-muted)">給分</p><p class="text-[16px] font-bold" style="color:var(--primary-700)">4.1</p></div>
+</div>
+
+<div class="flex gap-2 mb-4">
+  <button class="btn btn-secondary btn-sm flex-1">加入候選</button>
+  <a href="{% url 'reviews:write' %}" class="btn btn-primary btn-sm flex-1">＋ 我要評分</a>
+</div>
+
+<div class="tabs mb-4">
+  <div class="tabs-tab" data-active="true" style="padding:8px 10px; font-size:13px;">評價 47</div>
+  <div class="tabs-tab" style="padding:8px 10px; font-size:13px;">分佈</div>
+  <div class="tabs-tab" style="padding:8px 10px; font-size:13px;">心得 12</div>
+  <div class="tabs-tab" style="padding:8px 10px; font-size:13px;">課綱</div>
+</div>
+
+<div class="space-y-3" id="reviews"></div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="{% static 'js/mock-data.js' %}"></script>
+<script>
+document.getElementById('reviews').innerHTML = MOCK.reviewsForCS2110.slice(0,2).map(r => `
+  <div class="app-card p-3">
+    <div class="flex items-center justify-between mb-2">
+      <div class="flex items-center gap-2">
+        <span class="avatar avatar-sm">${r.author[0]}</span>
+        <div>
+          <p class="text-[13px] font-medium leading-tight">${r.author}</p>
+          <p class="text-[10px]" style="color:var(--text-muted)">${r.semester} · ${r.sem}</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 text-[10.5px]" style="color:var(--text-muted)">
+        ♥ ${r.likes}
+      </div>
+    </div>
+    <div class="space-y-2 text-[12.5px]" style="line-height:1.55">
+      <p><span class="font-semibold" style="color:var(--accent-500)">內容</span> ${r.sections.content}</p>
+      <p><span class="font-semibold" style="color:var(--accent-500)">教學</span> ${r.sections.teaching}</p>
+      <p><span class="font-semibold" style="color:var(--accent-500)">總評</span> ${r.sections.verdict}</p>
+    </div>
+  </div>
+`).join('');
+</script>
+{% endblock %}

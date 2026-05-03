@@ -1,0 +1,99 @@
+{% extends "base_mobile.html" %}
+{% load static %}
+{% block title %}並排比較 · NTNU CourseHub{% endblock %}
+{% block mobile_title %}並排比較{% endblock %}
+
+{% block extra_head %}
+<style>
+  .swipe-track{overflow-x:auto; scroll-snap-type:x mandatory; scrollbar-width:none;}
+  .swipe-track::-webkit-scrollbar{display:none}
+  .swipe-card{scroll-snap-align:center; flex:0 0 86%; min-width:0;}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="flex items-center gap-1 mb-3 overflow-x-auto pb-1" style="scrollbar-width:none">
+  <span class="chip" data-selected="true" style="flex-shrink:0">衝刺 23</span>
+  <span class="chip" data-selected="true" style="flex-shrink:0">均衡 19</span>
+  <span class="chip" data-selected="true" style="flex-shrink:0">保守 17</span>
+</div>
+
+<p class="text-[11px] mb-2 text-center" style="color: var(--text-soft)">← 左右滑動切換方案 (1 / 3) →</p>
+
+<div class="swipe-track flex gap-3" style="margin: 0 -12px; padding: 0 12px;">
+  <div class="swipe-card app-card p-3" style="border-top: 3px solid var(--accent-500);">
+    <div class="flex items-center justify-between mb-2">
+      <p class="font-semibold text-[15px]">衝刺 23 學分</p>
+      <span class="badge" style="background:var(--accent-100); color:var(--accent-700)">最多</span>
+    </div>
+    <div id="grid-1"></div>
+    <div class="space-y-1.5 mt-3 text-[12.5px]">
+      <div class="flex justify-between"><span style="color:var(--text-muted)">總學分</span><span class="font-semibold">23</span></div>
+      <div class="flex justify-between"><span style="color:var(--text-muted)">空堂節</span><span class="font-semibold">8</span></div>
+      <div class="flex justify-between"><span style="color:var(--text-muted)">衝堂</span><span class="font-semibold" style="color:var(--success-500)">無</span></div>
+      <div class="flex justify-between"><span style="color:var(--text-muted)">畢業</span><span class="font-semibold">大四下</span></div>
+    </div>
+    <button class="btn btn-secondary w-full btn-sm mt-3">設為當前</button>
+  </div>
+  <div class="swipe-card app-card p-3" style="border-top: 3px solid var(--primary-700);">
+    <div class="flex items-center justify-between mb-2">
+      <p class="font-semibold text-[15px]">均衡 19 學分</p>
+      <span class="badge" style="background:var(--primary-100); color:var(--primary-700)">基準</span>
+    </div>
+    <div id="grid-2"></div>
+    <div class="space-y-1.5 mt-3 text-[12.5px]">
+      <div class="flex justify-between"><span style="color:var(--text-muted)">總學分</span><span class="font-semibold">19</span></div>
+      <div class="flex justify-between"><span style="color:var(--text-muted)">空堂節</span><span class="font-semibold">14</span></div>
+      <div class="flex justify-between"><span style="color:var(--text-muted)">衝堂</span><span class="font-semibold" style="color:var(--success-500)">無</span></div>
+      <div class="flex justify-between"><span style="color:var(--text-muted)">畢業</span><span class="font-semibold">大四下</span></div>
+    </div>
+    <button class="btn btn-primary w-full btn-sm mt-3">設為當前</button>
+  </div>
+  <div class="swipe-card app-card p-3" style="border-top: 3px solid var(--gray-500);">
+    <div class="flex items-center justify-between mb-2">
+      <p class="font-semibold text-[15px]">保守 17 學分</p>
+      <span class="badge">輕鬆</span>
+    </div>
+    <div id="grid-3"></div>
+    <div class="space-y-1.5 mt-3 text-[12.5px]">
+      <div class="flex justify-between"><span style="color:var(--text-muted)">總學分</span><span class="font-semibold">17</span></div>
+      <div class="flex justify-between"><span style="color:var(--text-muted)">空堂節</span><span class="font-semibold">18</span></div>
+      <div class="flex justify-between"><span style="color:var(--text-muted)">衝堂</span><span class="font-semibold" style="color:var(--success-500)">無</span></div>
+      <div class="flex justify-between"><span style="color:var(--text-muted)">畢業</span><span class="font-semibold" style="color:var(--danger-500)">+1 學期</span></div>
+    </div>
+    <button class="btn btn-secondary w-full btn-sm mt-3">設為當前</button>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="{% static 'js/mock-data.js' %}"></script>
+<script>
+function buildMini(courseIds, mountId) {
+  const courses = courseIds.map(MOCK_HELPERS.byId);
+  const COLORS = [
+    'rgba(58,97,144,.18)','rgba(217,119,6,.18)','rgba(21,128,61,.18)','rgba(124,58,237,.16)',
+    'rgba(15,118,110,.18)','rgba(190,18,60,.16)','rgba(202,138,4,.18)'
+  ];
+  const map = {};
+  courses.forEach((c,i) => c.slots.forEach(s => s.p.forEach(p => map[s.d+':'+p] = COLORS[i%7])));
+  const periods = ['1','2','3','4','5','6','7','8','9','10','A','B','C','D','E'];
+  let html = '<div style="display:grid; grid-template-columns: 14px repeat(5,1fr); grid-auto-rows:11px; border:1px solid var(--border); border-radius:4px; overflow:hidden; background:var(--bg-elevated);">';
+  html += '<div></div>';
+  ['一','二','三','四','五'].forEach(d => html += `<div style="background:var(--bg-subtle); font-size:7px; display:flex; align-items:center; justify-content:center; color:var(--text-muted)">${d}</div>`);
+  periods.forEach(p => {
+    html += `<div style="background:var(--bg-subtle); font-size:6px; display:flex; align-items:center; justify-content:center; color:var(--text-muted)">${p}</div>`;
+    for (let di=0; di<5; di++) {
+      const c = map[di+':'+p];
+      html += `<div style="border-right:1px solid var(--border); border-bottom:1px solid var(--border); background:${c||'var(--bg-elevated)'};"></div>`;
+    }
+  });
+  html += '</div>';
+  document.getElementById(mountId).innerHTML = html;
+}
+
+buildMini(['CSIE2110','CSIE2120','MATH1010','GETW1102','CSIE3170','CSIE3110','CSIE4130','CSIE3220'],'grid-1');
+buildMini(['CSIE2110','CSIE2120','MATH1010','GETW1102','CSIE3170','CSIE3110','GEAI1001'],'grid-2');
+buildMini(['CSIE2110','CSIE2120','GETW1102','CSIE3170','GEAI1001'],'grid-3');
+</script>
+{% endblock %}

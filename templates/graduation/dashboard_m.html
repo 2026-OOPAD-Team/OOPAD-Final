@@ -1,0 +1,102 @@
+{% extends "base_mobile.html" %}
+{% load static %}
+{% block title %}畢業規劃 · NTNU CourseHub{% endblock %}
+{% block mobile_title %}畢業規劃{% endblock %}
+
+{% block content %}
+<div class="tabs mb-4 overflow-x-auto" style="scrollbar-width:none">
+  <div class="tabs-tab" data-active="true" style="padding:8px 10px; font-size:13px; flex-shrink:0">全部</div>
+  <div class="tabs-tab" style="padding:8px 10px; font-size:13px; flex-shrink:0">資工 主修</div>
+  <div class="tabs-tab" style="padding:8px 10px; font-size:13px; flex-shrink:0">數學 雙</div>
+  <div class="tabs-tab" style="padding:8px 10px; font-size:13px; flex-shrink:0">AI 學程</div>
+</div>
+
+<div class="grid grid-cols-3 gap-2 mb-4">
+  <div class="app-card p-3 text-center">
+    <svg width="48" height="48" viewBox="0 0 80 80" style="transform:rotate(-90deg); margin:0 auto;">
+      <circle cx="40" cy="40" r="34" fill="none" stroke="var(--bg-subtle)" stroke-width="8"/>
+      <circle cx="40" cy="40" r="34" fill="none" stroke="var(--primary-700)" stroke-width="8" stroke-linecap="round" stroke-dasharray="213.6" stroke-dashoffset="64"/>
+    </svg>
+    <p class="text-[10px] mt-1.5" style="color:var(--text-muted)">主修</p>
+    <p class="text-[14px] font-bold" style="font-variant-numeric:tabular-nums">90<span style="color:var(--text-soft); font-weight:500;">/128</span></p>
+  </div>
+  <div class="app-card p-3 text-center">
+    <svg width="48" height="48" viewBox="0 0 80 80" style="transform:rotate(-90deg); margin:0 auto;">
+      <circle cx="40" cy="40" r="34" fill="none" stroke="var(--bg-subtle)" stroke-width="8"/>
+      <circle cx="40" cy="40" r="34" fill="none" stroke="var(--primary-700)" stroke-width="8" stroke-linecap="round" stroke-dasharray="213.6" stroke-dashoffset="66.2"/>
+    </svg>
+    <p class="text-[10px] mt-1.5" style="color:var(--text-muted)">雙主修</p>
+    <p class="text-[14px] font-bold" style="font-variant-numeric:tabular-nums">50<span style="color:var(--text-soft); font-weight:500;">/72</span></p>
+  </div>
+  <div class="app-card p-3 text-center">
+    <svg width="48" height="48" viewBox="0 0 80 80" style="transform:rotate(-90deg); margin:0 auto;">
+      <circle cx="40" cy="40" r="34" fill="none" stroke="var(--bg-subtle)" stroke-width="8"/>
+      <circle cx="40" cy="40" r="34" fill="none" stroke="var(--accent-500)" stroke-width="8" stroke-linecap="round" stroke-dasharray="213.6" stroke-dashoffset="71.2"/>
+    </svg>
+    <p class="text-[10px] mt-1.5" style="color:var(--text-muted)">AI 學程</p>
+    <p class="text-[14px] font-bold" style="font-variant-numeric:tabular-nums">12<span style="color:var(--text-soft); font-weight:500;">/18</span></p>
+  </div>
+</div>
+
+<a class="app-card block p-4 mb-4" style="background:var(--primary-700); color:#fff; border-color:var(--primary-700);">
+  <p class="text-[11px] opacity-80 font-semibold tracking-wide">建議下一步</p>
+  <p class="text-[15px] font-semibold mt-1.5">規劃下學期 · 補齊 7 門必修</p>
+  <p class="text-[11px] opacity-80 mt-1">大四上 2026 春</p>
+</a>
+
+<div class="app-card p-4 mb-4">
+  <p class="text-[14px] font-semibold mb-3">主修 · 學分分類</p>
+  <div class="space-y-3">
+    <div>
+      <div class="flex justify-between text-[12.5px] mb-1"><span class="font-medium">必修</span><span style="color:var(--text-muted)">42/48</span></div>
+      <div class="progress-track"><div class="progress-fill" style="width:87%"></div></div>
+    </div>
+    <div>
+      <div class="flex justify-between text-[12.5px] mb-1"><span class="font-medium">必選</span><span style="color:var(--text-muted)">18/24</span></div>
+      <div class="progress-track"><div class="progress-fill" style="width:75%"></div></div>
+    </div>
+    <div>
+      <div class="flex justify-between text-[12.5px] mb-1"><span class="font-medium">選修</span><span style="color:var(--text-muted)">24/30</span></div>
+      <div class="progress-track"><div class="progress-fill" style="width:80%"></div></div>
+    </div>
+    <div>
+      <div class="flex justify-between text-[12.5px] mb-1"><span class="font-medium">通識</span><span style="color:var(--text-muted)">6/18 · <span style="color:var(--accent-600)">抵 2</span></span></div>
+      <div class="progress-track"><div class="progress-fill" style="width:33%"></div><div class="progress-fill-overlay" style="left:22%; width:11%"></div></div>
+    </div>
+  </div>
+</div>
+
+<div class="app-card p-4">
+  <div class="flex items-baseline justify-between mb-2">
+    <p class="text-[14px] font-semibold">尚需補足</p>
+    <span class="badge">10 門</span>
+  </div>
+  <ul class="divide-y" style="border-color: var(--border)">
+    <li class="flex items-center justify-between py-2.5 first:pt-0">
+      <div><p class="text-[13px] font-medium">作業系統</p><p class="text-[10.5px]" style="color:var(--text-muted)">資工 必修 · 3 學分</p></div>
+      <span class="badge" style="background:var(--danger-100); color:var(--danger-600)">急</span>
+    </li>
+    <li class="flex items-center justify-between py-2.5">
+      <div><p class="text-[13px] font-medium">計算機網路</p><p class="text-[10.5px]" style="color:var(--text-muted)">資工 必選 · 3 學分</p></div>
+      <span class="badge" style="background:var(--danger-100); color:var(--danger-600)">急</span>
+    </li>
+    <li class="flex items-center justify-between py-2.5">
+      <div><p class="text-[13px] font-medium">機率論</p><p class="text-[10.5px]" style="color:var(--text-muted)">數學 必修 · 3 學分 · 可抵</p></div>
+      <span style="color:var(--text-soft)">→</span>
+    </li>
+    <li class="flex items-center justify-between py-2.5 last:pb-0">
+      <div><p class="text-[13px] font-medium">人工智慧</p><p class="text-[10.5px]" style="color:var(--text-muted)">AI 進階 · 3 學分</p></div>
+      <span class="badge" style="background:var(--danger-100); color:var(--danger-600)">急</span>
+    </li>
+  </ul>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+document.querySelectorAll('.tabs-tab').forEach(t => t.addEventListener('click', () => {
+  document.querySelectorAll('.tabs-tab').forEach(x => x.dataset.active = 'false');
+  t.dataset.active = 'true';
+}));
+</script>
+{% endblock %}

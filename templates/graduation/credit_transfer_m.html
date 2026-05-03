@@ -1,0 +1,156 @@
+{% extends "base_mobile.html" %}
+{% load static %}
+{% block title %}學分試算抵免 · NTNU CourseHub{% endblock %}
+{% block mobile_title %}學分試算抵免{% endblock %}
+
+{% block extra_head %}
+<style>
+  .bucket { padding: 10px 12px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--bg-elevated); }
+  .bucket[data-affected="true"] { border-color: var(--success-500); background: rgba(34,138,82,.04); }
+  .bar { height: 7px; background: var(--bg-subtle); border-radius: 999px; overflow: hidden; position: relative; }
+  .bar-cur { height: 100%; background: var(--primary-500); position: absolute; left: 0; top: 0; }
+  .bar-new { height: 100%; background: var(--success-500); position: absolute; top: 0; }
+  .row { padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-elevated); }
+  .row[data-status="approved"] { border-left: 3px solid var(--success-500); }
+  .row[data-status="pending"] { border-left: 3px solid var(--accent-500); }
+  .sec-tab { padding: 10px 14px; font-size: 13px; font-weight: 500; cursor: pointer; color: var(--text-soft); border-bottom: 2px solid transparent; white-space: nowrap; flex-shrink: 0; }
+  .sec-tab[data-active="true"] { color: var(--primary-700); border-bottom-color: var(--primary-700); font-weight: 600; }
+</style>
+{% endblock %}
+
+{% block content %}
+<!-- Tabs -->
+<div style="border-bottom: 1px solid var(--border); display: flex; overflow-x: auto; scrollbar-width: none; background: var(--bg-elevated); margin: -14px -14px 14px;">
+  <span class="sec-tab" data-active="true">試算</span>
+  <span class="sec-tab">畢業變化</span>
+  <span class="sec-tab">規則</span>
+</div>
+
+<!-- Banner -->
+<div style="margin-bottom: 14px; padding: 12px 14px; background: linear-gradient(90deg, var(--accent-50), var(--bg-elevated)); border: 1px solid var(--accent-400); border-radius: var(--radius);">
+  <p class="text-[13px] font-semibold">本次試算（草稿）</p>
+  <p class="text-[11.5px] mt-0.5" style="color: var(--text-soft)">5 門 · 預估抵 <strong style="color: var(--success-600)">12</strong> 學分 · 待審 <strong style="color: var(--accent-700)">3</strong></p>
+</div>
+
+<!-- Source picker -->
+<div class="flex items-center gap-1.5 mb-3 overflow-x-auto pb-1" style="scrollbar-width: none;">
+  <span class="chip" data-selected="true" style="flex-shrink:0">交換學生</span>
+  <span class="chip" style="flex-shrink:0">轉學</span>
+  <span class="chip" style="flex-shrink:0">輔系雙修</span>
+  <span class="chip" style="flex-shrink:0">先修</span>
+</div>
+
+<p class="text-[11px] mb-2" style="color: var(--text-muted); letter-spacing: .04em;">外部課程清單</p>
+
+<div class="space-y-2 mb-3" id="rows"></div>
+
+<button class="btn btn-secondary w-full mb-4" id="add">+ 新增一門課程</button>
+
+<!-- Quick stats -->
+<div class="app-card p-4 mb-4">
+  <p class="text-[13px] font-semibold mb-3">試算結果</p>
+  <div class="grid grid-cols-2 gap-3">
+    <div>
+      <p class="text-[10.5px]" style="color: var(--text-muted)">輸入</p>
+      <p class="text-[20px] font-bold" style="font-variant-numeric: tabular-nums">15<span class="text-[11px] font-normal" style="color: var(--text-muted)"> 學分</span></p>
+    </div>
+    <div>
+      <p class="text-[10.5px]" style="color: var(--text-muted)">通過抵免</p>
+      <p class="text-[20px] font-bold" style="font-variant-numeric: tabular-nums; color: var(--success-600)">12</p>
+    </div>
+    <div>
+      <p class="text-[10.5px]" style="color: var(--text-muted)">待審核</p>
+      <p class="text-[20px] font-bold" style="font-variant-numeric: tabular-nums; color: var(--accent-700)">3</p>
+    </div>
+    <div>
+      <p class="text-[10.5px]" style="color: var(--text-muted)">不予抵免</p>
+      <p class="text-[20px] font-bold" style="font-variant-numeric: tabular-nums">0</p>
+    </div>
+  </div>
+</div>
+
+<!-- Grad progress -->
+<div class="app-card p-4 mb-4">
+  <div class="flex items-baseline justify-between mb-1">
+    <p class="text-[13px] font-semibold">畢業進度變化</p>
+    <span class="text-[10.5px]" style="color: var(--success-600); font-weight: 600;">+12 學分</span>
+  </div>
+  <div class="flex items-baseline gap-2 mb-2">
+    <p class="text-[26px] font-bold leading-none" style="font-variant-numeric: tabular-nums">68%</p>
+    <span class="text-[12px]" style="color: var(--success-600); font-weight: 600;">↑ 從 56%</span>
+  </div>
+  <div class="bar" style="height: 9px;">
+    <div class="bar-cur" style="width: 56%"></div>
+    <div class="bar-new" style="left: 56%; width: 12%"></div>
+  </div>
+  <p class="text-[10.5px] mt-2" style="color: var(--text-muted)">128 學分 · 71 → <strong style="color: var(--success-600)">87</strong></p>
+</div>
+
+<p class="text-[11px] mb-2" style="color: var(--text-muted); letter-spacing: .04em;">分項變化</p>
+<div class="space-y-2 mb-4" id="buckets"></div>
+
+<button class="btn btn-primary w-full">送出申請 →</button>
+<p class="text-[10.5px] mt-2 text-center" style="color: var(--text-muted)">送出後系辦會在 10 個工作天內回覆</p>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+const rows = [
+  { src: 'NUS · CS2040', name: 'Data Structures', credits: 4, target: 'CSIE2110 資料結構 (必修)', status: 'approved', match: 95 },
+  { src: 'NUS · CS2030', name: 'Programming Methodology II', credits: 4, target: 'CSIE2030 (必選)', status: 'approved', match: 88 },
+  { src: 'NUS · GES1021', name: 'Cultures and Communications', credits: 4, target: '通識 · 文化', status: 'approved', match: 100 },
+  { src: 'NUS · ST2334', name: 'Probability & Statistics', credits: 4, target: '通識 · 數理', status: 'pending', match: 72 },
+  { src: 'NUS · CS3219', name: 'Software Engineering', credits: 4, target: '系選修', status: 'pending', match: 80 },
+];
+
+const statusLabel = { approved: '✓ 自動通過', pending: '⏳ 待審核', rejected: '✗ 不予抵免' };
+const statusColor = { approved: 'var(--success-600)', pending: 'var(--accent-700)', rejected: 'var(--danger-700)' };
+
+document.getElementById('rows').innerHTML = rows.map(r => `
+  <div class="row" data-status="${r.status}">
+    <div class="flex items-baseline justify-between mb-1">
+      <span class="font-mono text-[10.5px]" style="color: var(--text-muted)">${r.src}</span>
+      <span class="text-[10.5px] font-semibold" style="color: ${statusColor[r.status]};">${statusLabel[r.status]}</span>
+    </div>
+    <p class="text-[14px] font-semibold leading-tight">${r.name}</p>
+    <div class="flex items-baseline gap-2 mt-1">
+      <span class="text-[11px]" style="color: var(--text-soft)">${r.credits} 學分</span>
+      <span class="text-[11px]" style="color: var(--text-muted)">→</span>
+      <span class="text-[11px]" style="color: var(--primary-700); font-weight: 500;">${r.target}</span>
+    </div>
+    ${r.status === 'pending' ? `<p class="text-[10.5px] mt-1" style="color: var(--accent-700)">相符度 ${r.match}% · 需人工確認</p>` : ''}
+  </div>
+`).join('');
+
+const buckets = [
+  { name: '專業必修', current: 18, addNew: 4, total: 32 },
+  { name: '必選', current: 6, addNew: 4, total: 12 },
+  { name: '通識 · 文化', current: 0, addNew: 4, total: 4 },
+  { name: '通識 · 數理', current: 4, addNew: 0, total: 4 },
+  { name: '系選修', current: 9, addNew: 0, total: 24 },
+];
+
+document.getElementById('buckets').innerHTML = buckets.map(b => {
+  const cur = (b.current / b.total) * 100;
+  const newP = (b.addNew / b.total) * 100;
+  const affected = b.addNew > 0;
+  return `<div class="bucket" data-affected="${affected}">
+    <div class="flex items-baseline justify-between mb-1.5">
+      <p class="text-[12.5px] font-semibold">${b.name}</p>
+      <p class="text-[11px]" style="font-variant-numeric: tabular-nums; color: ${affected ? 'var(--success-600)' : 'var(--text-soft)'}">
+        ${b.current}${affected ? ` +${b.addNew}` : ''} / ${b.total}
+      </p>
+    </div>
+    <div class="bar">
+      <div class="bar-cur" style="width: ${cur}%"></div>
+      ${affected ? `<div class="bar-new" style="left: ${cur}%; width: ${newP}%"></div>` : ''}
+    </div>
+  </div>`;
+}).join('');
+
+document.querySelectorAll('.sec-tab').forEach(t => t.addEventListener('click', () => {
+  document.querySelectorAll('.sec-tab').forEach(x => x.dataset.active = 'false');
+  t.dataset.active = 'true';
+}));
+</script>
+{% endblock %}

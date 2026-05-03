@@ -1,0 +1,127 @@
+{% extends "base_mobile.html" %}
+{% load static %}
+{% block title %}系所開課 · NTNU CourseHub{% endblock %}
+{% block mobile_title %}系所開課{% endblock %}
+
+{% block extra_head %}
+<style>
+  .matrix-cell { padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-elevated); display: block; }
+  .matrix-cell[data-status="full"] { opacity: .55; background: var(--bg-subtle); }
+  .matrix-cell[data-required="true"] { border-left: 3px solid var(--primary-400); }
+  .matrix-cell[data-elective="suggested"] { border-left: 3px solid var(--accent-400); }
+  .matrix-cell[data-completed="true"] { background: rgba(34,138,82,.06); border-color: var(--success-500); }
+  .matrix-cell[data-enrolled="true"] { background: var(--primary-50); border-color: var(--primary-700); }
+  .ratio-bar { height: 3px; border-radius: 999px; background: var(--bg-subtle); overflow: hidden; margin-top: 6px; }
+  .ratio-fill { height: 100%; background: var(--success-500); }
+  .ratio-fill[data-warn="true"] { background: var(--accent-500); }
+  .ratio-fill[data-full="true"] { background: var(--danger-500); }
+  .yr-tab { padding: 7px 12px; font-size: 12.5px; font-weight: 500; cursor: pointer; color: var(--text-soft); border-radius: 999px; white-space: nowrap; flex-shrink: 0; }
+  .yr-tab[data-active="true"] { background: var(--primary-700); color: #fff; }
+  .sec-tab { padding: 11px 14px; font-size: 13px; font-weight: 500; cursor: pointer; color: var(--text-soft); border-bottom: 2px solid transparent; white-space: nowrap; flex-shrink: 0; }
+  .sec-tab[data-active="true"] { color: var(--primary-700); border-bottom-color: var(--primary-700); font-weight: 600; }
+</style>
+{% endblock %}
+
+{% block content %}
+<!-- Dept selector -->
+<div style="padding: 0 0 8px; border-bottom: 1px solid var(--border); margin: -14px -14px 14px; padding: 12px 14px 8px;">
+  <div class="flex items-center gap-2">
+    <button class="btn btn-secondary btn-sm flex-1" style="justify-content: space-between;">
+      <span style="font-weight: 600; color: var(--primary-700)">資工系 · 學士班</span>
+      <span style="color: var(--text-muted)">▼</span>
+    </button>
+    <button class="btn btn-secondary btn-sm">113-1 ▼</button>
+  </div>
+
+  <!-- Year pills -->
+  <div class="flex items-center gap-1.5 mt-3 overflow-x-auto pb-1" style="scrollbar-width: none;">
+    <span class="yr-tab" data-active="true">三年級</span>
+    <span class="yr-tab">一</span>
+    <span class="yr-tab">二</span>
+    <span class="yr-tab">四</span>
+    <span class="yr-tab">研究所</span>
+  </div>
+</div>
+
+<!-- Sections tabs -->
+<div style="border-bottom: 1px solid var(--border); display: flex; overflow-x: auto; scrollbar-width: none; background: var(--bg-elevated); position: sticky; top: 52px; z-index: 10; margin: 0 -14px;">
+  <span class="sec-tab" data-active="true">必修 (8)</span>
+  <span class="sec-tab">必選 (4)</span>
+  <span class="sec-tab">AI/ML (14)</span>
+  <span class="sec-tab">系統 (9)</span>
+  <span class="sec-tab">理論 (5)</span>
+</div>
+
+<!-- Stats strip -->
+<div style="padding: 10px 0; background: var(--bg-subtle); display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; margin: 14px -14px; padding: 10px 14px;">
+  <div>
+    <p class="text-[10px]" style="color: var(--text-muted)">必修開出</p>
+    <p class="text-[14px] font-bold" style="font-variant-numeric: tabular-nums; color: var(--success-600);">8 / 8</p>
+  </div>
+  <div>
+    <p class="text-[10px]" style="color: var(--text-muted)">我已選</p>
+    <p class="text-[14px] font-bold" style="font-variant-numeric: tabular-nums">5 門</p>
+  </div>
+  <div>
+    <p class="text-[10px]" style="color: var(--text-muted)">候選池</p>
+    <p class="text-[14px] font-bold" style="font-variant-numeric: tabular-nums; color: var(--accent-700);">7 門</p>
+  </div>
+</div>
+
+<p class="text-[11px] mb-3" style="color: var(--success-600);">● 三年級必修 · 全數開出</p>
+<div class="grid gap-2" style="grid-template-columns: 1fr 1fr;" id="grid"></div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+const required = [
+  { code:'CSIE2110', name:'資料結構', teacher:'廖世偉', slots:'一/四 3-4', rating:4.2, enrolled:78, cap:80, required:true, enrolled_by_me:true },
+  { code:'CSIE2120', name:'離散數學', teacher:'呂育道', slots:'二 2-4', rating:4.3, enrolled:75, cap:80, required:true, enrolled_by_me:true },
+  { code:'CSIE3110', name:'演算法', teacher:'呂學一', slots:'二/四 5-6', rating:4.5, enrolled:82, cap:80, required:true },
+  { code:'CSIE3170', name:'機器學習', teacher:'林軒田', slots:'一/三 3-4', rating:4.4, enrolled:95, cap:80, required:true },
+  { code:'CSIE3030', name:'系統程式', teacher:'洪士灝', slots:'三 7-9', rating:4.0, enrolled:55, cap:60, required:true, completed:true },
+  { code:'CSIE3220', name:'計算機網路', teacher:'林風', slots:'三/五 5-6', rating:4.1, enrolled:62, cap:80, required:true },
+  { code:'CSIE3010', name:'機率與統計', teacher:'蔡欣穆', slots:'一/三 7-8', rating:4.0, enrolled:78, cap:80, required:true, completed:true },
+  { code:'CSIE3210', name:'人工智慧概論', teacher:'陳信希', slots:'二/五 3-4', rating:4.3, enrolled:72, cap:80, required:true },
+];
+
+function tile(c) {
+  const ratio = c.cap > 0 ? Math.min(100, (c.enrolled / c.cap) * 100) : 0;
+  const warn = ratio >= 80 && ratio < 100;
+  const full = c.enrolled >= c.cap;
+  const status = full ? 'full' : (warn ? 'warn' : 'open');
+  return `<a href="{% url 'reviews:detail' course_code='CSIE2110' %}" class="matrix-cell"
+    data-status="${status}"
+    data-required="${c.required || false}"
+    data-elective="${c.suggested ? 'suggested' : ''}"
+    data-completed="${c.completed || false}"
+    data-enrolled="${c.enrolled_by_me || false}">
+    <div class="flex items-baseline justify-between">
+      <span class="font-mono text-[10px]" style="color: var(--text-muted)">${c.code}</span>
+      ${c.completed ? '<span class="text-[9.5px]" style="color: var(--success-600); font-weight:600">✓</span>' :
+        c.enrolled_by_me ? '<span class="text-[9.5px]" style="color: var(--primary-700); font-weight:600">已選</span>' :
+        full ? '<span class="text-[9.5px]" style="color: var(--danger-700); font-weight:600">滿</span>' : ''}
+    </div>
+    <p class="text-[12.5px] font-semibold leading-tight mt-0.5">${c.name}</p>
+    <p class="text-[10px] mt-0.5" style="color: var(--text-soft);">${c.teacher}</p>
+    <p class="text-[10px]" style="color: var(--text-soft);">${c.slots}</p>
+    <div class="flex items-center justify-between mt-1">
+      <span class="text-[10px]" style="color: ${c.rating >= 4.5 ? 'var(--success-600)' : 'var(--text-muted)'}; font-variant-numeric: tabular-nums">★ ${c.rating}</span>
+      <span class="text-[10px]" style="color: var(--text-muted); font-variant-numeric: tabular-nums">${c.enrolled}/${c.cap}</span>
+    </div>
+    <div class="ratio-bar"><div class="ratio-fill" style="width: ${ratio}%" data-warn="${warn}" data-full="${full}"></div></div>
+  </a>`;
+}
+
+document.getElementById('grid').innerHTML = required.map(tile).join('');
+
+document.querySelectorAll('.yr-tab').forEach(t => t.addEventListener('click', () => {
+  document.querySelectorAll('.yr-tab').forEach(x => x.dataset.active = 'false');
+  t.dataset.active = 'true';
+}));
+document.querySelectorAll('.sec-tab').forEach(t => t.addEventListener('click', () => {
+  document.querySelectorAll('.sec-tab').forEach(x => x.dataset.active = 'false');
+  t.dataset.active = 'true';
+}));
+</script>
+{% endblock %}
