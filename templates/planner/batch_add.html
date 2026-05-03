@@ -1,5 +1,229 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}批次加入候選池 · NTNU CourseHub{% endblock %}
+{% block extra_head %}
+<style>
+  .row-check { width: 18px; height: 18px; border: 1.5px solid var(--border-strong); border-radius: 4px; cursor: pointer; transition: all .15s; flex-shrink: 0;}
+  .row-check[data-checked="true"] { background: var(--primary-700); border-color: var(--primary-700); }
+  .row-check[data-checked="true"]::after { content:''; display:block; width:10px; height:5px; border-left: 2px solid #fff; border-bottom: 2px solid #fff; transform: rotate(-45deg); margin: 4px 0 0 3px;}
+  .row-check[data-conflict="true"] { border-color: var(--danger-400); background: var(--danger-50); cursor: not-allowed; }
+  .row-check[data-conflict="true"]::after { content:'!'; display: block; color: var(--danger-700); font-weight: 700; font-size: 12px; text-align:center; margin: -1px 0 0 0;}
+  .course-row { display: grid; grid-template-columns: 24px 100px 1fr 130px 70px 80px 60px; gap: 12px; align-items: center; padding: 12px; border-top: 1px solid var(--border); font-size: 13.5px; transition: background .15s; }
+  .course-row:hover { background: var(--bg-hover); }
+  .course-row[data-checked="true"] { background: rgba(58,97,144,.06); }
+  .course-row[data-conflict="true"] { background: var(--danger-50); opacity: .85; }
+  [data-theme="dark"] .course-row[data-checked="true"] { background: rgba(109,164,220,.08); }
+  [data-theme="dark"] .course-row[data-conflict="true"] { background: rgba(194,65,12,.12); }
+</style>
+{% endblock %}
 {% block content %}
-{% include "components/_stub_card.html" with uc="supporting" owner="黃以謙 + 張呈義" desc="批次加入候選池 — 多選課程一次加入" %}
+<div class="max-w-[1280px] mx-auto px-6 py-6">
+  <div class="flex items-baseline justify-between mb-1">
+    <h1 class="text-[24px] font-bold tracking-tight">批次加入候選池</h1>
+    <span class="text-xs" style="color: var(--text-muted); font-family: var(--font-mono);">P6 · UC-1</span>
+  </div>
+  <p class="text-sm mb-5" style="color: var(--text-muted)">勾選多門課程，一次加入候選池讓系統排組合。已衝堂課程會被禁用。</p>
+
+  <!-- Filter bar -->
+  <div class="flex flex-wrap items-center gap-2 mb-4 hot" data-hot="filter-bar">
+    <span class="text-xs font-semibold mr-1" style="color: var(--text-muted)">來源：</span>
+    <span class="chip" data-selected="true">系所開課 · 資工 三年級</span>
+    <span class="chip">收藏夾 (12)</span>
+    <span class="chip">同學最多選</span>
+    <span class="chip">系統推薦</span>
+    <div class="flex-1"></div>
+    <span class="text-xs" style="color: var(--text-muted)">學分上限</span>
+    <span class="chip" data-selected="true">25</span>
+  </div>
+
+  <!-- Toolbar -->
+  <div class="flex items-center gap-2 mb-3 px-1">
+    <button class="btn btn-ghost btn-sm" id="select-all-btn">
+      <span id="check-icon"></span><span class="ml-1">全選不衝堂</span>
+    </button>
+    <span class="text-xs" style="color: var(--text-soft)">共 12 門 · 不衝堂 9 門</span>
+    <div class="flex-1"></div>
+    <span class="text-xs" style="color: var(--text-muted)">排序</span>
+    <button class="btn btn-ghost btn-sm">綜合評分 ↓</button>
+    <button class="btn btn-ghost btn-sm">時段 →</button>
+  </div>
+
+  <div class="grid gap-5" style="grid-template-columns: 1fr 380px;">
+    <!-- LEFT: course table -->
+    <main class="min-w-0">
+      <div class="app-card overflow-hidden" style="padding: 0;">
+        <div style="display: grid; grid-template-columns: 24px 100px 1fr 130px 70px 80px 60px; gap: 12px; padding: 10px 12px; background: var(--bg-subtle); font-size: 11px; color: var(--text-muted); letter-spacing: .04em; font-weight: 600;">
+          <div></div>
+          <div>課號</div>
+          <div>課名 · 教師</div>
+          <div>時段</div>
+          <div class="text-right">學分</div>
+          <div class="text-right">★</div>
+          <div class="text-right">A+%</div>
+        </div>
+        <div id="course-list"></div>
+      </div>
+    </main>
+
+    <!-- RIGHT: live mini schedule + summary -->
+    <aside class="space-y-4">
+      <!-- Sticky preview -->
+      <div style="position: sticky; top: 16px;">
+        <section class="app-card p-4 hot" data-hot="preview-grid">
+          <div class="flex items-baseline justify-between mb-2">
+            <p class="text-sm font-semibold">預覽課表</p>
+            <span class="text-[11px]" style="color: var(--text-muted)">已加入 + 已勾選</span>
+          </div>
+          <div id="preview-grid"></div>
+          <div class="flex items-center gap-3 mt-3 text-[10px]" style="color: var(--text-muted)">
+            <span class="inline-flex items-center gap-1.5"><span style="width:10px;height:10px;background:rgba(58,97,144,.5); border-radius:2px;"></span>已加入</span>
+            <span class="inline-flex items-center gap-1.5"><span style="width:10px;height:10px;background:rgba(217,119,6,.45); border-radius:2px;"></span>新勾選</span>
+          </div>
+        </section>
+
+        <section class="app-card p-4 mt-3">
+          <p class="text-xs font-semibold mb-3" style="color: var(--text-muted); letter-spacing: .04em;">總計</p>
+          <div class="space-y-2.5">
+            <div class="flex justify-between items-baseline">
+              <span class="text-sm">已加入課程</span>
+              <span class="text-sm" style="font-variant-numeric: tabular-nums">3 門 · 9 學分</span>
+            </div>
+            <div class="flex justify-between items-baseline">
+              <span class="text-sm" style="color: var(--accent-700)">本次將加入</span>
+              <span class="text-sm font-semibold" style="color: var(--accent-700); font-variant-numeric: tabular-nums" id="add-count">4 門 · 12 學分</span>
+            </div>
+            <div style="height:1px; background: var(--border); margin: 4px 0;"></div>
+            <div class="flex justify-between items-baseline">
+              <span class="text-sm font-semibold">候選池總計</span>
+              <span class="text-[16px] font-bold" style="font-variant-numeric: tabular-nums" id="total-count">7 門 · 21 學分</span>
+            </div>
+            <p class="text-[11px]" style="color: var(--text-muted)">超過學分上限會在排方案時提示。</p>
+          </div>
+
+          <button class="btn btn-primary w-full mt-4" id="confirm-btn">
+            <span>加入 <strong id="add-num">4</strong> 門到候選池 →</span>
+          </button>
+          <a href="{% url 'planner:planner' %}" class="btn btn-secondary w-full mt-2">取消</a>
+        </section>
+      </div>
+    </aside>
+  </div>
+</div>
+{% endblock %}
+{% block extra_scripts %}
+<script src="{% static 'js/icons.js' %}"></script>
+<script src="{% static 'js/mock-data.js' %}"></script>
+<script src="{% static 'js/nav.js' %}"></script>
+<script>
+window.renderNav('search', '#nav-bar');
+document.getElementById('check-icon').innerHTML = window.icon('check','w-4 h-4');
+
+// Already enrolled (gives baseline busy slots)
+const enrolledIds = ['CSIE2110','CSIE2120','MATH1010'];
+const enrolled = enrolledIds.map(MOCK_HELPERS.byId);
+const enrolledSlots = new Set();
+enrolled.forEach(c => c.slots.forEach(s => s.p.forEach(p => enrolledSlots.add(s.d+':'+p))));
+
+// 12 candidate courses (filtered for variety)
+const candidateIds = ['CSIE3170','CSIE2030','CSIE3110','CSIE3220','CSIE3210','CSIE4130','CSIE3140','MATH2030','GEAI1001','GETW1102','GEPH1003','CSIE4520'];
+const candidates = candidateIds.map(MOCK_HELPERS.byId);
+
+// Mark conflict vs enrolled (for disabled rows)
+const conflict = candidates.map(c => MOCK_HELPERS.isConflict(c, {slots: enrolled.flatMap(e => e.slots)}));
+
+// Default-checked: pick a few non-conflict ones for nice initial state
+const defaultChecked = new Set([candidates[0].id, candidates[3].id, candidates[5].id, candidates[8].id]);
+const checked = new Set(defaultChecked);
+
+const tagFor = (cat) => {
+  if (cat === '必修') return `<span class="badge" style="background:var(--primary-100); color:var(--primary-700)">必修</span>`;
+  if (cat === '必選') return `<span class="badge" style="background:var(--accent-100); color:var(--accent-700)">必選</span>`;
+  if (cat.startsWith('通識')) return `<span class="badge" style="background:var(--bg-subtle); color: var(--text-muted)">${cat.replace('通識:','通識·')}</span>`;
+  return `<span class="badge">${cat}</span>`;
+};
+
+function rowHTML(c, i) {
+  const isConflict = conflict[i];
+  const isChecked = checked.has(c.id);
+  const avgRating = ((c.rating.teach + c.rating.content + c.rating.grade) / 3).toFixed(1);
+  return `<div class="course-row" data-id="${c.id}" data-checked="${isChecked}" data-conflict="${isConflict}">
+    <div class="row-check" data-checked="${isChecked}" data-conflict="${isConflict}"></div>
+    <div class="font-mono text-[12px]" style="color: ${isConflict ? 'var(--danger-700)' : 'var(--text-muted)'}">${c.id}</div>
+    <div>
+      <a href="{% url 'reviews:detail' course_code='CSIE2030' %}" class="font-semibold hover:underline">${c.name}</a>
+      <span style="color: var(--text-soft); margin-left: 6px; font-size: 12px;">${c.teacher}</span>
+      <span style="margin-left: 6px;">${tagFor(c.cat)}</span>
+      ${isConflict ? `<p class="text-[11px] mt-0.5" style="color: var(--danger-700)">與「資料結構」週${MOCK.days[c.slots[0].d]} ${c.slots[0].p[0]} 節衝堂</p>` : c.hot ? `<p class="text-[11px] mt-0.5" style="color: var(--accent-700)">🔥 同屆熱門 · ${c.enrolled}/${c.cap} 額滿率高</p>` : ''}
+    </div>
+    <div class="text-[12px]" style="color: var(--text-muted)">${MOCK_HELPERS.fmtSlots(c)}</div>
+    <div class="text-right font-medium" style="font-variant-numeric: tabular-nums">${c.credits}</div>
+    <div class="text-right text-[12px]" style="color: ${avgRating >= 4 ? 'var(--success-600)' : 'var(--text-muted)'}; font-variant-numeric: tabular-nums">${avgRating}</div>
+    <div class="text-right text-[12px]" style="font-variant-numeric: tabular-nums; color: ${c.aplus >= 30 ? 'var(--accent-700)' : 'var(--text-muted)'}; font-weight: ${c.aplus >= 30 ? 600 : 400};">${c.aplus}%</div>
+  </div>`;
+}
+
+function render() {
+  document.getElementById('course-list').innerHTML = candidates.map(rowHTML).join('');
+  // Update totals
+  const sel = candidates.filter(c => checked.has(c.id));
+  const credits = sel.reduce((sum, c) => sum + c.credits, 0);
+  const total = enrolled.reduce((s,c)=>s+c.credits,0) + credits;
+  document.getElementById('add-count').innerHTML = `${sel.length} 門 · ${credits} 學分`;
+  document.getElementById('add-num').innerHTML = sel.length;
+  document.getElementById('total-count').innerHTML = `${enrolled.length + sel.length} 門 · ${total} 學分`;
+  // Re-render preview grid
+  renderPreview();
+}
+
+function renderPreview() {
+  const days = ['一','二','三','四','五'];
+  const periods = ['1','2','3','4','5','6','7','8','9','10','A','B','C'];
+
+  const cellMap = {};
+  enrolled.forEach(c => c.slots.forEach(s => s.p.forEach(p => {
+    cellMap[s.d+':'+p] = { tone: 'enrolled', name: c.name };
+  })));
+  const sel = candidates.filter(c => checked.has(c.id));
+  sel.forEach(c => c.slots.forEach(s => s.p.forEach(p => {
+    if (!cellMap[s.d+':'+p]) cellMap[s.d+':'+p] = { tone: 'new', name: c.name };
+  })));
+
+  let h = `<div style="display:grid; grid-template-columns: 22px repeat(5,1fr); grid-auto-rows: 22px; border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; background:var(--bg-elevated); user-select:none;">`;
+  h += '<div class="tsg-cell tsg-cell-header"></div>';
+  days.forEach(d => h += `<div class="tsg-cell tsg-cell-header" style="font-size:9px;">${d}</div>`);
+  periods.forEach(p => {
+    h += `<div class="tsg-cell tsg-cell-rowhead" style="font-size:8.5px;">${p}</div>`;
+    for (let di=0; di<5; di++) {
+      const cell = cellMap[di+':'+p];
+      if (cell) {
+        const bg = cell.tone === 'enrolled' ? 'rgba(58,97,144,.5)' : 'rgba(217,119,6,.45)';
+        h += `<div class="tsg-cell" style="background:${bg};"></div>`;
+      } else h += `<div class="tsg-cell"></div>`;
+    }
+  });
+  h += '</div>';
+  document.getElementById('preview-grid').innerHTML = h;
+}
+
+// Click handlers
+document.getElementById('course-list').addEventListener('click', (e) => {
+  const row = e.target.closest('.course-row');
+  if (!row) return;
+  const id = row.dataset.id;
+  const idx = candidates.findIndex(c => c.id === id);
+  if (conflict[idx]) return; // disabled
+  if (checked.has(id)) checked.delete(id);
+  else checked.add(id);
+  render();
+});
+
+document.getElementById('select-all-btn').addEventListener('click', () => {
+  const allChecked = candidates.every((c,i) => conflict[i] || checked.has(c.id));
+  if (allChecked) checked.clear();
+  else candidates.forEach((c,i) => { if (!conflict[i]) checked.add(c.id); });
+  render();
+});
+
+render();
+</script>
 {% endblock %}

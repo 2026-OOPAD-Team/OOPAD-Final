@@ -1,5 +1,244 @@
 {% extends "base.html" %}
-{% block title %}我的方案集 · NTNU CourseHub{% endblock %}
+{% load static %}
+{% block title %}我的課表總覽 · NTNU CourseHub{% endblock %}
 {% block content %}
-{% include "components/_stub_card.html" with uc="supporting" owner="黃以謙 + 張呈義" desc="我的方案集 — 已存方案列表" %}
+<div class="max-w-[1280px] mx-auto px-6 py-6">
+  <div class="flex items-baseline justify-between mb-1">
+    <h1 class="text-[24px] font-bold tracking-tight">我的課表總覽</h1>
+    <span class="text-xs" style="color: var(--text-muted); font-family: var(--font-mono);">P5 · UC-5</span>
+  </div>
+  <p class="text-sm mb-5" style="color: var(--text-muted)">已加入課程、儲存的方案與歷史學期，全部在這。</p>
+
+  <!-- Tabs -->
+  <div class="tabs mb-5 hot" data-hot="schedules-tabs">
+    <div class="tabs-tab" data-active="true">本學期 · 草稿中 (5+3)</div>
+    <div class="tabs-tab">儲存方案 (4)</div>
+    <div class="tabs-tab">歷史學期 (6)</div>
+  </div>
+
+  <div class="grid gap-5" style="grid-template-columns: 1fr 380px;">
+    <!-- LEFT main -->
+    <main class="space-y-5 min-w-0">
+      <!-- Hero current schedule timetable -->
+      <section class="app-card p-5 hot" data-hot="current-grid">
+        <div class="flex items-baseline justify-between mb-4">
+          <div>
+            <h2 class="text-[16px] font-semibold">當前草稿 · 114-2</h2>
+            <p class="text-xs mt-0.5" style="color: var(--text-muted)">5 門已加入 · 14 學分 · <strong style="color: var(--danger-700)">1 個衝堂未解</strong></p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button class="btn btn-secondary btn-sm">複製為新方案</button>
+            <a href="{% url 'planner:planner' %}" class="btn btn-primary btn-sm">編輯課表 →</a>
+          </div>
+        </div>
+        <div id="big-grid"></div>
+      </section>
+
+      <!-- Course list table -->
+      <section class="app-card p-5">
+        <div class="flex items-baseline justify-between mb-4">
+          <h2 class="text-[16px] font-semibold">已加入課程</h2>
+          <div class="flex items-center gap-2 text-xs" style="color: var(--text-muted)">
+            <span>排序</span>
+            <button class="btn btn-ghost btn-sm">時段順序 ↓</button>
+          </div>
+        </div>
+        <div class="overflow-hidden rounded-md" style="border: 1px solid var(--border)">
+          <table class="w-full text-sm">
+            <thead style="background: var(--bg-subtle); border-bottom: 1px solid var(--border);">
+              <tr>
+                <th class="text-left px-3 py-2.5 text-xs font-semibold" style="color:var(--text-muted); letter-spacing:.04em;">課號</th>
+                <th class="text-left px-3 py-2.5 text-xs font-semibold" style="color:var(--text-muted); letter-spacing:.04em;">課名 · 教師</th>
+                <th class="text-left px-3 py-2.5 text-xs font-semibold" style="color:var(--text-muted); letter-spacing:.04em;">時段</th>
+                <th class="text-left px-3 py-2.5 text-xs font-semibold" style="color:var(--text-muted); letter-spacing:.04em;">類別</th>
+                <th class="text-right px-3 py-2.5 text-xs font-semibold" style="color:var(--text-muted); letter-spacing:.04em;">學分</th>
+                <th class="text-right px-3 py-2.5 text-xs font-semibold" style="color:var(--text-muted); letter-spacing:.04em;">評分</th>
+                <th class="px-3 py-2.5"></th>
+              </tr>
+            </thead>
+            <tbody id="enrolled-tbody"></tbody>
+          </table>
+        </div>
+        <p class="text-xs mt-3" style="color: var(--text-muted)">候選池中還有 <strong style="color: var(--text)">3 門</strong> 待決定，<a href="{% url 'planner:planner' %}" style="color: var(--primary-700)">前往課表</a> 編輯。</p>
+      </section>
+    </main>
+
+    <!-- RIGHT sidebar -->
+    <aside class="space-y-4">
+      <!-- Quick stats -->
+      <section class="app-card p-4">
+        <div class="space-y-3">
+          <div class="flex justify-between items-baseline">
+            <span class="text-xs" style="color: var(--text-muted)">總學分</span>
+            <span class="text-[20px] font-bold" style="font-variant-numeric: tabular-nums">14</span>
+          </div>
+          <div class="flex justify-between items-baseline">
+            <span class="text-xs" style="color: var(--text-muted)">必修</span>
+            <span class="text-sm font-semibold" style="font-variant-numeric: tabular-nums">2 門 · 6 學分</span>
+          </div>
+          <div class="flex justify-between items-baseline">
+            <span class="text-xs" style="color: var(--text-muted)">必選</span>
+            <span class="text-sm font-semibold" style="font-variant-numeric: tabular-nums">1 門 · 3 學分</span>
+          </div>
+          <div class="flex justify-between items-baseline">
+            <span class="text-xs" style="color: var(--text-muted)">選修</span>
+            <span class="text-sm font-semibold" style="font-variant-numeric: tabular-nums">1 門 · 3 學分</span>
+          </div>
+          <div class="flex justify-between items-baseline">
+            <span class="text-xs" style="color: var(--text-muted)">通識</span>
+            <span class="text-sm font-semibold" style="font-variant-numeric: tabular-nums">1 門 · 2 學分</span>
+          </div>
+          <div style="height:1px; background: var(--border); margin: 4px 0;"></div>
+          <div class="flex justify-between items-baseline">
+            <span class="text-xs" style="color: var(--text-muted)">平均評分（同學）</span>
+            <span class="text-sm font-semibold" style="color: var(--success-600); font-variant-numeric: tabular-nums">4.3 ★</span>
+          </div>
+          <div class="flex justify-between items-baseline">
+            <span class="text-xs" style="color: var(--text-muted)">負擔指數</span>
+            <span class="text-sm font-semibold" style="color: var(--accent-700); font-variant-numeric: tabular-nums">3.4 / 5 中等</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Saved plans -->
+      <section class="app-card p-4 hot" data-hot="saved-plans">
+        <div class="flex items-baseline justify-between mb-3">
+          <p class="text-xs font-semibold" style="color: var(--text-muted); letter-spacing:.04em;">儲存方案 (4)</p>
+          <a href="{% url 'planner:compare' %}" class="text-xs" style="color: var(--primary-700)">並排比較 →</a>
+        </div>
+        <ul class="space-y-2" id="saved-plans"></ul>
+      </section>
+
+      <!-- Past semesters quick -->
+      <section class="app-card p-4">
+        <p class="text-xs font-semibold mb-3" style="color: var(--text-muted); letter-spacing: .04em;">歷史學期</p>
+        <ul class="space-y-2 text-[13px]">
+          <li class="flex justify-between items-center">
+            <span><strong>113-2</strong> 大三上</span>
+            <span class="text-xs" style="color: var(--text-muted)">5 門 · 16 學分 · GPA 3.8</span>
+          </li>
+          <li class="flex justify-between items-center">
+            <span>113-1 大二下</span>
+            <span class="text-xs" style="color: var(--text-muted)">5 門 · 15 學分 · GPA 3.6</span>
+          </li>
+          <li class="flex justify-between items-center">
+            <span>112-2 大二上</span>
+            <span class="text-xs" style="color: var(--text-muted)">6 門 · 18 學分 · GPA 3.7</span>
+          </li>
+          <li class="flex justify-between items-center">
+            <span>112-1 大一下</span>
+            <span class="text-xs" style="color: var(--text-muted)">5 門 · 16 學分 · GPA 3.5</span>
+          </li>
+          <li class="flex justify-between items-center" style="color: var(--text-muted)">
+            <span>更早 ⋯</span>
+            <a href="#" class="text-xs" style="color: var(--primary-700)">查看 →</a>
+          </li>
+        </ul>
+      </section>
+    </aside>
+  </div>
+</div>
+{% endblock %}
+{% block extra_scripts %}
+<script src="{% static 'js/icons.js' %}"></script>
+<script src="{% static 'js/mock-data.js' %}"></script>
+<script src="{% static 'js/nav.js' %}"></script>
+<script>
+window.renderNav('planner', '#nav-bar');
+
+const days = ['一','二','三','四','五'];
+const periods = ['1','2','3','4','5','6','7','8','9','10','A','B','C','D','E'];
+
+// Big timetable: 5 enrolled + 1 conflict highlight
+const enrolledIds = ['CSIE2110','CSIE2120','MATH1010','GETW1102','CSIE3170'];
+const enrolled = enrolledIds.map(MOCK_HELPERS.byId);
+
+const COLORS = [
+  {bg:'rgba(58,97,144,.16)',  fg:'var(--primary-800)',  bd:'rgba(58,97,144,.45)'},
+  {bg:'rgba(58,97,144,.16)',  fg:'var(--primary-800)',  bd:'rgba(58,97,144,.45)'},
+  {bg:'rgba(217,119,6,.16)',  fg:'var(--accent-700)',   bd:'rgba(217,119,6,.45)'},
+  {bg:'rgba(21,128,61,.16)',  fg:'var(--success-600)',  bd:'rgba(21,128,61,.45)'},
+  {bg:'rgba(124,58,237,.14)', fg:'#5b21b6',             bd:'rgba(124,58,237,.4)'},
+];
+
+const cellMap = {};
+enrolled.forEach((c,i) => c.slots.forEach(s => s.p.forEach(p => {
+  if (cellMap[s.d+':'+p]) cellMap[s.d+':'+p].conflict = true;
+  else cellMap[s.d+':'+p] = { c, color: COLORS[i % 5] };
+})));
+
+let h = `<div style="display:grid; grid-template-columns: 28px repeat(5,1fr); grid-auto-rows: 32px; border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; background:var(--bg-elevated); user-select:none;">`;
+h += '<div class="tsg-cell tsg-cell-header"></div>';
+days.forEach((d,i) => {
+  const date = ['3/3','3/4','3/5','3/6','3/7'][i];
+  h += `<div class="tsg-cell tsg-cell-header" style="font-size:11px;"><div>週${d}</div><div style="font-size:9px; color: var(--text-soft); font-family: var(--font-mono); margin-top:2px;">${date}</div></div>`;
+});
+periods.forEach(p => {
+  h += `<div class="tsg-cell tsg-cell-rowhead" style="font-size:10px;">${p}</div>`;
+  for (let di=0; di<5; di++) {
+    const cell = cellMap[di+':'+p];
+    if (cell) {
+      const conflictStyle = cell.conflict ? 'box-shadow: inset 0 0 0 2px var(--danger-500);' : '';
+      h += `<div class="tsg-cell" style="background:${cell.color.bg}; border:1px solid ${cell.color.bd}; margin:-0.5px; ${conflictStyle}">
+        <span style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:10px; font-weight:600; color:${cell.color.fg}; text-align:center; line-height:1.1; padding:2px;">${cell.c.name}</span>
+      </div>`;
+    } else h += `<div class="tsg-cell"></div>`;
+  }
+});
+h += '</div>';
+document.getElementById('big-grid').innerHTML = h;
+
+// -- Enrolled table --
+const tagFor = (cat) => {
+  if (cat === '必修') return `<span class="badge" style="background:var(--primary-100); color:var(--primary-700)">必修</span>`;
+  if (cat === '必選') return `<span class="badge" style="background:var(--accent-100); color:var(--accent-700)">必選</span>`;
+  if (cat.startsWith('通識')) return `<span class="badge" style="background:var(--bg-subtle); color: var(--text-muted)">${cat}</span>`;
+  return `<span class="badge">${cat}</span>`;
+};
+
+document.getElementById('enrolled-tbody').innerHTML = enrolled.map((c,i) => {
+  const conflict = i === 4;
+  const avgRating = ((c.rating.teach + c.rating.content + c.rating.grade) / 3).toFixed(1);
+  return `<tr style="border-top: 1px solid var(--border); ${conflict ? 'background: var(--danger-50);' : ''}" class="hover:bg-[var(--bg-hover)] transition">
+    <td class="px-3 py-2.5 text-xs font-mono" style="color: var(--text-muted);${conflict ? 'color: var(--danger-700)' : ''}">${c.id}</td>
+    <td class="px-3 py-2.5">
+      <a href="{% url 'reviews:detail' course_code='CSIE2030' %}" class="font-medium hover:underline">${c.name}</a>
+      <span style="color: var(--text-soft); margin-left: 6px;">${c.teacher}</span>
+      ${conflict ? `<span class="badge badge-conflict ml-2">衝堂</span>` : ''}
+    </td>
+    <td class="px-3 py-2.5 text-xs" style="color: var(--text-muted)">${MOCK_HELPERS.fmtSlots(c)}</td>
+    <td class="px-3 py-2.5">${tagFor(c.cat)}</td>
+    <td class="px-3 py-2.5 text-right font-medium" style="font-variant-numeric: tabular-nums">${c.credits}</td>
+    <td class="px-3 py-2.5 text-right text-xs" style="color: var(--success-600); font-variant-numeric: tabular-nums">★ ${avgRating}</td>
+    <td class="px-3 py-2.5 text-right">
+      <button class="btn btn-ghost btn-sm" style="color: var(--danger-600); padding: 0 6px;" title="移除">×</button>
+    </td>
+  </tr>`;
+}).join('');
+
+// -- Saved plans (4) --
+const plans = [
+  { id:'A', name:'方案 A · 衝刺', credits:18, conflicts:0, rating:4.3, badge:'current' },
+  { id:'B', name:'方案 B · 平衡', credits:15, conflicts:0, rating:4.4, badge:'recommended' },
+  { id:'C', name:'方案 C · 保守', credits:13, conflicts:0, rating:4.5 },
+  { id:'D', name:'方案 D · AI 學程', credits:17, conflicts:1, rating:4.2 },
+];
+document.getElementById('saved-plans').innerHTML = plans.map(p => {
+  const tone = p.badge === 'current' ? 'primary' : p.badge === 'recommended' ? 'accent' : null;
+  return `<li>
+    <a href="{% url 'planner:compare' %}" class="app-card app-card-hover p-3 block ${tone ? 'border-' + tone : ''}" style="${tone === 'primary' ? 'border-color: var(--primary-700); box-shadow: 0 0 0 3px rgba(58,97,144,.18);' : tone === 'accent' ? 'border-color: var(--accent-500);' : ''}">
+      <div class="flex items-start justify-between gap-2 mb-1.5">
+        <p class="font-semibold text-[13.5px]">${p.name}</p>
+        ${p.badge === 'current' ? `<span class="badge" style="background:var(--primary-700); color:#fff">當前</span>` : ''}
+        ${p.badge === 'recommended' ? `<span class="badge badge-aplus">推薦</span>` : ''}
+      </div>
+      <div class="flex items-center gap-3 text-[11px]" style="color: var(--text-muted)">
+        <span><strong style="color: var(--text)">${p.credits}</strong> 學分</span>
+        <span>★ ${p.rating}</span>
+        <span>${p.conflicts === 0 ? '<span style="color:var(--success-600)">無衝堂</span>' : `<span style="color:var(--danger-600)">${p.conflicts} 衝堂</span>`}</span>
+      </div>
+    </a>
+  </li>`;
+}).join('');
+</script>
 {% endblock %}

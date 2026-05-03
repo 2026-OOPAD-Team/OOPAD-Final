@@ -1,5 +1,281 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}撰寫評價 · NTNU CourseHub{% endblock %}
+{% block extra_head %}
+<style>
+  .star-row { display: inline-flex; gap: 4px; }
+  .star { width: 32px; height: 32px; cursor: pointer; color: var(--border-strong); transition: color .12s; font-size: 26px; line-height: 32px; user-select: none; }
+  .star[data-on="true"] { color: var(--accent-500); }
+  .star:hover { color: var(--accent-400); }
+  .scale-pill { padding: 8px 14px; border-radius: 999px; border: 1.5px solid var(--border); cursor: pointer; font-size: 13px; transition: all .12s; background: var(--bg-elevated); }
+  .scale-pill[data-on="true"] { border-color: var(--primary-700); background: var(--primary-50); color: var(--primary-700); font-weight: 600; }
+  .scale-pill:hover:not([data-on="true"]) { border-color: var(--primary-400); }
+  .tag-pill { padding: 6px 11px; border-radius: 999px; border: 1px solid var(--border); cursor: pointer; font-size: 12.5px; background: var(--bg-elevated); transition: all .12s; }
+  .tag-pill[data-on="true"][data-tone="pos"] { background: rgba(34,138,82,.08); border-color: var(--success-500); color: var(--success-700); }
+  .tag-pill[data-on="true"][data-tone="neg"] { background: var(--danger-50); border-color: var(--danger-400); color: var(--danger-700); }
+  .field-section { padding: 20px 0; border-bottom: 1px solid var(--border); }
+  .field-section:last-child { border-bottom: none; }
+  .field-label { font-size: 14px; font-weight: 600; }
+  .field-hint { font-size: 11.5px; color: var(--text-muted); margin-top: 2px; }
+  textarea { width: 100%; min-height: 120px; padding: 12px 14px; border: 1.5px solid var(--border); border-radius: var(--radius); background: var(--bg-elevated); color: var(--text-strong); font: inherit; font-size: 14px; line-height: 1.65; resize: vertical; }
+  textarea:focus { outline: none; border-color: var(--primary-700); box-shadow: 0 0 0 3px rgba(58,97,144,.15); }
+  .step-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); }
+  .step-dot[data-active="true"] { background: var(--primary-700); }
+  .step-dot[data-done="true"] { background: var(--success-500); }
+</style>
+{% endblock %}
 {% block content %}
-{% include "components/_stub_card.html" with uc="UC-13" owner="TBD（待分配）" desc="撰寫評價 — 結構化六欄位心得" %}
+<div class="max-w-[920px] mx-auto px-6 py-6">
+  <a href="{% url 'reviews:detail' course_code='CSIE2030' %}" class="text-xs inline-flex items-center gap-1 mb-3" style="color: var(--text-muted)">
+    <span id="back-icon"></span>返回課程詳情
+  </a>
+
+  <div class="flex items-baseline justify-between mb-1">
+    <h1 class="text-[24px] font-bold tracking-tight">寫一則評價</h1>
+    <span class="text-xs" style="color: var(--text-muted); font-family: var(--font-mono);">P13 · UC-7</span>
+  </div>
+  <p class="text-sm mb-5" style="color: var(--text-muted)">你的評價會匿名公開，幫助學弟妹做選課決定。</p>
+
+  <!-- Course header -->
+  <div class="app-card p-4 mb-5 flex items-center gap-4" style="background: var(--bg-subtle);">
+    <div style="width: 48px; height: 48px; border-radius: var(--radius); background: linear-gradient(135deg, var(--primary-500), var(--primary-700)); color: #fff; display:flex; align-items:center; justify-content:center; font-weight: 700; font-size: 16px;">DS</div>
+    <div class="flex-1">
+      <div class="flex items-baseline gap-2">
+        <span class="font-mono text-[11px]" style="color: var(--text-muted)">CSIE2110</span>
+        <span class="badge" style="background: var(--primary-100); color: var(--primary-700)">必修</span>
+        <span class="text-[11px]" style="color: var(--text-muted)">112-2 學期 · 已修畢</span>
+      </div>
+      <p class="text-[16px] font-semibold mt-0.5">資料結構 · 廖世偉</p>
+    </div>
+    <div class="text-right">
+      <p class="text-[11px]" style="color: var(--text-muted)">本課現有評價</p>
+      <p class="text-[14px] font-bold" style="font-variant-numeric: tabular-nums">★ 4.4 · 47 則</p>
+    </div>
+  </div>
+
+  <!-- Progress dots -->
+  <div class="flex items-center gap-2 mb-5">
+    <span class="step-dot" data-done="true"></span>
+    <span class="step-dot" data-done="true"></span>
+    <span class="step-dot" data-active="true"></span>
+    <span class="step-dot"></span>
+    <span class="step-dot"></span>
+    <span class="text-[11px] ml-2" style="color: var(--text-muted)">完成度 60%</span>
+    <div class="flex-1"></div>
+    <span class="text-[11px]" style="color: var(--text-muted)">最後儲存於 3 秒前 · 草稿自動保存</span>
+  </div>
+
+  <div class="grid gap-5" style="grid-template-columns: 1fr 280px;">
+    <!-- LEFT: form -->
+    <main class="app-card" style="padding: 0 24px;">
+
+      <!-- 1. Star ratings (4 dimensions) -->
+      <div class="field-section">
+        <p class="field-label">給這門課打分</p>
+        <p class="field-hint">分四個維度，幫助大家從不同角度判斷</p>
+        <div class="grid gap-y-4 gap-x-6 mt-4" style="grid-template-columns: 1fr 1fr;">
+          <div class="flex items-center justify-between gap-4">
+            <div>
+              <p class="text-[13px] font-medium">教學品質</p>
+              <p class="text-[11px]" style="color: var(--text-muted)">講解清晰、條理分明</p>
+            </div>
+            <div class="star-row" data-dim="teach">
+              <span class="star" data-on="true">★</span><span class="star" data-on="true">★</span><span class="star" data-on="true">★</span><span class="star" data-on="true">★</span><span class="star">★</span>
+            </div>
+          </div>
+          <div class="flex items-center justify-between gap-4">
+            <div>
+              <p class="text-[13px] font-medium">內容深度</p>
+              <p class="text-[11px]" style="color: var(--text-muted)">課程涵蓋的廣度與紮實度</p>
+            </div>
+            <div class="star-row" data-dim="content">
+              <span class="star" data-on="true">★</span><span class="star" data-on="true">★</span><span class="star" data-on="true">★</span><span class="star" data-on="true">★</span><span class="star" data-on="true">★</span>
+            </div>
+          </div>
+          <div class="flex items-center justify-between gap-4">
+            <div>
+              <p class="text-[13px] font-medium">學習負擔</p>
+              <p class="text-[11px]" style="color: var(--text-muted)">越高表示越輕鬆</p>
+            </div>
+            <div class="star-row" data-dim="workload">
+              <span class="star" data-on="true">★</span><span class="star" data-on="true">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span>
+            </div>
+          </div>
+          <div class="flex items-center justify-between gap-4">
+            <div>
+              <p class="text-[13px] font-medium">給分甜度</p>
+              <p class="text-[11px]" style="color: var(--text-muted)">分數的鬆緊</p>
+            </div>
+            <div class="star-row" data-dim="grade">
+              <span class="star" data-on="true">★</span><span class="star" data-on="true">★</span><span class="star" data-on="true">★</span><span class="star" data-on="true">★</span><span class="star">★</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. Workload time -->
+      <div class="field-section">
+        <p class="field-label">每週需投入時間（不含上課）</p>
+        <p class="field-hint">給選課的人一個量化參考</p>
+        <div class="flex items-center gap-2 mt-4 flex-wrap">
+          <span class="scale-pill">&lt; 2 小時</span>
+          <span class="scale-pill">2–4 小時</span>
+          <span class="scale-pill" data-on="true">4–6 小時</span>
+          <span class="scale-pill">6–10 小時</span>
+          <span class="scale-pill">10+ 小時</span>
+        </div>
+      </div>
+
+      <!-- 3. Got grade -->
+      <div class="field-section">
+        <p class="field-label">你拿到的分數（選填，匿名）</p>
+        <p class="field-hint">讓 A+ 比例更精準。會以分數區間呈現，不顯示確切分數</p>
+        <div class="flex items-center gap-2 mt-4 flex-wrap">
+          <span class="scale-pill" data-on="true">A+ (90–100)</span>
+          <span class="scale-pill">A (85–89)</span>
+          <span class="scale-pill">A− (80–84)</span>
+          <span class="scale-pill">B+ (77–79)</span>
+          <span class="scale-pill">B 以下</span>
+          <span class="scale-pill" style="color: var(--text-muted)">不公開</span>
+        </div>
+      </div>
+
+      <!-- 4. Tags -->
+      <div class="field-section">
+        <p class="field-label">用幾個標籤描述這門課 <span class="text-[11px]" style="color: var(--text-muted); font-weight: 400;">（已選 4 / 8）</span></p>
+        <p class="field-hint">會顯示在課程詳情頁的關鍵字雲</p>
+        <div class="mt-4">
+          <p class="text-[11.5px] mb-2" style="color: var(--success-700); font-weight: 600;">優點</p>
+          <div class="flex flex-wrap gap-1.5">
+            <span class="tag-pill" data-tone="pos" data-on="true">講解清楚</span>
+            <span class="tag-pill" data-tone="pos" data-on="true">投影片精美</span>
+            <span class="tag-pill" data-tone="pos">助教給力</span>
+            <span class="tag-pill" data-tone="pos">作業有意思</span>
+            <span class="tag-pill" data-tone="pos">考試公平</span>
+            <span class="tag-pill" data-tone="pos">實用</span>
+            <span class="tag-pill" data-tone="pos">推薦研究所</span>
+          </div>
+          <p class="text-[11.5px] mt-3 mb-2" style="color: var(--danger-700); font-weight: 600;">需注意</p>
+          <div class="flex flex-wrap gap-1.5">
+            <span class="tag-pill" data-tone="neg" data-on="true">作業多</span>
+            <span class="tag-pill" data-tone="neg" data-on="true">期中很硬</span>
+            <span class="tag-pill" data-tone="neg">點名嚴格</span>
+            <span class="tag-pill" data-tone="neg">需先修</span>
+            <span class="tag-pill" data-tone="neg">理論偏多</span>
+            <span class="tag-pill" data-tone="neg">分數不甜</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 5. Free text -->
+      <div class="field-section">
+        <div class="flex items-baseline justify-between">
+          <div>
+            <p class="field-label">心得（必填）</p>
+            <p class="field-hint">至少 50 字 · 越具體對學弟妹越有幫助</p>
+          </div>
+          <span class="text-[11px]" style="color: var(--text-muted)" id="char-count"><strong id="char-num">182</strong> / 50 字</span>
+        </div>
+        <textarea class="mt-3" placeholder="例如：上課內容如何、考試題型、作業類型、教授風格、適合什麼樣的學生選修…">廖世偉教授的資料結構算是必修中比較紮實的選擇。每週都會有 programming assignment，從 Linked List 一路寫到 B+ Tree，雖然花時間但對之後的演算法很有幫助。
+
+期中考概念題佔比較高，期末是 oral exam，需要白板講解 algorithm，準備時要找小組輪流模擬。整體來說推薦給想念研究所的人。</textarea>
+        <div class="flex items-center gap-2 mt-2">
+          <span class="text-[11px]" style="color: var(--text-muted)">提示：</span>
+          <button class="text-[11px] hover:underline" style="color: var(--primary-700)">教學風格？</button>
+          <span style="color: var(--border)">·</span>
+          <button class="text-[11px] hover:underline" style="color: var(--primary-700)">考試形式？</button>
+          <span style="color: var(--border)">·</span>
+          <button class="text-[11px] hover:underline" style="color: var(--primary-700)">作業負擔？</button>
+          <span style="color: var(--border)">·</span>
+          <button class="text-[11px] hover:underline" style="color: var(--primary-700)">適合誰選？</button>
+        </div>
+      </div>
+
+      <!-- 6. Recommend & visibility -->
+      <div class="field-section">
+        <p class="field-label">會推薦給學弟妹嗎？</p>
+        <div class="flex items-center gap-2 mt-3">
+          <span class="scale-pill" data-on="true">大力推薦</span>
+          <span class="scale-pill">推薦</span>
+          <span class="scale-pill">看人選</span>
+          <span class="scale-pill">不太推</span>
+          <span class="scale-pill">不推薦</span>
+        </div>
+
+        <div class="flex items-center gap-2 mt-5 p-3 rounded-lg" style="background: var(--bg-subtle);">
+          <input type="checkbox" id="anon" checked class="w-4 h-4" style="accent-color: var(--primary-700);"/>
+          <label for="anon" class="text-[13px]">匿名發表 · 顯示為「資工系 三年級」，不顯示帳號</label>
+        </div>
+      </div>
+    </main>
+
+    <!-- RIGHT: live preview + actions -->
+    <aside style="position: sticky; top: 16px; align-self: flex-start;" class="space-y-3">
+      <section class="app-card p-3">
+        <p class="text-[10.5px] font-semibold mb-2" style="color: var(--text-muted); letter-spacing: .04em;">即時預覽</p>
+        <div style="padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); border-left: 3px solid var(--primary-500); background: var(--bg-elevated);">
+          <div class="flex items-center justify-between mb-1.5">
+            <span style="color: var(--accent-600); font-size: 13px;">★★★★<span style="color: var(--border-strong);">★</span></span>
+            <span class="text-[10px]" style="color: var(--text-muted)">剛才</span>
+          </div>
+          <p class="text-[10.5px] mb-2" style="color: var(--text-muted)">資工系 三年級 · 112-2 學期</p>
+          <div class="flex flex-wrap gap-1 mb-2">
+            <span class="text-[9.5px] px-1.5 py-0.5 rounded" style="background: rgba(34,138,82,.10); color: var(--success-700);">講解清楚</span>
+            <span class="text-[9.5px] px-1.5 py-0.5 rounded" style="background: rgba(34,138,82,.10); color: var(--success-700);">投影片精美</span>
+            <span class="text-[9.5px] px-1.5 py-0.5 rounded" style="background: var(--danger-50); color: var(--danger-700);">作業多</span>
+            <span class="text-[9.5px] px-1.5 py-0.5 rounded" style="background: var(--danger-50); color: var(--danger-700);">期中很硬</span>
+          </div>
+          <p class="text-[11.5px]" style="line-height: 1.55; color: var(--text-strong);">廖世偉教授的資料結構算是必修中比較紮實的選擇。每週都會有 programming assignment…</p>
+        </div>
+      </section>
+
+      <section class="app-card p-3">
+        <p class="text-[10.5px] font-semibold mb-2" style="color: var(--text-muted); letter-spacing: .04em;">社群守則</p>
+        <ul class="text-[11.5px] space-y-1.5" style="color: var(--text-soft); line-height: 1.5;">
+          <li>· 對事不對人 · 避免人身攻擊</li>
+          <li>· 不洩漏題目細節</li>
+          <li>· 評語會經自動審核 + 同學檢舉</li>
+        </ul>
+      </section>
+
+      <div class="app-card p-3 space-y-2">
+        <button class="btn btn-primary w-full">送出評價</button>
+        <button class="btn btn-secondary w-full">儲存草稿</button>
+        <button class="btn btn-ghost w-full text-[12px]">放棄並離開</button>
+      </div>
+    </aside>
+  </div>
+</div>
+{% endblock %}
+{% block extra_scripts %}
+<script src="{% static 'js/icons.js' %}"></script>
+<script src="{% static 'js/nav.js' %}"></script>
+<script>
+window.renderNav('reviews', '#nav-bar');
+document.getElementById('back-icon').innerHTML = window.icon('chevLeft','w-3 h-3');
+
+// Star interactions
+document.querySelectorAll('.star-row').forEach(row => {
+  const stars = row.querySelectorAll('.star');
+  stars.forEach((s, i) => {
+    s.addEventListener('click', () => {
+      stars.forEach((x, j) => x.dataset.on = j <= i ? 'true' : 'false');
+    });
+  });
+});
+
+// Pill toggles (single-select for scale)
+document.querySelectorAll('.field-section').forEach(sec => {
+  const pills = sec.querySelectorAll('.scale-pill');
+  pills.forEach(p => p.addEventListener('click', () => {
+    pills.forEach(x => x.dataset.on = 'false');
+    p.dataset.on = 'true';
+  }));
+});
+
+// Tags multi-select
+document.querySelectorAll('.tag-pill').forEach(t => t.addEventListener('click', () => {
+  t.dataset.on = t.dataset.on === 'true' ? 'false' : 'true';
+}));
+</script>
 {% endblock %}
