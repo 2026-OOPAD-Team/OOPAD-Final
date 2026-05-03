@@ -1,0 +1,12 @@
+from django.urls import path
+
+from apps.reviews import views
+
+app_name = "reviews"
+
+urlpatterns = [
+    path("", views.ReviewsFeedView.as_view(), name="feed"),
+    path("wanted/", views.WantedBoardView.as_view(), name="wanted"),
+    path("write/", views.WriteReviewView.as_view(), name="write"),
+    path("<str:course_code>/", views.CourseDetailView.as_view(), name="detail"),
+]

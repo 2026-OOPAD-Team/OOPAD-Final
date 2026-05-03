@@ -1,0 +1,18 @@
+from django.urls import path
+
+from apps.planner import views
+
+app_name = "planner"
+
+urlpatterns = [
+    path("", views.PlannerView.as_view(), name="planner"),
+    path("compare/", views.CompareView.as_view(), name="compare"),
+    path("<str:version_id>/edit/", views.EditView.as_view(), name="edit"),
+    path("four-year/", views.FourYearView.as_view(), name="four-year"),
+    path("empty-slots/", views.EmptySlotsView.as_view(), name="empty-slots"),
+    path("simulate/", views.SimulateView.as_view(), name="simulate"),
+    path("<str:version_id>/email/", views.EmailView.as_view(), name="email"),
+    path("my/", views.MySchedulesView.as_view(), name="my-schedules"),
+    path("batch-add/", views.BatchAddView.as_view(), name="batch-add"),
+    path("conflict/", views.ConflictResolverView.as_view(), name="conflict"),
+]
