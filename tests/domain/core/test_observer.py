@@ -1,6 +1,7 @@
 """Tests for Subject/Observer base abstractions (domain/core/observer.py)."""
 from dataclasses import dataclass
-from domain.core.observer import Subject, Observer, Event
+
+from domain.core.observer import Event, Observer, Subject
 
 
 @dataclass(frozen=True)
