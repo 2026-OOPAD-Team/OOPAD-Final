@@ -1,0 +1,27 @@
+{% load static %}
+<!doctype html>
+<html lang="zh-Hant" data-primary="blue" data-accent="amber" data-radius="medium" data-theme="{{ theme|default:'light' }}">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>{% block title %}NTNU CourseHub{% endblock %}</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="{% static 'css/tokens.css' %}"/>
+<style>
+  body { font-family: var(--font-sans); background: var(--bg); color: var(--text); }
+</style>
+{% block extra_head %}{% endblock %}
+</head>
+<body>
+{% include "components/_nav.html" %}
+
+<main class="container mx-auto px-4 py-6 max-w-7xl">
+  {% block content %}{% endblock %}
+</main>
+
+<script src="{% static 'js/icons.js' %}"></script>
+<script src="{% static 'js/nav.js' %}"></script>
+{% block extra_scripts %}{% endblock %}
+</body>
+</html>

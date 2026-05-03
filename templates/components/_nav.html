@@ -1,0 +1,18 @@
+{% load static %}
+<header class="border-b border-[var(--border)] bg-[var(--bg-elevated)]">
+  <div class="container mx-auto px-4 flex items-center justify-between h-14 max-w-7xl">
+    <a href="{% url 'courses:home' %}" class="flex items-center gap-2 font-semibold text-[var(--primary-700)]">
+      <span class="inline-flex items-center justify-center w-8 h-8 rounded bg-[var(--primary-700)] text-white text-sm font-bold">排</span>
+      <span>NTNU CourseHub</span>
+    </a>
+    <nav class="flex gap-1 text-sm">
+      <a href="{% url 'courses:search' %}" class="px-3 py-1.5 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.namespace == 'courses' %}bg-[var(--primary-100)] text-[var(--primary-700)]{% endif %}">課程搜尋</a>
+      <a href="{% url 'planner:planner' %}" class="px-3 py-1.5 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.namespace == 'planner' %}bg-[var(--primary-100)] text-[var(--primary-700)]{% endif %}">我的課表</a>
+      <a href="{% url 'graduation:dashboard' %}" class="px-3 py-1.5 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.namespace == 'graduation' %}bg-[var(--primary-100)] text-[var(--primary-700)]{% endif %}">畢業規劃</a>
+      <a href="{% url 'reviews:feed' %}" class="px-3 py-1.5 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.namespace == 'reviews' %}bg-[var(--primary-100)] text-[var(--primary-700)]{% endif %}">課程評價</a>
+    </nav>
+    <div class="flex items-center gap-2 text-sm text-[var(--text-muted)]">
+      <span>黃以謙 · 資工二</span>
+    </div>
+  </div>
+</header>
