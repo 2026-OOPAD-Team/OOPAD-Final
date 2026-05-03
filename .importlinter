@@ -1,0 +1,20 @@
+[importlinter]
+root_packages =
+    domain
+    apps
+include_external_packages = True
+
+[importlinter:contract:domain-layered]
+name = Domain groups must not import each other's concrete classes
+type = layers
+layers =
+    domain.search | domain.planner | domain.tools | domain.graduation | domain.teacher | domain.reviews | domain.personalization
+    domain.core
+
+[importlinter:contract:no-django-in-domain]
+name = Pure domain must not depend on Django
+type = forbidden
+source_modules =
+    domain
+forbidden_modules =
+    django
