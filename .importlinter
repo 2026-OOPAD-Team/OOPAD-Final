@@ -18,3 +18,11 @@ source_modules =
     domain
 forbidden_modules =
     django
+
+[importlinter:contract:no-apps-in-domain]
+name = Domain must not depend on apps layer
+type = forbidden
+source_modules =
+    domain
+forbidden_modules =
+    apps
