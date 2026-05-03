@@ -8,10 +8,11 @@ CSC0005 OOAD 期末專案。Web Application、5 人團隊、20 個 Use Cases、D
 |---|---|
 | Proposal 簡報 + 規格 | 完成（見 `期末Project規格.md`）|
 | 系統架構視覺圖 | 完成（見 `architecture.html`）|
-| 前端高保真原型 | 完成（見 `frontend/`）|
+| 前端高保真原型 | 完成（見 `frontend/`，含 X1-X7 補強頁）|
 | Django + Domain 骨架 | 完成（tag `v0.1.0-foundation`）|
 | 跨群介面契約測試 | 完成（`tests/contracts/`，3 contracts kept）|
-| 前端 Templates porting | 完成（15 桌機高保真 + 11 mobile + 13 stub）|
+| 前端 Templates porting | 完成（32 桌機高保真 + 28 mobile + 6 共用元件 + 0 stub）|
+| 輔助頁（auth / onboarding / notifications）| 完成（`/login/`、`/onboarding/`、`/notifications/`）|
 | 各群 UC 實作 | 待組員填空 |
 
 ## 結構
@@ -29,6 +30,7 @@ OOPAD-Final/
 ├── config/                     # Django 設定（base / dev / prod / test 分層）
 ├── apps/                       # 7 個 Django app（薄 controller）
 │   ├── core/                   #   ORM models + ORM↔domain services + MobileAware* base
+│   │                           #   + auth/onboarding/notifications views（X1/X2/X4）
 │   ├── courses/                #   Group A（UC-1, UC-2）
 │   ├── planner/                #   Group B+D+F（UC-3,4,5,9,10,14,15）
 │   ├── graduation/             #   Group C（UC-6,7,8）
@@ -44,18 +46,22 @@ OOPAD-Final/
 │   ├── reviews/                #   BaseReview ABC（占位）
 │   ├── personalization/        #   CalendarSyncAdapter + TimetableTheme ABC（占位）
 │   └── teacher/                #   SyllabusUpdate (Subject) + TeacherPortal
-├── templates/                  # Django Templates（44 個）
+├── templates/                  # Django Templates（66 個）
 │   ├── base.html、base_mobile.html
 │   ├── components/             #   _nav / _mobile_tabbar / _stub_card
+│   │                           #   _empty_state / _loading / _error（X3 共用 partial）
+│   ├── core/                   #   login / onboarding / notifications（X1/X2/X4）
 │   ├── courses|planner|graduation|reviews|personalization|teacher/
-│   └── 15 桌機高保真 + 11 mobile + 13 stub（等 UC 設計補完）
+│   └── 32 桌機高保真 + 28 mobile（每頁皆有對應 _m.html 或 fallback 至桌機 RWD）
 ├── static/                     # tokens.css + 4 共用 JS（從 frontend/ port 來）
 ├── tests/                      # pytest（83 tests, 87% coverage）
 │   ├── domain/                 #   純 domain unit tests
 │   ├── apps/                   #   Django 整合 + URL routing smoke
 │   └── contracts/              #   跨群契約 test（Planner↔Graduation、Teacher↔Student）
 ├── frontend/                   # 原始高保真原型（Tailwind + React 設計畫布，作為 templates 參考來源）
-├── docs/contributing.md        # 組員填空工作流程
+├── docs/
+│   ├── contributing.md         #   組員填空工作流程
+│   └── user-flow.md            #   6 條 user journey 串接（X6 文字版）
 └── .vscode/launch.json         # 原型預覽 server 設定
 ```
 
