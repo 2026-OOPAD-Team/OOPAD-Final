@@ -9,46 +9,60 @@ CSC0005 OOAD 期末專案。Web Application、5 人團隊、20 個 Use Cases、D
 | Proposal 簡報 + 規格 | 完成（見 `期末Project規格.md`）|
 | 系統架構視覺圖 | 完成（見 `architecture.html`）|
 | 前端高保真原型 | 完成（見 `frontend/`）|
-| Django + Domain 骨架 | 待建立 |
-| 跨群介面契約測試 | 待建立 |
+| Django + Domain 骨架 | 完成（tag `v0.1.0-foundation`）|
+| 跨群介面契約測試 | 完成（`tests/contracts/`，3 contracts kept）|
+| 前端 Templates porting | 完成（7 桌機 demo + 21 stub + 11 mobile）|
 | 各群 UC 實作 | 待組員填空 |
 
 ## 結構
 
 ```
 OOPAD-Final/
-├── README.md                   # 本檔
-├── 期末Project規格.md          # 規格 + 簡報內容 + Appendix（OO 設計細節）
+├── README.md
+├── 期末Project規格.md          # 規格 + 簡報 + Appendix（OO 設計）
 ├── architecture.html           # 系統架構視覺圖（Django MTV 五層）
-├── frontend/                   # 前端原型（Tailwind + React via CDN）
-│   ├── README.md               #   原型使用說明
-│   ├── index.html              #   設計畫布（瀏覽所有頁面）
-│   ├── pages/                  #   26 個 HTML 頁面（14 桌機 + 11 手機 + design system）
-│   ├── styles/tokens.css       #   設計 tokens（含暗色模式）
-│   └── js/                     #   icons / mock-data / nav / planner-app / timeslot-grid
-└── .vscode/launch.json         # 預覽伺服器設定（architecture / frontend-prototype）
+├── pyproject.toml              # uv 管依賴
+├── manage.py
+├── docker-compose.yml          # postgres dev DB
+├── .github/workflows/ci.yml    # ruff + import-linter + pytest + coverage
+├── .importlinter               # 跨群隔離規則
+├── config/                     # Django 設定（base / dev / prod / test 分層）
+├── apps/                       # 7 個 Django app（薄 controller）
+│   ├── core/                   #   ORM models + ORM↔domain services + MobileAware* base
+│   ├── courses/                #   Group A（UC-1, UC-2）
+│   ├── planner/                #   Group B+D+F（UC-3,4,5,9,10,14,15）
+│   ├── graduation/             #   Group C（UC-6,7,8）
+│   ├── reviews/                #   Group E（待分配）
+│   ├── personalization/        #   Group G（待分配）
+│   └── teacher/                #   Group H（UC-18,19,20）
+├── domain/                     # 純 OO（組員填空主戰場）
+│   ├── core/                   #   BaseCourse / Student / Teacher / TimeSlot / Subject / Observer
+│   ├── search/                 #   FilterStrategy ABC
+│   ├── planner/                #   TimetablePlanner skeleton + Memento + ConflictDetector
+│   ├── tools/                  #   HistoryAnalyzer / EnrollmentSimulator / EmailTemplate / SlotRecommender
+│   ├── graduation/             #   IdentityProfile + RuleNode (Composite, full impl) + Tracker ABC
+│   ├── reviews/                #   BaseReview ABC（占位）
+│   ├── personalization/        #   CalendarSyncAdapter + TimetableTheme ABC（占位）
+│   └── teacher/                #   SyllabusUpdate (Subject) + TeacherPortal
+├── templates/                  # Django Templates（39 個）
+│   ├── base.html、base_mobile.html
+│   ├── components/             #   _nav / _mobile_topbar / _mobile_tabbar / _stub_card
+│   ├── courses|planner|graduation|reviews|personalization|teacher/
+│   └── 7 桌機 demo + 21 stub + 11 mobile
+├── static/                     # tokens.css + 4 共用 JS（從 frontend/ port 來）
+├── tests/                      # pytest（83 tests, 87% coverage）
+│   ├── domain/                 #   純 domain unit tests
+│   ├── apps/                   #   Django 整合 + URL routing smoke
+│   └── contracts/              #   跨群契約 test（Planner↔Graduation、Teacher↔Student）
+├── frontend/                   # 原始高保真原型（Tailwind + React 設計畫布，作為 templates 參考來源）
+├── docs/contributing.md        # 組員填空工作流程
+└── .vscode/launch.json         # 原型預覽 server 設定
 ```
 
-## 預覽
+## 後續工作
 
-```bash
-# 系統架構圖
-python3 -m http.server 8765
-# → http://localhost:8765/architecture.html
-
-# 前端原型畫布
-python3 -m http.server 8766 --directory frontend
-# → http://localhost:8766/
-```
-
-## 後續規劃
-
-1. 依 `frontend/` 視覺，建立 Django 專案骨架（apps/ + domain/ + templates/）
-2. 建立純 OO domain core（`BaseCourse`、`Student`、`Teacher`、`TimeSlot`、`Subject/Observer`）
-3. 建立各 UC 群的 abstract 與簽名 stub + 跨群介面契約測試
-4. 組員依 stub 填入 concrete 實作
-
-詳細分工與分層設計見 `期末Project規格.md` 的 Appendix A。
+組員填空各自負責的 UC，詳細流程見 [`docs/contributing.md`](docs/contributing.md)。
+跨群介面已用 `tests/contracts/` 鎖死，動 abstract 簽名要過 contract review。
 
 ## 組員快速上手
 
