@@ -4,7 +4,7 @@ import os
 from .base import *  # noqa: F403, F401
 
 DEBUG = False
-ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "").split(",")
+ALLOWED_HOSTS = os.environ["DJANGO_ALLOWED_HOSTS"].split(",")
 SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]
 
 DATABASES = {
