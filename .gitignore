@@ -28,6 +28,5 @@ staticfiles/
 .DS_Store
 
 # Project
-.design-fetch/
 .env
 .env.local

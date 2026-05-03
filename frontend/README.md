@@ -1,8 +1,7 @@
 # Frontend Prototype — NTNU Smart Course Scheduling
 
-Static design prototype produced by Claude Design (handoff bundle imported 2026-05-03).
-This is a high-fidelity HTML/Tailwind/React prototype of the full UI; it will later
-be ported into Django Templates as part of the main application.
+High-fidelity HTML/Tailwind/React prototype of the full UI. Will later be ported
+into Django Templates as part of the main application.
 
 ## Preview locally
 
@@ -14,7 +13,7 @@ python3 -m http.server 8766 --directory frontend
 #   http://localhost:8766/pages/...    — open any individual page directly
 ```
 
-The launch config `frontend-prototype` in `.claude/launch.json` does the same.
+The launch config `frontend-prototype` in `.vscode/launch.json` does the same.
 
 ## What's here
 
@@ -54,13 +53,7 @@ Desktop (1440px):
 
 Mobile (390×844, iOS): `*-m.html` variants for P1, P3, P4, P6, P7, P8, P9, P10, P11, P13, P14.
 
-## Notes from handoff
+## Notes
 
-- Design AI initially mistitled the canvas as "NCCU CourseHub · 政大選課平台". Corrected to NTNU during import. All page content was already NTNU-aligned (CSIE course codes, Taiwanese names).
 - The canvas (`index.html`) is a developer tool, not part of the shipping product. End users will see individual pages via Django Templates after porting.
 - Tailwind / React / Babel / Chart.js are pulled from CDN. No build step required for the prototype. Production build will be added when porting to Django (`django-tailwind` for production CSS).
-
-## Original handoff materials
-
-The original Claude Design tarball, README, and chat transcripts are kept under
-`.design-archive/` at project root for reference.
