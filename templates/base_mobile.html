@@ -15,7 +15,14 @@
 </head>
 <body>
 <script src="{% static 'js/icons.js' %}"></script>
-{% include "components/_mobile_topbar.html" %}
+<header class="nav-bar" style="padding: 0 14px; height: 52px; display: flex; align-items: center; background: var(--bg-elevated); border-bottom: 1px solid var(--border);">
+  <span class="font-semibold text-[14px]">{% block mobile_title %}NTNU CourseHub{% endblock %}</span>
+  <div class="flex-1"></div>
+  <button class="btn btn-ghost btn-sm" id="bell-btn" aria-label="通知"></button>
+</header>
+<script>
+  document.getElementById('bell-btn').innerHTML = window.icon('bell','w-5 h-5');
+</script>
 
 <main style="padding: 14px 14px 80px;">
   {% block content %}{% endblock %}
