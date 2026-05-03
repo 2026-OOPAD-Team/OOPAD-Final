@@ -258,7 +258,7 @@ const recs = [
   { c: MOCK_HELPERS.byId('CSIE3220'), reason: '主修必選 · 高 A+ 率', match: 81 },
 ];
 document.getElementById('rec-list').innerHTML = recs.map(({c, reason, match}) => `
-  <a href="{% url 'reviews:detail' course_code='CSIE2030' %}" class="app-card app-card-hover p-3 block">
+  <a href="/reviews/${c.id}/" class="app-card app-card-hover p-3 block">
     <div class="flex items-start justify-between gap-2 mb-1">
       <span class="text-xs font-mono" style="color: var(--text-muted)">${c.id}</span>
       <span class="text-[10px] font-semibold" style="color: var(--success-600); font-family: var(--font-mono);">符合 ${match}%</span>

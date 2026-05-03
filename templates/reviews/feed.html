@@ -37,7 +37,7 @@ function rating(label, val) {
 document.getElementById('cards').innerHTML = MOCK.courses.slice(0, 9).map(c => {
   const aplus = c.aplus >= 30 ? `<span class="badge badge-aplus">A+ ${c.aplus}%</span>` : '';
   const overall = ((c.rating.teach + c.rating.content + c.rating.grade) / 3).toFixed(1);
-  return `<a href="{% url 'reviews:detail' course_code='CSIE2030' %}" class="app-card app-card-hover p-4 block">
+  return `<a href="/reviews/${c.id}/" class="app-card app-card-hover p-4 block">
     <div class="flex items-start justify-between gap-2 mb-2">
       <div class="min-w-0">
         <p class="text-[11px] font-mono" style="color:var(--text-muted)">${c.id}</p>

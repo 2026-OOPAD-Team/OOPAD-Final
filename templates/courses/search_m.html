@@ -47,7 +47,7 @@ const list = MOCK.courses.filter(c => !MOCK.enrolled.includes(c.id)).slice(0,8);
 document.getElementById('results').innerHTML = list.map((c,i) => {
   const conflict = i === 3;
   const aplus = c.aplus >= 30 ? `<span class="badge badge-aplus">A+ ${c.aplus}%</span>` : '';
-  return `<a href="{% url 'reviews:detail' course_code='CSIE2030' %}" class="app-card app-card-hover p-3 block" style="${conflict?'border-color:var(--danger-400); background:var(--danger-50);':''}">
+  return `<a href="/reviews/${c.id}/" class="app-card app-card-hover p-3 block" style="${conflict?'border-color:var(--danger-400); background:var(--danger-50);':''}">
     <div class="flex items-start justify-between gap-2 mb-1">
       <div class="min-w-0">
         <p class="text-[11px] font-mono" style="color:var(--text-muted)">${c.id}</p>

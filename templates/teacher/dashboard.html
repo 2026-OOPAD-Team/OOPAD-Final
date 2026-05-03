@@ -168,7 +168,7 @@
       <section class="app-card p-4">
         <p class="text-xs font-semibold mb-3" style="color: var(--text-muted); letter-spacing: .04em">本學期開課</p>
         <div class="space-y-2">
-          <a href="{% url 'reviews:detail' course_code='CSIE2030' %}" class="block p-3 rounded-lg" style="border: 1px solid var(--border); background: var(--bg-elevated);">
+          <a href="/reviews/CSIE3170/" class="block p-3 rounded-lg" style="border: 1px solid var(--border); background: var(--bg-elevated);">
             <div class="flex items-baseline gap-2">
               <span class="text-[10.5px] font-mono" style="color: var(--text-muted)">CSIE3170</span>
               <span class="badge" style="background: var(--primary-100); color: var(--primary-700)">必修</span>
@@ -180,7 +180,7 @@
               <span style="color: var(--text-muted)">95 / 80</span>
             </div>
           </a>
-          <a href="{% url 'reviews:detail' course_code='CSIE2030' %}" class="block p-3 rounded-lg" style="border: 1px solid var(--border); background: var(--bg-elevated);">
+          <a href="/reviews/CSIE5043/" class="block p-3 rounded-lg" style="border: 1px solid var(--border); background: var(--bg-elevated);">
             <div class="flex items-baseline gap-2">
               <span class="text-[10.5px] font-mono" style="color: var(--text-muted)">CSIE5043</span>
               <span class="badge">選修</span>
@@ -250,7 +250,7 @@ document.getElementById('terms-list').innerHTML = terms.map(t => `
       ${t.term}${t.current ? '<span class="ml-1" style="color: var(--success-600); font-weight: 600">●</span>' : ''}
     </div>
     <div>
-      <a href="{% url 'reviews:detail' course_code='CSIE2030' %}" class="font-medium hover:underline">${t.name}</a>
+      <a href="/reviews/${t.code}/" class="font-medium hover:underline">${t.name}</a>
       <span class="ml-2 text-[11px]" style="color: var(--text-muted); font-family: var(--font-mono);">${t.code}</span>
     </div>
     <div class="text-[12px]" style="color: var(--text-soft); font-variant-numeric: tabular-nums">${t.students}</div>

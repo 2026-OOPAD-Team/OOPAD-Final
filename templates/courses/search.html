@@ -135,7 +135,7 @@ function courseCard(c, status='default') {
   const cardStyle = isConflict ? 'border-color: var(--danger-400); background: var(--danger-50)' :
                     isSaved ? 'border-color: var(--primary-700); box-shadow: 0 0 0 3px rgba(58,97,144,.18);' : '';
   const idColor = isConflict ? 'color: var(--danger-700)' : isSaved ? 'color: var(--primary-700)' : '';
-  return `<a href="{% url 'reviews:detail' course_code='CSIE2030' %}" class="app-card app-card-hover p-4 hot block" data-hot="course-${c.id}" style="${cardStyle}">
+  return `<a href="/reviews/${c.id}/" class="app-card app-card-hover p-4 hot block" data-hot="course-${c.id}" style="${cardStyle}">
     <div class="flex items-start justify-between mb-1 gap-2">
       <span class="text-xs font-mono" style="color:var(--text-muted); ${idColor}">${c.id}</span>
       <div class="flex gap-1 flex-wrap justify-end">${aplus}${conflictBadge}${savedBadge}</div>

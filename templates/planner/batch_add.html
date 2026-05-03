@@ -149,7 +149,7 @@ function rowHTML(c, i) {
     <div class="row-check" data-checked="${isChecked}" data-conflict="${isConflict}"></div>
     <div class="font-mono text-[12px]" style="color: ${isConflict ? 'var(--danger-700)' : 'var(--text-muted)'}">${c.id}</div>
     <div>
-      <a href="{% url 'reviews:detail' course_code='CSIE2030' %}" class="font-semibold hover:underline">${c.name}</a>
+      <a href="/reviews/${c.id}/" class="font-semibold hover:underline">${c.name}</a>
       <span style="color: var(--text-soft); margin-left: 6px; font-size: 12px;">${c.teacher}</span>
       <span style="margin-left: 6px;">${tagFor(c.cat)}</span>
       ${isConflict ? `<p class="text-[11px] mt-0.5" style="color: var(--danger-700)">與「資料結構」週${MOCK.days[c.slots[0].d]} ${c.slots[0].p[0]} 節衝堂</p>` : c.hot ? `<p class="text-[11px] mt-0.5" style="color: var(--accent-700)">🔥 同屆熱門 · ${c.enrolled}/${c.cap} 額滿率高</p>` : ''}

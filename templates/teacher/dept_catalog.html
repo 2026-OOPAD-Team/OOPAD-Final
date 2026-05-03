@@ -152,7 +152,7 @@ function tile(c) {
   const warn = ratio >= 80 && ratio < 100;
   const full = c.enrolled >= c.cap;
   const status = full ? 'full' : (warn ? 'warn' : 'open');
-  return `<a href="{% url 'reviews:detail' course_code='CSIE2030' %}" class="matrix-cell"
+  return `<a href="/reviews/${c.id}/" class="matrix-cell"
     data-status="${status}"
     data-required="${c.required || false}"
     data-elective="${c.suggested ? 'suggested' : ''}"
