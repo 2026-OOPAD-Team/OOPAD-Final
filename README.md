@@ -11,7 +11,7 @@ CSC0005 OOAD 期末專案。Web Application、5 人團隊、20 個 Use Cases、D
 | 前端高保真原型 | 完成（見 `frontend/`）|
 | Django + Domain 骨架 | 完成（tag `v0.1.0-foundation`）|
 | 跨群介面契約測試 | 完成（`tests/contracts/`，3 contracts kept）|
-| 前端 Templates porting | 完成（7 桌機 demo + 21 stub + 11 mobile）|
+| 前端 Templates porting | 完成（15 桌機高保真 + 11 mobile + 13 stub）|
 | 各群 UC 實作 | 待組員填空 |
 
 ## 結構
@@ -44,11 +44,11 @@ OOPAD-Final/
 │   ├── reviews/                #   BaseReview ABC（占位）
 │   ├── personalization/        #   CalendarSyncAdapter + TimetableTheme ABC（占位）
 │   └── teacher/                #   SyllabusUpdate (Subject) + TeacherPortal
-├── templates/                  # Django Templates（39 個）
+├── templates/                  # Django Templates（44 個）
 │   ├── base.html、base_mobile.html
-│   ├── components/             #   _nav / _mobile_topbar / _mobile_tabbar / _stub_card
+│   ├── components/             #   _nav / _mobile_tabbar / _stub_card
 │   ├── courses|planner|graduation|reviews|personalization|teacher/
-│   └── 7 桌機 demo + 21 stub + 11 mobile
+│   └── 15 桌機高保真 + 11 mobile + 13 stub（等 UC 設計補完）
 ├── static/                     # tokens.css + 4 共用 JS（從 frontend/ port 來）
 ├── tests/                      # pytest（83 tests, 87% coverage）
 │   ├── domain/                 #   純 domain unit tests
