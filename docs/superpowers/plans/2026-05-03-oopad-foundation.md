@@ -2971,7 +2971,7 @@ git commit -m "test(contracts): lock Teacher↔Student SyllabusChangedEvent cont
 
 ---
 
-## Phase D — Django Apps Skeleton（Tasks 24-28）
+## Phase D — Django Apps Skeleton（Tasks 24-27, 含 25b mobile prereq）
 
 ### Task 24: apps/core/ ORM models + initial migration
 
@@ -3781,7 +3781,7 @@ This step has nothing to commit. Move to Phase E.
 
 ---
 
-## Phase E — Frontend Porting（Tasks 28-33）
+## Phase E — Frontend Porting（Tasks 28-32, 含 29b base_mobile + 31b 11 mobile pages）
 
 ### Task 28: Port `frontend/styles/tokens.css` and `frontend/js/*` to `static/`
 
@@ -3900,6 +3900,141 @@ git commit -m "feat(templates): add base.html with shared nav (extracted from fr
 
 ---
 
+### Task 29b: `templates/base_mobile.html` + bottom-tab nav
+
+Mobile uses different chrome than desktop: minimal top header (title + bell), full-width body with 80px bottom padding to clear a fixed 5-tab bottom navigation. This task ports that chrome from `frontend/pages/search-m.html` into a reusable base.
+
+**Files:**
+- Create: `templates/base_mobile.html`
+- Create: `templates/components/_mobile_topbar.html`
+- Create: `templates/components/_mobile_tabbar.html`
+
+- [ ] **Step 1: Inspect mobile chrome from prototype**
+
+```bash
+sed -n '12,18p;46,55p' frontend/pages/search-m.html
+```
+
+Confirm: top is a simple `<header class="nav-bar">` with title + bell; bottom is a fixed 5-column grid `<nav>` with icons (search/cal/cap/star/user) and labels (搜尋 / 課表 / 畢業 / 評價 / 個人).
+
+- [ ] **Step 2: Write `templates/components/_mobile_topbar.html`**
+
+```html
+{% load static %}
+<header class="nav-bar" style="padding: 0 14px; height: 52px; display: flex; align-items: center; background: var(--bg-elevated); border-bottom: 1px solid var(--border);">
+  <span class="font-semibold text-[14px]">{% block mobile_title %}NTNU CourseHub{% endblock %}</span>
+  <div class="flex-1"></div>
+  <button class="btn btn-ghost btn-sm" id="bell-btn" aria-label="通知"></button>
+</header>
+<script>
+  document.getElementById('bell-btn').innerHTML = window.icon('bell','w-5 h-5');
+</script>
+```
+
+- [ ] **Step 3: Write `templates/components/_mobile_tabbar.html`**
+
+```html
+{% load static %}
+<nav id="mobile-tabbar" style="position: fixed; bottom: 0; left: 0; right: 0; height: 60px; background: var(--bg-elevated); border-top: 1px solid var(--border); display: grid; grid-template-columns: repeat(5, 1fr); z-index: 50;">
+  <a href="{% url 'courses:search' %}" id="t-search" class="flex flex-col items-center justify-center gap-1 text-[10px]" style="color: {% if request.resolver_match.namespace == 'courses' %}var(--primary-700); font-weight:600;{% else %}var(--text-muted){% endif %}">
+    <span></span>搜尋
+  </a>
+  <a href="{% url 'planner:planner' %}" id="t-planner" class="flex flex-col items-center justify-center gap-1 text-[10px]" style="color: {% if request.resolver_match.namespace == 'planner' %}var(--primary-700); font-weight:600;{% else %}var(--text-muted){% endif %}">
+    <span></span>課表
+  </a>
+  <a href="{% url 'graduation:dashboard' %}" id="t-grad" class="flex flex-col items-center justify-center gap-1 text-[10px]" style="color: {% if request.resolver_match.namespace == 'graduation' %}var(--primary-700); font-weight:600;{% else %}var(--text-muted){% endif %}">
+    <span></span>畢業
+  </a>
+  <a href="{% url 'reviews:feed' %}" id="t-rev" class="flex flex-col items-center justify-center gap-1 text-[10px]" style="color: {% if request.resolver_match.namespace == 'reviews' %}var(--primary-700); font-weight:600;{% else %}var(--text-muted){% endif %}">
+    <span></span>評價
+  </a>
+  <a href="{% url 'personalization:calendar' %}" id="t-set" class="flex flex-col items-center justify-center gap-1 text-[10px]" style="color: {% if request.resolver_match.namespace == 'personalization' %}var(--primary-700); font-weight:600;{% else %}var(--text-muted){% endif %}">
+    <span></span>個人
+  </a>
+</nav>
+<script>
+  [['t-search','search'],['t-planner','cal'],['t-grad','cap'],['t-rev','star'],['t-set','user']].forEach(([id,ic]) => {
+    const span = document.getElementById(id).querySelector('span');
+    if (span) span.innerHTML = window.icon(ic,'w-5 h-5');
+  });
+</script>
+```
+
+- [ ] **Step 4: Write `templates/base_mobile.html`**
+
+```html
+{% load static %}
+<!doctype html>
+<html lang="zh-Hant" data-primary="blue" data-accent="amber" data-radius="medium" data-theme="{{ theme|default:'light' }}">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"/>
+<title>{% block title %}NTNU CourseHub{% endblock %}</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="{% static 'css/tokens.css' %}"/>
+<style>
+  body { font-family: var(--font-sans); background: var(--bg); color: var(--text); font-size: 14px; }
+</style>
+{% block extra_head %}{% endblock %}
+</head>
+<body>
+{% include "components/_mobile_topbar.html" %}
+
+<main style="padding: 14px 14px 80px;">
+  {% block content %}{% endblock %}
+</main>
+
+{% include "components/_mobile_tabbar.html" %}
+
+<script src="{% static 'js/icons.js' %}"></script>
+{% block extra_scripts %}{% endblock %}
+</body>
+</html>
+```
+
+- [ ] **Step 5: Smoke test the base renders**
+
+Create a temporary stub mobile template at `templates/courses/search_m.html`:
+
+```html
+{% extends "base_mobile.html" %}
+{% block title %}課程搜尋 · NTNU CourseHub{% endblock %}
+{% block mobile_title %}課程搜尋{% endblock %}
+{% block content %}
+<div class="app-card p-3">mobile base smoke test</div>
+{% endblock %}
+```
+
+Then:
+
+```bash
+docker compose up -d db
+DJANGO_SETTINGS_MODULE=config.settings.dev uv run python manage.py runserver 8000 &
+sleep 2
+curl -s -A "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148" http://127.0.0.1:8000/search/ | grep -E "(mobile-tabbar|mobile base smoke)"
+pkill -f "manage.py runserver"
+```
+
+Expected output contains both `mobile-tabbar` and `mobile base smoke test` — confirms the iPhone UA triggered MobileAwareView to pick `search_m.html`, which extended `base_mobile.html`.
+
+- [ ] **Step 6: Remove the smoke-test stub**
+
+```bash
+rm templates/courses/search_m.html
+```
+
+(Real `search_m.html` is created in Task 31b.)
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add templates/base_mobile.html templates/components/_mobile_topbar.html templates/components/_mobile_tabbar.html
+git commit -m "feat(templates): add base_mobile.html with bottom-tab nav (5 tabs)"
+```
+
+---
+
 ### Task 30: Port stub_card component + 14 stub pages
 
 **Files:**
@@ -4008,7 +4143,162 @@ git commit -m "feat(templates): port 6 core demo pages from frontend prototype"
 
 ---
 
-### Task 32: Visual smoke test of all routes
+### Task 31b: Port 11 mobile pages (`*-m.html` → `<group>/<page>_m.html`)
+
+Source `frontend/pages/*-m.html` files map to Django paths matching their desktop counterparts (with `_m` suffix). Each mobile template extends `base_mobile.html`.
+
+Mapping table:
+
+| Source (`frontend/pages/`) | Destination (`templates/`) | Route hit on iPhone UA |
+|---|---|---|
+| `search-m.html` | `courses/search_m.html` | `/search/` |
+| `course-detail-m.html` | `reviews/course_detail_m.html` | `/reviews/<code>/` |
+| `planner-m.html` | `planner/planner_m.html` | `/planner/` |
+| `compare-m.html` | `planner/compare_m.html` | `/planner/compare/` |
+| `graduation-m.html` | `graduation/dashboard_m.html` | `/graduation/` |
+| `batch-add-m.html` | `planner/batch_add_m.html` | `/planner/batch-add/` |
+| `conflict-resolver-m.html` | `planner/conflict_resolver_m.html` | `/planner/conflict/` |
+| `teacher-profile-m.html` | `teacher/profile_m.html` | `/teacher/profile/<id>/` |
+| `dept-catalog-m.html` | `teacher/dept_catalog_m.html` | `/teacher/dept-catalog/` |
+| `credit-transfer-m.html` | `graduation/credit_transfer_m.html` | `/graduation/credit-transfer/` |
+| `write-review-m.html` | `reviews/write_m.html` | `/reviews/write/` |
+
+**Files:** 11 new templates per the table above.
+
+Porting recipe is identical for every page — show it once on the first one, then iterate.
+
+- [ ] **Step 1: Read the prototype to identify the body content boundary**
+
+```bash
+sed -n '/<body[^>]*>/,/<\/body>/p' frontend/pages/search-m.html | head -60
+```
+
+Identify: everything **between** `<header class="nav-bar">…</header>` and `<nav style="position:fixed; bottom:0…">…</nav>` is the page-specific content. The header and bottom nav come from `base_mobile.html` instead.
+
+- [ ] **Step 2: Port `search-m.html` → `templates/courses/search_m.html`**
+
+```html
+{% extends "base_mobile.html" %}
+{% load static %}
+{% block title %}搜尋 · NTNU CourseHub{% endblock %}
+{% block mobile_title %}課程搜尋{% endblock %}
+{% block content %}
+<!-- BEGIN content extracted from frontend/pages/search-m.html (between </header> and <nav>) -->
+<div class="app-card p-2 flex items-center gap-2 mb-3">
+  <span style="color:var(--text-muted); padding-left: 6px" id="search-i"></span>
+  <input class="flex-1 bg-transparent outline-none text-sm py-1" placeholder="搜尋課名 / 教師 / 課號…"/>
+  <button class="btn btn-ghost btn-sm" id="filter-i" style="color: var(--accent-600)"></button>
+</div>
+
+<button class="app-card p-3 w-full mb-3 flex items-center gap-2 text-left">
+  <span style="color: var(--accent-500)" id="cal-i"></span>
+  <div class="flex-1">
+    <p class="text-[13px] font-semibold">設定可用時段</p>
+    <p class="text-[11px]" style="color:var(--text-muted)">已選 5 節 · 已剔除 6 門衝堂</p>
+  </div>
+  <span style="color: var(--text-muted)" id="chev"></span>
+</button>
+
+<div class="flex items-center gap-1.5 mb-3 overflow-x-auto pb-1" style="scrollbar-width:none">
+  <span class="chip" data-selected="true" style="flex-shrink:0">資工系</span>
+  <span class="chip" data-selected="true" style="flex-shrink:0">3 學分</span>
+  <span class="chip" data-selected="true" style="flex-shrink:0">評分 ≥ 4.0</span>
+  <span class="chip" style="flex-shrink:0">A+ ≥ 30%</span>
+  <span class="chip" style="flex-shrink:0">負擔 ≤ 3.5</span>
+</div>
+
+<div class="flex items-center justify-between text-[12.5px] mb-2">
+  <span><strong>14</strong> 門符合 · <span style="color:var(--text-muted)">剔 6 衝</span></span>
+  <button class="btn btn-ghost btn-sm">綜合 ↓</button>
+</div>
+
+<div class="space-y-2" id="results"></div>
+<!-- END content -->
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="{% static 'js/mock-data.js' %}"></script>
+<script>
+document.getElementById('search-i').innerHTML = window.icon('search','w-4 h-4');
+document.getElementById('filter-i').innerHTML = window.icon('filter','w-4 h-4');
+document.getElementById('cal-i').innerHTML = window.icon('cal','w-5 h-5');
+document.getElementById('chev').innerHTML = window.icon('chevRight','w-4 h-4');
+
+const list = MOCK.courses.filter(c => !MOCK.enrolled.includes(c.id)).slice(0,8);
+document.getElementById('results').innerHTML = list.map((c,i) => {
+  const conflict = i === 3;
+  const aplus = c.aplus >= 30 ? `<span class="badge badge-aplus">A+ ${c.aplus}%</span>` : '';
+  return `<a href="{% url 'reviews:detail' course_code='X' %}" class="app-card app-card-hover p-3 block" style="${conflict?'border-color:var(--danger-400); background:var(--danger-50);':''}">
+    <div class="flex items-start justify-between gap-2 mb-1">
+      <div class="min-w-0">
+        <p class="text-[11px] font-mono" style="color:var(--text-muted)">${c.id}</p>
+        <p class="text-[15px] font-semibold leading-tight">${c.name}</p>
+      </div>
+      <div class="flex flex-col gap-1 items-end flex-shrink-0">${aplus}${conflict ? '<span class="badge badge-conflict">衝堂</span>':''}</div>
+    </div>
+    <p class="text-[12px] mt-1" style="color:var(--text-muted)">${c.teacher} · ${c.credits} 學分</p>
+  </a>`;
+}).join('');
+</script>
+{% endblock %}
+```
+
+- [ ] **Step 3: Port the remaining 10 mobile pages using the same recipe**
+
+For each row in the mapping table:
+
+1. `cat frontend/pages/<source>` to read the prototype
+2. Extract the `<body>` content between `</header>` (top) and `<nav>` (bottom)
+3. Wrap with `{% extends "base_mobile.html" %}` + `{% block title %}` + `{% block mobile_title %}` + `{% block content %}`
+4. Move all `<script>` blocks to `{% block extra_scripts %}`, replace `../js/foo.js` with `{% static 'js/foo.js' %}`
+5. Replace any inline href like `course-detail.html` with `{% url 'reviews:detail' course_code='X' %}`-style references
+6. Save to the destination path in the table
+
+Pages to port:
+
+- `course-detail-m.html` → `reviews/course_detail_m.html`
+- `planner-m.html` → `planner/planner_m.html`（包含 React，需要 babel CDN — 在 `extra_head` 加 `<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js"></script>` 與 react/react-dom UMD）
+- `compare-m.html` → `planner/compare_m.html`
+- `graduation-m.html` → `graduation/dashboard_m.html`
+- `batch-add-m.html` → `planner/batch_add_m.html`
+- `conflict-resolver-m.html` → `planner/conflict_resolver_m.html`
+- `teacher-profile-m.html` → `teacher/profile_m.html`
+- `dept-catalog-m.html` → `teacher/dept_catalog_m.html`
+- `credit-transfer-m.html` → `graduation/credit_transfer_m.html`
+- `write-review-m.html` → `reviews/write_m.html`
+
+- [ ] **Step 4: Verify mobile templates resolve under iPhone UA**
+
+```bash
+DJANGO_SETTINGS_MODULE=config.settings.dev uv run python manage.py runserver 8000 &
+sleep 2
+
+UA='Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148'
+
+for url in /search/ /planner/ /planner/compare/ /planner/batch-add/ /planner/conflict/ /graduation/ /graduation/credit-transfer/ /reviews/write/ /teacher/dept-catalog/; do
+  body=$(curl -s -A "$UA" "http://127.0.0.1:8000$url")
+  if echo "$body" | grep -q "mobile-tabbar"; then
+    echo "  OK  $url (mobile chrome detected)"
+  else
+    echo "MISS  $url (desktop chrome — mobile template missing or middleware not firing)"
+  fi
+done
+
+pkill -f "manage.py runserver"
+```
+
+Expected: every line `OK ...`. Any `MISS` means that page's `*_m.html` is absent or the URL doesn't map to a `MobileAwareView`.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add templates/
+git commit -m "feat(templates): port 11 mobile pages (search/planner/compare/grad/etc.)"
+```
+
+---
+
+### Task 32: Visual smoke test of all routes (desktop + mobile UA)
 
 - [ ] **Step 1: Start server**
 
@@ -4017,7 +4307,7 @@ DJANGO_SETTINGS_MODULE=config.settings.dev uv run python manage.py runserver 800
 sleep 2
 ```
 
-- [ ] **Step 2: curl every URL**
+- [ ] **Step 2: curl every URL with desktop UA**
 
 ```bash
 for url in / search/ search/nl/ planner/ planner/compare/ graduation/ reviews/ calendar-sync/ teacher/; do
@@ -4028,13 +4318,30 @@ done
 
 Expected: every status `200`. If any 500, fix the corresponding template path or `{% url %}` reference.
 
-- [ ] **Step 3: Tear down**
+- [ ] **Step 3: curl mobile-bearing routes with iPhone UA — confirm mobile chrome served**
+
+```bash
+UA='Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148'
+
+for url in /search/ /planner/ /planner/compare/ /planner/batch-add/ /planner/conflict/ /graduation/ /graduation/credit-transfer/ /reviews/write/ /teacher/dept-catalog/; do
+  body=$(curl -s -A "$UA" "http://127.0.0.1:8000$url")
+  if echo "$body" | grep -q "mobile-tabbar"; then
+    echo "MOBILE  $url"
+  else
+    echo "DESKTOP $url (no mobile template — falling back is OK if intended)"
+  fi
+done
+```
+
+Expected: routes listed above all show `MOBILE` (have a corresponding `*_m.html`). Routes without a mobile design (home, my-schedules, design-system, reviews feed, themes) intentionally show `DESKTOP` because no `_m.html` exists — the desktop template is responsive enough to render on a phone.
+
+- [ ] **Step 4: Tear down**
 
 ```bash
 pkill -f "manage.py runserver"
 ```
 
-- [ ] **Step 4: No commit (verification only)**
+- [ ] **Step 5: No commit (verification only)**
 
 ---
 
@@ -4263,10 +4570,11 @@ git push --tags
 
 | 項目 | 結果 |
 |---|---|
-| Spec coverage | 全 8 段 spec 都有對應 task：§1 架構 → Task 3-4；§2 共享地基 → Task 8-12；§2.2 各群 abstract → Task 14-21；§2.3 跨群契約 → Task 22-23；§3 前端 → Task 28-32；§4 測試 → Task 6, 13, 22-23；§5 CI → Task 7；§6 執行順序對應整個 plan；§7 YAGNI 已尊重；§8 風險在 contributing.md 提及 |
+| Spec coverage | 全 8 段 spec 都有對應 task：§1 架構 → Task 3-4；§2 共享地基 → Task 8-12；§2.2 各群 abstract → Task 14-21；§2.3 跨群契約 → Task 22-23；§3 前端（含手機版）→ Task 25b, 28-32；§4 測試 → Task 6, 13, 22-23；§5 CI → Task 7；§6 執行順序對應整個 plan；§7 YAGNI 已尊重；§8 風險在 contributing.md 提及 |
+| Mobile coverage | 11 個 `*-m.html` 全部 port 進 Django Templates（Task 31b），透過 `MobileDetectionMiddleware`（Task 25b）+ `MobileAwareView` 自動切換；4 個無手機設計的頁（home / my-schedules / design-system / reviews feed / themes）走桌機 RWD fallback；smoke test（Task 32）同時驗證桌機與 iPhone UA |
 | Placeholder scan | 無 TBD / TODO / "implement later"；E、G 兩群「TBD owner」是設計決定（spec §0 已說明）|
 | Type consistency | `TimetableVersion(version_id, course_codes)` 一致；`DeficitReport(per_identity, can_graduate)` 一致；`SyllabusChangedEvent(course_code, changes)` 一致 |
-| 命名 | `apps.<group>` 與 `domain/<group>/` 一一對應；URL namespace 與 group 名一致 |
+| 命名 | `apps.<group>` 與 `domain/<group>/` 一一對應；URL namespace 與 group 名一致；mobile template 一律 `<page>_m.html` 同層放置 |
 
 執行選項
 
