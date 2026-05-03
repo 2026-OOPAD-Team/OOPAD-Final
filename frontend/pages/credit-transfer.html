@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="zh-Hant" data-primary="blue" data-accent="amber" data-radius="medium">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>P11 · 學分試算與抵免</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="../styles/tokens.css"/>
+<style>
+  .bucket { padding: 14px 16px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--bg-elevated); transition: all .2s; }
+  .bucket[data-affected="true"] { border-color: var(--success-500); background: linear-gradient(180deg, rgba(34,138,82,.05), var(--bg-elevated)); }
+  .bucket-bar { height: 8px; background: var(--bg-subtle); border-radius: 999px; overflow: hidden; position: relative; }
+  .bucket-bar-current { height: 100%; background: var(--primary-500); position: absolute; left: 0; top: 0; transition: width .3s; }
+  .bucket-bar-new { height: 100%; background: var(--success-500); position: absolute; top: 0; transition: all .3s; }
+  .input-row { padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-elevated); display: grid; grid-template-columns: 130px 1fr 80px 130px 30px; gap: 10px; align-items: center; }
+  .input-row[data-status="approved"] { border-left: 3px solid var(--success-500); }
+  .input-row[data-status="pending"] { border-left: 3px solid var(--accent-500); }
+  .input-row[data-status="rejected"] { border-left: 3px solid var(--danger-500); }
+  .input-row input, .input-row select { background: transparent; border: none; outline: none; font: inherit; color: var(--text-strong); width: 100%; padding: 4px 0; font-size: 13px; }
+  .input-row select { cursor: pointer; }
+</style>
+</head>
+<body data-screen-label="P11 Credit Transfer · 學分試算抵免">
+
+<div id="nav-bar" class="hot" data-hot="top-nav"></div>
+
+<div class="max-w-[1280px] mx-auto px-6 py-6">
+  <div class="flex items-baseline justify-between mb-1">
+    <h1 class="text-[24px] font-bold tracking-tight">學分試算與抵免</h1>
+    <span class="text-xs" style="color: var(--text-muted); font-family: var(--font-mono);">P11 · UC-5</span>
+  </div>
+  <p class="text-sm mb-5" style="color: var(--text-muted)">輸入轉學/海外/先修課程，立即試算可抵免的畢業學分。試算結果僅供參考，實際以教務處審核為準。</p>
+
+  <!-- Status banner -->
+  <div class="app-card p-4 mb-5 flex items-center gap-3" style="background: linear-gradient(90deg, var(--accent-50), var(--bg-elevated)); border-color: var(--accent-400);">
+    <span style="width: 36px; height: 36px; border-radius: 50%; background: var(--accent-100); color: var(--accent-700); display:flex; align-items:center; justify-content:center; font-size: 18px; font-weight: 700; flex-shrink:0;">i</span>
+    <div class="flex-1">
+      <p class="text-[14px] font-semibold">本次試算（草稿）</p>
+      <p class="text-[12px]" style="color: var(--text-soft)">已輸入 <strong>5</strong> 門 · 預估可抵 <strong style="color: var(--success-600)">12</strong> 學分 · 待審核 <strong style="color: var(--accent-700)">1</strong> 門</p>
+    </div>
+    <button class="btn btn-secondary btn-sm">儲存草稿</button>
+    <button class="btn btn-primary btn-sm">送出申請 →</button>
+  </div>
+
+  <div class="grid gap-5" style="grid-template-columns: 1fr 380px;">
+    <!-- LEFT: input courses -->
+    <main class="min-w-0">
+      <div class="flex items-baseline justify-between mb-3">
+        <h2 class="text-[15px] font-semibold">外部課程清單</h2>
+        <span class="text-[11px]" style="color: var(--text-muted)">系統會自動比對到資工系畢業要求</span>
+      </div>
+
+      <!-- Source picker -->
+      <div class="flex items-center gap-2 mb-3">
+        <span class="text-[11px]" style="color: var(--text-muted)">來源</span>
+        <span class="chip" data-selected="true">交換學生</span>
+        <span class="chip">轉學</span>
+        <span class="chip">輔系雙主修</span>
+        <span class="chip">先修課程</span>
+        <span class="chip">學分學程</span>
+      </div>
+
+      <!-- Header -->
+      <div style="display: grid; grid-template-columns: 130px 1fr 80px 130px 30px; gap: 10px; padding: 0 12px 8px; font-size: 11px; color: var(--text-muted); letter-spacing: .04em; font-weight: 600;">
+        <div>原校 / 原課號</div><div>原課程名稱</div><div class="text-right">學分</div><div>抵免類別</div><div></div>
+      </div>
+
+      <div class="space-y-2 mb-3" id="input-list"></div>
+
+      <button class="btn btn-secondary w-full" id="add-row">+ 新增一門課程</button>
+
+      <!-- Total summary -->
+      <div class="app-card p-4 mt-4">
+        <h3 class="text-[14px] font-semibold mb-3">本次試算結果</h3>
+        <div class="grid grid-cols-4 gap-3">
+          <div>
+            <p class="text-[11px]" style="color: var(--text-muted)">輸入學分</p>
+            <p class="text-[22px] font-bold" style="font-variant-numeric: tabular-nums">15</p>
+          </div>
+          <div>
+            <p class="text-[11px]" style="color: var(--text-muted)">通過抵免</p>
+            <p class="text-[22px] font-bold" style="font-variant-numeric: tabular-nums; color: var(--success-600)">12</p>
+          </div>
+          <div>
+            <p class="text-[11px]" style="color: var(--text-muted)">待人工審核</p>
+            <p class="text-[22px] font-bold" style="font-variant-numeric: tabular-nums; color: var(--accent-700)">3</p>
+          </div>
+          <div>
+            <p class="text-[11px]" style="color: var(--text-muted)">不予抵免</p>
+            <p class="text-[22px] font-bold" style="font-variant-numeric: tabular-nums; color: var(--danger-700)">0</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Rules / details -->
+      <details class="app-card p-4 mt-3" open>
+        <summary class="text-[14px] font-semibold cursor-pointer">📋 抵免規則與限制</summary>
+        <ul class="mt-3 space-y-1.5 text-[12.5px]" style="color: var(--text-soft); line-height: 1.6;">
+          <li>· 抵免上限：學士班最多可抵 <strong>40</strong> 學分（不含通識）</li>
+          <li>· 必修抵免：須課程內容相符度 ≥ 70% 且學分不少於本校開課</li>
+          <li>· 通識：每類別至多抵 1 門，且不可重複類別</li>
+          <li>· 體育、軍訓、服務學習：不得抵免</li>
+          <li>· 評等須達原校 C 以上（或對應分數 70 分），否則不予採認</li>
+        </ul>
+      </details>
+    </main>
+
+    <!-- RIGHT: live impact on graduation requirements -->
+    <aside style="position: sticky; top: 16px; align-self: flex-start;" class="space-y-3">
+      <section class="app-card p-4">
+        <div class="flex items-baseline justify-between mb-2">
+          <p class="text-[14px] font-semibold">畢業進度變化</p>
+          <span class="text-[10.5px]" style="color: var(--success-600); font-weight: 600;">+12 學分</span>
+        </div>
+        <div class="flex items-baseline gap-2 mb-2">
+          <p class="text-[28px] font-bold leading-none" style="font-variant-numeric: tabular-nums">68%</p>
+          <span class="text-[12px]" style="color: var(--success-600); font-weight: 600;">↑ 從 56%</span>
+        </div>
+        <div class="bucket-bar" style="height: 10px;">
+          <div class="bucket-bar-current" style="width: 56%"></div>
+          <div class="bucket-bar-new" style="left: 56%; width: 12%"></div>
+        </div>
+        <p class="text-[11px] mt-2" style="color: var(--text-muted)">128 學分要求 · 已修 71 → <strong style="color: var(--success-600)">87</strong></p>
+      </section>
+
+      <section>
+        <p class="text-xs font-semibold mb-2" style="color: var(--text-muted); letter-spacing: .04em">分項變化（懸停輸入列查看細節）</p>
+        <div class="space-y-2" id="buckets"></div>
+      </section>
+
+      <section class="app-card p-3" style="background: var(--bg-subtle);">
+        <p class="text-[11px]" style="color: var(--text-muted)">需要協助？</p>
+        <p class="text-[12.5px] mt-1">系辦會在收到申請後 <strong>10 個工作天</strong> 內回覆。複雜案件可預約 <a href="#" class="hover:underline" style="color: var(--primary-700)">系辦面談 →</a></p>
+      </section>
+    </aside>
+  </div>
+</div>
+
+<script src="../js/icons.js"></script>
+<script src="../js/mock-data.js"></script>
+<script src="../js/nav.js"></script>
+<script>
+window.renderNav('grad', '#nav-bar');
+
+// Input rows: courses to be transferred
+const rows = [
+  { src: 'NUS · CS2040', name: 'Data Structures and Algorithms', credits: 4, target: 'CSIE2110 資料結構 (必修)', status: 'approved', match: 95, bucket: 'required' },
+  { src: 'NUS · CS2030', name: 'Programming Methodology II', credits: 4, target: 'CSIE2030 程式設計 (必選)', status: 'approved', match: 88, bucket: 'selective' },
+  { src: 'NUS · GES1021', name: 'Cultures and Communications', credits: 4, target: '通識 · 文化類', status: 'approved', match: 100, bucket: 'gen-culture' },
+  { src: 'NUS · ST2334', name: 'Probability & Statistics', credits: 4, target: '通識 · 數理 (替代 CSIE3010)', status: 'pending', match: 72, bucket: 'gen-math' },
+  { src: 'NUS · CS3219', name: 'Software Engineering', credits: 4, target: '系選修', status: 'pending', match: 80, bucket: 'elective' },
+];
+
+const statusLabel = {
+  approved: '✓ 自動通過',
+  pending: '⏳ 待審核',
+  rejected: '✗ 不予抵免',
+};
+
+const statusColor = {
+  approved: 'var(--success-600)',
+  pending: 'var(--accent-700)',
+  rejected: 'var(--danger-700)',
+};
+
+function inputRowHTML(r, i) {
+  return `<div class="input-row" data-status="${r.status}" data-bucket="${r.bucket}">
+    <input value="${r.src}" placeholder="原校 / 課號"/>
+    <div>
+      <input value="${r.name}" placeholder="原課程名稱" style="font-weight: 500;"/>
+      <div class="flex items-center gap-2 mt-0.5">
+        <span class="text-[10px]" style="color: ${statusColor[r.status]}; font-weight: 600;">${statusLabel[r.status]}</span>
+        <span class="text-[10px]" style="color: var(--text-muted)">→ ${r.target}</span>
+        ${r.status === 'pending' ? `<span class="text-[10px]" style="color: var(--text-muted)">相符度 ${r.match}%</span>` : ''}
+      </div>
+    </div>
+    <input value="${r.credits}" style="text-align: right; font-variant-numeric: tabular-nums; font-weight: 600;"/>
+    <select>
+      <option ${r.bucket === 'required' ? 'selected' : ''}>專業必修</option>
+      <option ${r.bucket === 'selective' ? 'selected' : ''}>必選</option>
+      <option ${r.bucket === 'elective' ? 'selected' : ''}>系選修</option>
+      <option ${r.bucket === 'gen-culture' ? 'selected' : ''}>通識 · 文化</option>
+      <option ${r.bucket === 'gen-math' ? 'selected' : ''}>通識 · 數理</option>
+      <option>自由選修</option>
+    </select>
+    <button class="text-[12px]" style="color: var(--text-muted); justify-self: end;" title="刪除">✕</button>
+  </div>`;
+}
+
+document.getElementById('input-list').innerHTML = rows.map(inputRowHTML).join('');
+
+// Buckets (graduation requirement categories)
+const buckets = [
+  { id: 'required', name: '專業必修', current: 18, max: 32, addNew: 4, total: 32 },
+  { id: 'selective', name: '必選', current: 6, max: 12, addNew: 4, total: 12 },
+  { id: 'elective', name: '系選修', current: 9, max: 24, addNew: 0, total: 24 },
+  { id: 'gen-culture', name: '通識 · 文化', current: 0, max: 4, addNew: 4, total: 4 },
+  { id: 'gen-math', name: '通識 · 數理', current: 4, max: 4, addNew: 0, total: 4 },
+  { id: 'gen-other', name: '通識 · 其他', current: 8, max: 12, addNew: 0, total: 12 },
+  { id: 'free', name: '自由選修', current: 12, max: 18, addNew: 0, total: 18 },
+];
+
+function bucketHTML(b) {
+  const currentPct = (b.current / b.total) * 100;
+  const newPct = (b.addNew / b.total) * 100;
+  const affected = b.addNew > 0;
+  return `<div class="bucket" data-affected="${affected}" data-bucket="${b.id}">
+    <div class="flex items-baseline justify-between mb-1.5">
+      <p class="text-[12.5px] font-semibold">${b.name}</p>
+      <p class="text-[11.5px]" style="font-variant-numeric: tabular-nums; color: ${affected ? 'var(--success-600)' : 'var(--text-soft)'}">
+        ${b.current}${affected ? `<span style="color: var(--success-600); font-weight: 600;"> +${b.addNew}</span>` : ''} / ${b.total}
+      </p>
+    </div>
+    <div class="bucket-bar">
+      <div class="bucket-bar-current" style="width: ${currentPct}%"></div>
+      ${affected ? `<div class="bucket-bar-new" style="left: ${currentPct}%; width: ${newPct}%"></div>` : ''}
+    </div>
+    ${affected ? `<p class="text-[10.5px] mt-1.5" style="color: var(--success-600);">+${b.addNew} 學分自外部課程抵免</p>` : ''}
+  </div>`;
+}
+
+document.getElementById('buckets').innerHTML = buckets.map(bucketHTML).join('');
+
+// Hover row → highlight bucket
+document.querySelectorAll('.input-row').forEach(row => {
+  row.addEventListener('mouseenter', () => {
+    const bucket = row.dataset.bucket;
+    document.querySelectorAll('.bucket').forEach(b => {
+      b.style.outline = b.dataset.bucket === bucket ? '2px solid var(--primary-400)' : '';
+      b.style.outlineOffset = '2px';
+    });
+  });
+  row.addEventListener('mouseleave', () => {
+    document.querySelectorAll('.bucket').forEach(b => { b.style.outline = ''; });
+  });
+});
+
+document.getElementById('add-row').addEventListener('click', () => {
+  const list = document.getElementById('input-list');
+  const empty = `<div class="input-row" data-status="pending">
+    <input placeholder="原校 / 課號"/>
+    <input placeholder="原課程名稱"/>
+    <input placeholder="0" style="text-align: right;"/>
+    <select><option>選擇類別</option><option>專業必修</option><option>系選修</option><option>通識 · 文化</option></select>
+    <button class="text-[12px]" style="color: var(--text-muted); justify-self: end;">✕</button>
+  </div>`;
+  list.insertAdjacentHTML('beforeend', empty);
+});
+</script>
+</body>
+</html>

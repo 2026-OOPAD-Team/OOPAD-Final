@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-Hant" data-primary="blue" data-accent="amber" data-radius="medium">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>課程評價 · 排行</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="../styles/tokens.css"/>
+</head>
+<body data-screen-label="P12 Reviews · 課程評價排行">
+
+<div id="nav-bar"></div>
+
+<div class="max-w-[1280px] mx-auto px-6 py-6">
+  <div class="flex items-baseline justify-between mb-1">
+    <h1 class="text-[24px] font-bold tracking-tight">課程評價</h1>
+    <span class="text-xs" style="color: var(--text-muted); font-family: var(--font-mono);">P12 · UC-7</span>
+  </div>
+  <p class="text-sm mb-5" style="color: var(--text-muted)">瀏覽同學對課程的真實評價，依四維分數排序。</p>
+
+  <div class="tabs mb-5">
+    <div class="tabs-tab" data-active="true">熱門課程</div>
+    <div class="tabs-tab">高 A+ 率</div>
+    <div class="tabs-tab">輕負擔</div>
+    <div class="tabs-tab">通識精選</div>
+    <div class="tabs-tab">最近更新</div>
+  </div>
+
+  <div class="grid gap-3" id="cards" style="grid-template-columns: repeat(3, 1fr);"></div>
+</div>
+
+<script src="../js/icons.js"></script>
+<script src="../js/mock-data.js"></script>
+<script src="../js/nav.js"></script>
+<script>
+window.renderNav('reviews', '#nav-bar');
+
+function rating(label, val) {
+  const color = val >= 4 ? 'var(--success-500)' : val >= 3 ? 'var(--accent-500)' : 'var(--danger-500)';
+  return `<div class="flex flex-col gap-0.5">
+    <span class="text-[10px]" style="color:var(--text-soft)">${label}</span>
+    <span class="text-[13px] font-semibold" style="color:${color}; font-variant-numeric: tabular-nums">${val.toFixed(1)}</span>
+  </div>`;
+}
+
+document.getElementById('cards').innerHTML = MOCK.courses.slice(0, 9).map(c => {
+  const aplus = c.aplus >= 30 ? `<span class="badge badge-aplus">A+ ${c.aplus}%</span>` : '';
+  const overall = ((c.rating.teach + c.rating.content + c.rating.grade) / 3).toFixed(1);
+  return `<a href="course-detail.html" class="app-card app-card-hover p-4 block">
+    <div class="flex items-start justify-between gap-2 mb-2">
+      <div class="min-w-0">
+        <p class="text-[11px] font-mono" style="color:var(--text-muted)">${c.id}</p>
+        <p class="text-[16px] font-semibold leading-tight">${c.name}</p>
+        <p class="text-[12px] mt-0.5" style="color:var(--text-muted)">${c.teacher} · ${c.credits} 學分</p>
+      </div>
+      <div class="flex flex-col gap-1 items-end">${aplus}</div>
+    </div>
+    <div class="flex items-baseline gap-2 mb-2">
+      <span class="text-[24px] font-bold leading-none" style="font-variant-numeric: tabular-nums">${overall}</span>
+      <span class="text-[11px]" style="color:var(--text-muted)">/ 5 · ${20 + (c.id.charCodeAt(4)%30)} 則</span>
+    </div>
+    <div class="flex items-center gap-3 pt-2" style="border-top: 1px solid var(--border)">
+      ${rating('授課', c.rating.teach)}
+      ${rating('內容', c.rating.content)}
+      ${rating('給分', c.rating.grade)}
+      <div class="flex-1"></div>
+      <span class="text-[11px]" style="color:var(--text-muted)">${c.enrolled}/${c.cap}</span>
+    </div>
+  </a>`;
+}).join('');
+</script>
+</body>
+</html>

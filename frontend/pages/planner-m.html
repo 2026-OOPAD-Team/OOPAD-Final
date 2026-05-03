@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-Hant" data-primary="blue" data-accent="amber" data-radius="medium">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>P3 Mobile · 課表編輯</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="../styles/tokens.css"/>
+<style>body{font-size:14px}</style>
+</head>
+<body data-screen-label="P3 Mobile · Planner">
+<header class="nav-bar" style="padding:0 14px; height:52px;">
+  <button class="btn btn-ghost btn-sm" id="menu-btn"></button>
+  <span class="font-semibold text-[14px] flex-1 text-center">課表編輯</span>
+  <button class="btn btn-ghost btn-sm" id="bell-btn"></button>
+</header>
+
+<div style="padding: 14px 14px 80px;">
+  <div class="flex items-center justify-between mb-2">
+    <div>
+      <p class="text-[13px] font-semibold">我的課表</p>
+      <p class="text-[11px]" style="color: var(--text-muted)">4 門 · 11 學分</p>
+    </div>
+    <div class="flex gap-1">
+      <button class="btn btn-ghost btn-sm">↶</button>
+      <button class="btn btn-ghost btn-sm">↷</button>
+    </div>
+  </div>
+  <div id="my-grid"></div>
+
+  <div class="tabs mt-5">
+    <div class="tabs-tab" data-active="true" style="padding:8px 10px; font-size:13px;">候選池 (3)</div>
+    <div class="tabs-tab" style="padding:8px 10px; font-size:13px;">方案 (4)</div>
+  </div>
+
+  <div class="space-y-2.5 mt-3" id="pool-list"></div>
+
+  <button class="btn btn-primary w-full mt-4">產生方案組合 (4)</button>
+</div>
+
+<nav style="position:fixed; bottom:0; left:0; right:0; height:60px; background: var(--bg-elevated); border-top: 1px solid var(--border); display:grid; grid-template-columns: repeat(5,1fr);">
+  <a class="flex flex-col items-center justify-center gap-1 text-[10px]" style="color: var(--text-muted)" id="t-search"><span></span>搜尋</a>
+  <a class="flex flex-col items-center justify-center gap-1 text-[10px]" style="color: var(--primary-700); font-weight:600;" id="t-planner"><span></span>課表</a>
+  <a class="flex flex-col items-center justify-center gap-1 text-[10px]" style="color: var(--text-muted)" id="t-grad"><span></span>畢業</a>
+  <a class="flex flex-col items-center justify-center gap-1 text-[10px]" style="color: var(--text-muted)" id="t-rev"><span></span>評價</a>
+  <a class="flex flex-col items-center justify-center gap-1 text-[10px]" style="color: var(--text-muted)" id="t-set"><span></span>個人</a>
+</nav>
+
+<script src="../js/icons.js"></script>
+<script src="../js/mock-data.js"></script>
+<script>
+document.getElementById('menu-btn').innerHTML = window.icon('list','w-5 h-5');
+document.getElementById('bell-btn').innerHTML = window.icon('bell','w-5 h-5');
+[['t-search','search'],['t-planner','cal'],['t-grad','cap'],['t-rev','star'],['t-set','user']].forEach(([id,ic]) => {
+  document.getElementById(id).querySelector('span').innerHTML = window.icon(ic,'w-5 h-5');
+});
+
+const added = ['CSIE2110','CSIE2120','MATH1010','GETW1102'].map(MOCK_HELPERS.byId);
+const COLORS = [
+  {bg:'rgba(58,97,144,.14)', fg:'var(--primary-800)', bd:'rgba(58,97,144,.4)'},
+  {bg:'rgba(217,119,6,.14)', fg:'var(--accent-700)', bd:'rgba(217,119,6,.4)'},
+  {bg:'rgba(21,128,61,.14)', fg:'var(--success-600)', bd:'rgba(21,128,61,.4)'},
+  {bg:'rgba(124,58,237,.12)', fg:'#5b21b6', bd:'rgba(124,58,237,.35)'},
+];
+const map = {};
+added.forEach((c,i) => c.slots.forEach(s => s.p.forEach(p => map[s.d+':'+p] = {c, color: COLORS[i%4]})));
+const days = ['一','二','三','四','五'];
+const periods = ['1','2','3','4','5','6','7','8','9','10','A','B','C','D','E'];
+
+let html = '<div style="display:grid; grid-template-columns: 22px repeat(5,1fr); grid-auto-rows: 26px; border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; background:var(--bg-elevated); user-select:none;">';
+html += '<div class="tsg-cell tsg-cell-header"></div>';
+days.forEach(d => html += `<div class="tsg-cell tsg-cell-header" style="font-size:10px;">${d}</div>`);
+periods.forEach(p => {
+  html += `<div class="tsg-cell tsg-cell-rowhead" style="font-size:9px;">${p}</div>`;
+  for (let di=0; di<5; di++) {
+    const cell = map[di+':'+p];
+    if (cell) html += `<div class="tsg-cell" style="background:${cell.color.bg}; border:1px solid ${cell.color.bd}; margin:-0.5px;"><span style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:8.5px; font-weight:600; color:${cell.color.fg}; text-align:center; line-height:1; padding:1px;">${cell.c.name}</span></div>`;
+    else html += `<div class="tsg-cell"></div>`;
+  }
+});
+html += '</div>';
+document.getElementById('my-grid').innerHTML = html;
+
+const pool = [
+  { label:'週二 6–8 節', courses:[{id:'CSIE3170', name:'機器學習導論', t:'李教授', credits:3, picked:true}, {id:'GEAI1001', name:'藝術與生活', t:'蘇老師', credits:2}] },
+  { label:'週四 5–7 節', courses:[{id:'CSIE3110', name:'作業系統', t:'林教授', credits:3, conflict:true}, {id:'MATH1010', name:'線性代數', t:'蔡副教授', credits:3}] },
+  { label:'週四 8–10 節', courses:[{id:'CSIE4520', name:'計算機圖學', t:'楊副教授', credits:3}, {id:'CSIE3220', name:'計算機網路', t:'吳教授', credits:3}] },
+];
+document.getElementById('pool-list').innerHTML = pool.map(g => `
+  <div class="app-card p-3">
+    <div class="flex justify-between items-center mb-2">
+      <p class="text-[11.5px] font-semibold" style="color:var(--text-muted)">${g.label}</p>
+      <span class="text-[10px]" style="color:var(--text-soft)">選 1 / ${g.courses.length}</span>
+    </div>
+    <div class="space-y-1.5">
+      ${g.courses.map(c => `
+        <div style="display:flex; align-items:center; gap:8px; padding:8px 10px; border:1px solid ${c.picked ? 'var(--primary-700)' : c.conflict ? 'var(--danger-400)' : 'var(--border)'}; border-radius:var(--radius); background:${c.picked ? 'var(--primary-700)' : c.conflict ? 'var(--danger-50)' : 'var(--bg-elevated)'}; color:${c.picked ? '#fff' : 'inherit'}">
+          <div class="flex-1 min-w-0">
+            <p style="font-size:13px; font-weight:600">${c.name}</p>
+            <p style="font-size:10.5px; opacity:.75">${c.t} · ${c.credits} 學分</p>
+          </div>
+          ${c.conflict ? '<span class="badge badge-conflict">衝堂</span>' : ''}
+          ${c.picked ? '<span style="font-size:11px">✓</span>' : ''}
+        </div>
+      `).join('')}
+    </div>
+  </div>`).join('');
+</script>
+</body>
+</html>

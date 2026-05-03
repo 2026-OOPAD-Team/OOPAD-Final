@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="zh-Hant" data-primary="blue" data-accent="amber" data-radius="medium">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>P14 · 課程詳情 · 資料結構</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="../styles/tokens.css"/>
+</head>
+<body data-screen-label="P14 Course Detail · 課程詳情">
+
+<div id="nav-bar"></div>
+
+<div class="max-w-[1280px] mx-auto px-6 py-6">
+  <a href="reviews.html" class="text-xs inline-flex items-center gap-1 mb-3" style="color: var(--text-muted)">
+    <span id="back-icon"></span>返回課程評價
+  </a>
+
+  <!-- Header info bar -->
+  <div class="app-card p-5 mb-5 hot" data-hot="course-header">
+    <div class="flex items-start justify-between gap-6 flex-wrap">
+      <div class="flex-1 min-w-0">
+        <div class="flex items-center gap-2 mb-1">
+          <span class="text-xs font-mono" style="color: var(--text-muted)">CSIE2110</span>
+          <span class="badge">必修</span>
+          <span class="badge badge-aplus">A+ 42%</span>
+        </div>
+        <h1 class="text-[26px] font-bold tracking-tight">資料結構</h1>
+        <p class="text-sm mt-1" style="color: var(--text-muted)">張文宏 教授 · 3 學分 · 公館校區 S101</p>
+        <div class="flex items-center gap-4 mt-3 text-sm">
+          <span class="inline-flex items-center gap-1.5"><span style="color: var(--accent-500)" id="cal-icon"></span>週二 3–4 節、週四 3–4 節</span>
+          <span class="inline-flex items-center gap-1.5"><span style="color: var(--text-muted)" id="user-icon"></span>78 / 80 人</span>
+        </div>
+      </div>
+
+      <div class="flex flex-col items-end gap-3">
+        <div class="text-right">
+          <p class="text-[36px] font-bold leading-none" style="font-variant-numeric: tabular-nums">4.4<span class="text-[18px] font-normal" style="color: var(--text-muted)"> / 5</span></p>
+          <p class="text-xs mt-1" style="color: var(--text-muted)">綜合評分 · 47 則評價</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button class="btn btn-secondary btn-sm">加入候選</button>
+          <button class="btn btn-primary btn-sm hot" data-hot="add-review">
+            <span id="plus-icon"></span>我要評分
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid gap-5" style="grid-template-columns: 1fr 320px;">
+    <!-- LEFT: tabs + content -->
+    <main class="min-w-0">
+      <div class="tabs mb-5 hot" data-hot="detail-tabs">
+        <div class="tabs-tab" data-active="true">評價 (47)</div>
+        <div class="tabs-tab">成績分佈</div>
+        <div class="tabs-tab">心得 (12)</div>
+        <div class="tabs-tab">課綱</div>
+      </div>
+
+      <!-- Reviews list -->
+      <div class="space-y-3" id="reviews-list"></div>
+
+      <button class="btn btn-secondary mt-4 w-full">載入更多評價（剩 44 則）</button>
+    </main>
+
+    <!-- RIGHT: stats sidebar -->
+    <aside class="space-y-4">
+      <div class="app-card p-5 hot" data-hot="rating-radar-card">
+        <p class="text-sm font-semibold mb-3">4 維評分</p>
+        <div style="height: 220px"><canvas id="radar-chart"></canvas></div>
+        <div class="grid grid-cols-2 gap-x-4 gap-y-2 mt-3 text-xs">
+          <div class="flex justify-between"><span style="color:var(--text-muted)">授課</span><span class="font-semibold">4.6</span></div>
+          <div class="flex justify-between"><span style="color:var(--text-muted)">內容</span><span class="font-semibold">4.5</span></div>
+          <div class="flex justify-between"><span style="color:var(--text-muted)">負擔</span><span class="font-semibold">3.2</span></div>
+          <div class="flex justify-between"><span style="color:var(--text-muted)">給分</span><span class="font-semibold">4.1</span></div>
+        </div>
+      </div>
+
+      <div class="app-card p-5 hot" data-hot="grade-dist-card">
+        <div class="flex items-baseline justify-between mb-2">
+          <p class="text-sm font-semibold">成績分佈</p>
+          <select class="text-xs bg-transparent" style="color: var(--text-muted); border: none; outline: none;">
+            <option>113-1</option><option>112-2</option><option>112-1</option>
+          </select>
+        </div>
+        <div style="height: 140px"><canvas id="grade-chart"></canvas></div>
+        <p class="text-[11px] mt-2" style="color: var(--text-muted)">A+ 率 32% · 高於系平均 25%</p>
+      </div>
+
+      <div class="app-card p-5">
+        <p class="text-sm font-semibold mb-3">類似課程</p>
+        <ul class="space-y-2.5">
+          <li class="flex items-baseline justify-between"><div><p class="text-sm">演算法概論</p><p class="text-[11px]" style="color: var(--text-muted)">王副教授 · 4.4</p></div><span class="text-[11px] font-mono" style="color: var(--text-soft)">A+ 28%</span></li>
+          <li class="flex items-baseline justify-between"><div><p class="text-sm">離散數學</p><p class="text-[11px]" style="color: var(--text-muted)">陳教授 · 4.0</p></div><span class="text-[11px] font-mono" style="color: var(--text-soft)">A+ 18%</span></li>
+          <li class="flex items-baseline justify-between"><div><p class="text-sm">作業系統</p><p class="text-[11px]" style="color: var(--text-muted)">林教授 · 4.3</p></div><span class="text-[11px] font-mono" style="color: var(--text-soft)">A+ 22%</span></li>
+        </ul>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="../js/icons.js"></script>
+<script src="../js/mock-data.js"></script>
+<script src="../js/nav.js"></script>
+<script>
+window.renderNav('reviews', '#nav-bar');
+document.getElementById('back-icon').innerHTML = window.icon('chevLeft','w-3.5 h-3.5');
+document.getElementById('cal-icon').innerHTML = window.icon('cal','w-4 h-4');
+document.getElementById('user-icon').innerHTML = window.icon('user','w-4 h-4');
+document.getElementById('plus-icon').innerHTML = window.icon('plus','w-4 h-4');
+
+// reviews list (structured 6-section)
+const reviewIcons = { content:'book', teaching:'sparkle', material:'layers', homework:'edit', grade:'flag', verdict:'star' };
+const reviewLabels = { content:'授課內容', teaching:'教學方式', material:'教材', homework:'作業考試', grade:'評分佔比', verdict:'總評' };
+
+document.getElementById('reviews-list').innerHTML = MOCK.reviewsForCS2110.map((r, i) => `
+  <article class="app-card p-5 hot" data-hot="review-${i}">
+    <header class="flex items-center justify-between mb-3">
+      <div class="flex items-center gap-2.5">
+        <span class="avatar">${r.author[0]}</span>
+        <div>
+          <p class="text-sm font-medium">${r.author}</p>
+          <p class="text-[11px]" style="color: var(--text-muted)">${r.semester} · ${r.sem}</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-3 text-xs" style="color: var(--text-muted)">
+        <span class="inline-flex items-center gap-1">${window.icon('heart','w-4 h-4')}${r.likes}</span>
+        <span class="inline-flex items-center gap-1">${window.icon('chat','w-4 h-4')}${r.comments}</span>
+      </div>
+    </header>
+    <dl class="grid gap-x-4 gap-y-3 text-[13.5px]" style="grid-template-columns: 92px 1fr;">
+      ${Object.entries(r.sections).map(([k,v]) => `
+        <dt class="text-xs font-semibold inline-flex items-center gap-1.5" style="color: var(--text-muted); padding-top: 2px;">
+          <span style="color: var(--accent-500)">${window.icon(reviewIcons[k] || 'info','w-3.5 h-3.5')}</span>
+          ${reviewLabels[k]}
+        </dt>
+        <dd style="line-height: 1.65">${v}</dd>
+      `).join('')}
+    </dl>
+  </article>
+`).join('');
+
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+
+// radar
+new Chart(document.getElementById('radar-chart'), {
+  type: 'radar',
+  data: {
+    labels: ['授課','內容','負擔(反向)','給分'],
+    datasets: [{ data:[4.6, 4.5, 5-3.2, 4.1],
+      backgroundColor: 'rgba(58,97,144,.18)', borderColor: css('--primary-700'),
+      pointBackgroundColor: css('--primary-700'), borderWidth: 1.5, pointRadius: 3 }]
+  },
+  options: { plugins:{legend:{display:false}}, scales:{ r:{ min:0, max:5,
+    ticks:{stepSize:1, display:false}, pointLabels:{font:{size:10}, color: css('--text-muted')},
+    grid:{color: css('--border')}, angleLines:{color: css('--border')} }} }
+});
+
+// grade dist
+const dist = MOCK.gradeDist['113-1'];
+new Chart(document.getElementById('grade-chart'), {
+  type: 'bar',
+  data: {
+    labels: Object.keys(dist),
+    datasets: [{ data: Object.values(dist),
+      backgroundColor: (ctx) => ctx.dataIndex < 2 ? css('--accent-500') : css('--primary-500'),
+      borderRadius: 2, maxBarThickness: 22 }]
+  },
+  options: { plugins:{legend:{display:false}},
+    scales:{ x:{grid:{display:false}, ticks:{color: css('--text-muted'), font:{size:10}}},
+             y:{grid:{color: css('--border')}, ticks:{color: css('--text-muted'), font:{size:10}, stepSize:10}} } }
+});
+</script>
+</body>
+</html>

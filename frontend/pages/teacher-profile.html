@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="zh-Hant" data-primary="blue" data-accent="amber" data-radius="medium">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>P8 · 教師檔案 · 林軒田</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="../styles/tokens.css"/>
+<style>
+  .stat-block { padding: 14px 16px; border-radius: var(--radius); background: var(--bg-elevated); border: 1px solid var(--border); }
+  .bar-track { height: 6px; background: var(--bg-subtle); border-radius: 999px; overflow: hidden; }
+  .bar-fill { height: 100%; background: var(--primary-500); border-radius: 999px; }
+  .term-row { display: grid; grid-template-columns: 80px 1fr 100px 80px 80px 100px; gap: 12px; align-items: center; padding: 12px; border-top: 1px solid var(--border); font-size: 13.5px; }
+  .term-row:hover { background: var(--bg-hover); }
+  .keyword-tag { display: inline-flex; align-items: center; padding: 6px 10px; border-radius: 999px; font-size: 12px; gap: 6px; }
+  .keyword-pos { background: rgba(34,138,82,.10); color: var(--success-700); border: 1px solid rgba(34,138,82,.25); }
+  .keyword-neg { background: var(--danger-50); color: var(--danger-700); border: 1px solid rgba(194,65,12,.25); }
+  .keyword-neu { background: var(--bg-subtle); color: var(--text-soft); border: 1px solid var(--border); }
+  .quote-card { padding: 14px 16px; border-radius: var(--radius); background: var(--bg-elevated); border: 1px solid var(--border); border-left: 3px solid var(--primary-500); }
+</style>
+</head>
+<body data-screen-label="P8 Teacher Profile · 教師檔案">
+
+<div id="nav-bar" class="hot" data-hot="top-nav"></div>
+
+<div class="max-w-[1280px] mx-auto px-6 py-6">
+  <a href="reviews.html" class="text-xs inline-flex items-center gap-1 mb-3" style="color: var(--text-muted)">
+    <span id="back-icon"></span>返回評價總覽
+  </a>
+
+  <!-- Header card -->
+  <section class="app-card p-6 mb-5 hot" data-hot="profile-header" style="background: linear-gradient(135deg, var(--primary-50) 0%, var(--bg-elevated) 60%);">
+    <div class="flex items-start gap-5">
+      <!-- Avatar (placeholder) -->
+      <div style="width: 96px; height: 96px; border-radius: 50%; background: linear-gradient(135deg, var(--primary-500), var(--primary-700)); display:flex; align-items:center; justify-content:center; color: #fff; font-size: 38px; font-weight: 700; flex-shrink: 0; box-shadow: 0 4px 12px rgba(58,97,144,.25);">林</div>
+
+      <div class="flex-1 min-w-0">
+        <div class="flex items-baseline gap-2 mb-1">
+          <span class="text-[11px] font-mono" style="color: var(--text-muted)">FACULTY-CSIE-LIN</span>
+          <span class="badge" style="background: var(--accent-100); color: var(--accent-700)">★ 學生最愛 Top 5%</span>
+        </div>
+        <h1 class="text-[28px] font-bold tracking-tight">林軒田 教授</h1>
+        <p class="text-sm mt-1" style="color: var(--text-soft)">資訊工程學系 · 機器學習實驗室</p>
+
+        <div class="grid gap-x-6 gap-y-1.5 mt-4" style="grid-template-columns: auto auto auto;">
+          <div class="text-[12px]" style="color: var(--text-muted)">研究領域</div>
+          <div class="text-[13px]" style="grid-column: 2 / 4; color: var(--text-strong)">機器學習理論、推薦系統、資料探勘</div>
+          <div class="text-[12px]" style="color: var(--text-muted)">辦公室</div>
+          <div class="text-[13px]">資電大樓 R510</div>
+          <div class="text-[12px]" style="color: var(--text-muted)">e-mail</div>
+          <div class="text-[13px]" style="font-family: var(--font-mono);">htlin@csie.ntu.edu.tw</div>
+          <div class="text-[12px]" style="color: var(--text-muted)">Office Hours</div>
+          <div class="text-[13px]">週三 14:00–16:00 · 採預約制</div>
+          <div class="text-[12px]" style="color: var(--text-muted)">個人網站</div>
+          <div class="text-[13px]"><a href="#" class="hover:underline" style="color: var(--primary-700)">https://www.csie.ntu.edu.tw/~htlin/ ↗</a></div>
+        </div>
+      </div>
+
+      <div class="flex flex-col items-end gap-2" style="flex-shrink: 0;">
+        <div class="text-right">
+          <p class="text-[44px] font-bold leading-none" style="font-variant-numeric: tabular-nums">4.6<span class="text-[20px] font-normal" style="color: var(--text-muted)"> / 5</span></p>
+          <p class="text-[11px] mt-1" style="color: var(--text-muted)">綜合評分 · <strong>238</strong> 則評價 · <strong>12</strong> 學期</p>
+        </div>
+        <div class="flex items-center gap-1 text-[13px]" style="color: var(--accent-600);">
+          <span>★★★★★</span>
+        </div>
+        <div class="flex gap-2 mt-2">
+          <button class="btn btn-secondary btn-sm">追蹤教師</button>
+          <button class="btn btn-primary btn-sm">看本學期開課 (2)</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Quick stats row -->
+  <div class="grid gap-3 mb-5" style="grid-template-columns: repeat(4, 1fr);">
+    <div class="stat-block">
+      <p class="text-[11px]" style="color: var(--text-muted)">本學期開課</p>
+      <p class="text-[22px] font-bold mt-0.5" style="font-variant-numeric: tabular-nums">2 <span class="text-[12px] font-normal" style="color: var(--text-muted)">門 · 6 學分</span></p>
+    </div>
+    <div class="stat-block">
+      <p class="text-[11px]" style="color: var(--text-muted)">教學評鑑</p>
+      <div class="flex items-baseline gap-2 mt-0.5">
+        <p class="text-[22px] font-bold" style="font-variant-numeric: tabular-nums; color: var(--success-600)">4.7</p>
+        <span class="text-[10px] font-medium" style="color: var(--success-600)">↑ 上升中</span>
+      </div>
+    </div>
+    <div class="stat-block">
+      <p class="text-[11px]" style="color: var(--text-muted)">給分 A+ 比例</p>
+      <p class="text-[22px] font-bold mt-0.5" style="font-variant-numeric: tabular-nums; color: var(--accent-700)">32%</p>
+    </div>
+    <div class="stat-block">
+      <p class="text-[11px]" style="color: var(--text-muted)">平均負擔</p>
+      <p class="text-[22px] font-bold mt-0.5" style="font-variant-numeric: tabular-nums">3.2 <span class="text-[12px] font-normal" style="color: var(--text-muted)">/ 5</span></p>
+    </div>
+  </div>
+
+  <div class="grid gap-5" style="grid-template-columns: 1fr 360px;">
+    <!-- LEFT -->
+    <main class="min-w-0 space-y-5">
+      <!-- Rating breakdown -->
+      <section class="app-card p-5">
+        <h2 class="text-[15px] font-semibold mb-4">評分分佈</h2>
+        <div class="grid gap-x-8 gap-y-3" style="grid-template-columns: 1fr 1fr;">
+          <div>
+            <div class="flex justify-between text-[13px] mb-1.5"><span>教學品質</span><span class="font-semibold" style="font-variant-numeric: tabular-nums">4.7</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width: 94%"></div></div>
+          </div>
+          <div>
+            <div class="flex justify-between text-[13px] mb-1.5"><span>內容深度</span><span class="font-semibold" style="font-variant-numeric: tabular-nums">4.5</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width: 90%"></div></div>
+          </div>
+          <div>
+            <div class="flex justify-between text-[13px] mb-1.5"><span>學習負擔 <span class="text-[10px]" style="color: var(--text-muted)">(低=輕鬆)</span></span><span class="font-semibold" style="font-variant-numeric: tabular-nums">3.2</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width: 64%; background: var(--accent-500);"></div></div>
+          </div>
+          <div>
+            <div class="flex justify-between text-[13px] mb-1.5"><span>給分甜度</span><span class="font-semibold" style="font-variant-numeric: tabular-nums">4.0</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width: 80%; background: var(--success-500);"></div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Keyword cloud -->
+      <section class="app-card p-5">
+        <div class="flex items-baseline justify-between mb-3">
+          <h2 class="text-[15px] font-semibold">學生關鍵字 <span class="text-[11px] font-normal" style="color: var(--text-muted)">從 238 則評語擷取</span></h2>
+          <button class="btn btn-ghost btn-sm">查看分析 →</button>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <span class="keyword-tag keyword-pos">講解清楚 <strong style="font-variant-numeric: tabular-nums">×84</strong></span>
+          <span class="keyword-tag keyword-pos" style="font-size: 13.5px">投影片精美 <strong>×52</strong></span>
+          <span class="keyword-tag keyword-pos">推薦研究所 <strong>×41</strong></span>
+          <span class="keyword-tag keyword-pos">數學紮實 <strong>×38</strong></span>
+          <span class="keyword-tag keyword-neu">作業多 <strong>×62</strong></span>
+          <span class="keyword-tag keyword-neu">考試難 <strong>×34</strong></span>
+          <span class="keyword-tag keyword-neu">理論偏多 <strong>×28</strong></span>
+          <span class="keyword-tag keyword-neu">需先修線代 <strong>×22</strong></span>
+          <span class="keyword-tag keyword-neg">期中很硬 <strong>×18</strong></span>
+          <span class="keyword-tag keyword-neg">回信慢 <strong>×9</strong></span>
+        </div>
+      </section>
+
+      <!-- Courses taught -->
+      <section class="app-card overflow-hidden" style="padding: 0;">
+        <div class="flex items-baseline justify-between p-5 pb-3">
+          <h2 class="text-[15px] font-semibold">開過的課程 <span class="text-[11px] font-normal" style="color: var(--text-muted)">近 6 學期</span></h2>
+          <button class="btn btn-ghost btn-sm">查看全部 (12) →</button>
+        </div>
+        <div style="display: grid; grid-template-columns: 80px 1fr 100px 80px 80px 100px; gap: 12px; padding: 8px 12px; background: var(--bg-subtle); font-size: 11px; color: var(--text-muted); letter-spacing: .04em; font-weight: 600;">
+          <div>學期</div><div>課名 · 課號</div><div>學生</div><div class="text-right">評分</div><div class="text-right">A+%</div><div class="text-right">負擔</div>
+        </div>
+        <div id="terms-list"></div>
+      </section>
+
+      <!-- Recent reviews -->
+      <section class="app-card p-5">
+        <div class="flex items-baseline justify-between mb-3">
+          <h2 class="text-[15px] font-semibold">最新評語</h2>
+          <div class="flex gap-2">
+            <button class="btn btn-ghost btn-sm" data-active="true" style="color: var(--primary-700); background: var(--primary-50);">最新</button>
+            <button class="btn btn-ghost btn-sm">最有用</button>
+            <button class="btn btn-ghost btn-sm">最低分</button>
+          </div>
+        </div>
+        <div class="space-y-3" id="reviews-list"></div>
+        <button class="btn btn-secondary w-full mt-4">看全部 238 則評語 →</button>
+      </section>
+    </main>
+
+    <!-- RIGHT -->
+    <aside style="position: sticky; top: 16px; align-self: flex-start;" class="space-y-3">
+      <section class="app-card p-4">
+        <p class="text-xs font-semibold mb-3" style="color: var(--text-muted); letter-spacing: .04em">本學期開課</p>
+        <div class="space-y-2">
+          <a href="course-detail.html" class="block p-3 rounded-lg" style="border: 1px solid var(--border); background: var(--bg-elevated);">
+            <div class="flex items-baseline gap-2">
+              <span class="text-[10.5px] font-mono" style="color: var(--text-muted)">CSIE3170</span>
+              <span class="badge" style="background: var(--primary-100); color: var(--primary-700)">必修</span>
+            </div>
+            <p class="text-[14px] font-semibold mt-1">機器學習</p>
+            <p class="text-[11.5px]" style="color: var(--text-soft)">3 學分 · 週一 3–4、週三 3–4</p>
+            <div class="flex items-center justify-between mt-2 text-[11px]">
+              <span style="color: var(--accent-600)">★ 4.4</span>
+              <span style="color: var(--text-muted)">95 / 80</span>
+            </div>
+          </a>
+          <a href="course-detail.html" class="block p-3 rounded-lg" style="border: 1px solid var(--border); background: var(--bg-elevated);">
+            <div class="flex items-baseline gap-2">
+              <span class="text-[10.5px] font-mono" style="color: var(--text-muted)">CSIE5043</span>
+              <span class="badge">選修</span>
+            </div>
+            <p class="text-[14px] font-semibold mt-1">機器學習實作</p>
+            <p class="text-[11.5px]" style="color: var(--text-soft)">3 學分 · 週四 7–9</p>
+            <div class="flex items-center justify-between mt-2 text-[11px]">
+              <span style="color: var(--accent-600)">★ 4.6</span>
+              <span style="color: var(--text-muted)">42 / 50</span>
+            </div>
+          </a>
+        </div>
+      </section>
+
+      <section class="app-card p-4">
+        <p class="text-xs font-semibold mb-3" style="color: var(--text-muted); letter-spacing: .04em">教學趨勢 · 12 學期</p>
+        <!-- Sparkline -->
+        <svg viewBox="0 0 280 80" style="width: 100%; height: 80px; display: block;">
+          <polyline points="10,55 35,50 60,45 85,42 110,38 135,40 160,32 185,28 210,25 235,22 260,18 270,15"
+            fill="none" stroke="var(--primary-500)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          <polyline points="10,55 35,50 60,45 85,42 110,38 135,40 160,32 185,28 210,25 235,22 260,18 270,15 270,80 10,80"
+            fill="var(--primary-100)" opacity="0.5"/>
+          <circle cx="270" cy="15" r="3" fill="var(--primary-700)"/>
+        </svg>
+        <div class="flex justify-between text-[10px] mt-1" style="color: var(--text-muted)">
+          <span>2018</span><span>2024</span>
+        </div>
+        <div class="flex justify-between text-[12px] mt-2 pt-2" style="border-top: 1px solid var(--border)">
+          <span style="color: var(--text-soft)">起始</span><span style="font-variant-numeric: tabular-nums">3.8</span>
+        </div>
+        <div class="flex justify-between text-[12px] mt-1">
+          <span style="color: var(--text-soft)">最新</span><span style="font-variant-numeric: tabular-nums; color: var(--success-600); font-weight: 600;">4.7 ↑</span>
+        </div>
+      </section>
+
+      <section class="app-card p-4">
+        <p class="text-xs font-semibold mb-2" style="color: var(--text-muted); letter-spacing: .04em">學位學程</p>
+        <div class="space-y-1.5 text-[12.5px]">
+          <p>Ph.D. Caltech, 2008</p>
+          <p style="color: var(--text-soft)">M.S. NTU CSIE, 2003</p>
+          <p style="color: var(--text-soft)">B.S. NTU CSIE, 2001</p>
+        </div>
+      </section>
+    </aside>
+  </div>
+</div>
+
+<script src="../js/icons.js"></script>
+<script src="../js/mock-data.js"></script>
+<script src="../js/nav.js"></script>
+<script>
+window.renderNav('reviews', '#nav-bar');
+document.getElementById('back-icon').innerHTML = window.icon('chevLeft','w-3 h-3');
+
+// Terms taught
+const terms = [
+  { term: '113-1', name: '機器學習', code: 'CSIE3170', students: '95/80', rating: 4.7, aplus: 35, load: 3.2, current: true },
+  { term: '113-1', name: '機器學習實作', code: 'CSIE5043', students: '42/50', rating: 4.6, aplus: 38, load: 3.5, current: true },
+  { term: '112-2', name: '推薦系統', code: 'CSIE5440', students: '36/40', rating: 4.5, aplus: 30, load: 3.0 },
+  { term: '112-1', name: '機器學習', code: 'CSIE3170', students: '88/80', rating: 4.6, aplus: 32, load: 3.3 },
+  { term: '111-2', name: '機器學習基石', code: 'CSIE3171', students: '120/120', rating: 4.8, aplus: 28, load: 3.8 },
+  { term: '111-1', name: '機器學習', code: 'CSIE3170', students: '78/80', rating: 4.4, aplus: 30, load: 3.4 },
+];
+
+document.getElementById('terms-list').innerHTML = terms.map(t => `
+  <div class="term-row">
+    <div class="font-mono text-[12px]" style="color: var(--text-muted);">
+      ${t.term}${t.current ? '<span class="ml-1" style="color: var(--success-600); font-weight: 600">●</span>' : ''}
+    </div>
+    <div>
+      <a href="course-detail.html" class="font-medium hover:underline">${t.name}</a>
+      <span class="ml-2 text-[11px]" style="color: var(--text-muted); font-family: var(--font-mono);">${t.code}</span>
+    </div>
+    <div class="text-[12px]" style="color: var(--text-soft); font-variant-numeric: tabular-nums">${t.students}</div>
+    <div class="text-right" style="font-variant-numeric: tabular-nums; color: ${t.rating >= 4.5 ? 'var(--success-600)' : 'var(--text-strong)'}; font-weight: 600;">${t.rating}</div>
+    <div class="text-right" style="font-variant-numeric: tabular-nums; color: ${t.aplus >= 30 ? 'var(--accent-700)' : 'var(--text-muted)'}; font-weight: ${t.aplus >= 30 ? 600 : 400};">${t.aplus}%</div>
+    <div class="text-right" style="font-variant-numeric: tabular-nums; color: var(--text-soft);">${t.load.toFixed(1)}</div>
+  </div>
+`).join('');
+
+// Recent reviews
+const reviews = [
+  { semester: '113-1', course: 'CSIE3170 機器學習', rating: 5, time: '2 天前', body: '林老師的數學推導非常紮實，每次上完課都覺得對 ML 有更深入的理解。投影片做得很用心，課後作業雖然多但都很有幫助。對想念研究所的人來說是必修。', helpful: 28 },
+  { semester: '113-1', course: 'CSIE5043 機器學習實作', rating: 4, time: '5 天前', body: '實作課很扎實，從零實作 SVM 那次最印象深刻。但作業時間真的吃緊，建議至少花一週。助教 group 很好，會耐心解釋。', helpful: 19 },
+  { semester: '112-2', course: 'CSIE5440 推薦系統', rating: 5, time: '3 個月前', body: '老師會分享業界經驗 (FB 實習回來那次最讚)，期末專題用真實資料做出來成就感很大。', helpful: 42 },
+];
+
+document.getElementById('reviews-list').innerHTML = reviews.map(r => `
+  <div class="quote-card">
+    <div class="flex items-center justify-between mb-2">
+      <div class="flex items-center gap-2">
+        <span style="color: var(--accent-600); font-size: 13px;">${'★'.repeat(r.rating)}<span style="color: var(--border-strong);">${'★'.repeat(5-r.rating)}</span></span>
+        <span class="text-[11px]" style="color: var(--text-muted)">${r.semester} · ${r.course}</span>
+      </div>
+      <span class="text-[11px]" style="color: var(--text-muted)">${r.time}</span>
+    </div>
+    <p class="text-[13.5px]" style="line-height: 1.65;">${r.body}</p>
+    <div class="flex items-center gap-3 mt-3 text-[11px]" style="color: var(--text-muted);">
+      <button class="hover:underline">👍 有幫助 · ${r.helpful}</button>
+      <button class="hover:underline">回應</button>
+      <button class="hover:underline">檢舉</button>
+    </div>
+  </div>
+`).join('');
+</script>
+</body>
+</html>

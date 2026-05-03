@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="zh-Hant" data-primary="blue" data-accent="amber" data-radius="medium">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>P6 Mobile · 批次加入</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="../styles/tokens.css"/>
+<style>
+  body { font-size: 14px; }
+  .check-box { width: 20px; height: 20px; border: 1.5px solid var(--border-strong); border-radius: 5px; flex-shrink: 0; }
+  .check-box[data-checked="true"] { background: var(--primary-700); border-color: var(--primary-700); position: relative; }
+  .check-box[data-checked="true"]::after { content:''; position: absolute; inset: 0; background: linear-gradient(45deg, transparent 45%, #fff 45%, #fff 55%, transparent 55%), linear-gradient(-45deg, transparent 45%, #fff 45%, #fff 55%, transparent 55%); width: 11px; height: 6px; border-left: 2px solid #fff; border-bottom: 2px solid #fff; transform: rotate(-45deg); top: 5px; left: 4px; background: none;}
+  .check-box[data-conflict="true"] { background: var(--danger-50); border-color: var(--danger-400); }
+  .check-box[data-conflict="true"]::after { content:'!'; position: absolute; inset: 0; color: var(--danger-700); font-weight: 700; font-size: 13px; line-height: 18px; text-align:center;}
+  .m-row { padding: 12px 14px; border-top: 1px solid var(--border); display: flex; gap: 10px; align-items: flex-start; }
+  .m-row:first-child { border-top: none; }
+  .m-row[data-checked="true"] { background: rgba(58,97,144,.05); }
+  .m-row[data-conflict="true"] { background: var(--danger-50); }
+  [data-theme="dark"] .m-row[data-checked="true"] { background: rgba(109,164,220,.06); }
+  [data-theme="dark"] .m-row[data-conflict="true"] { background: rgba(194,65,12,.10); }
+</style>
+</head>
+<body data-screen-label="P6 Mobile · Batch Add">
+
+<header class="nav-bar" style="padding:0 12px; height:52px;">
+  <button class="btn btn-ghost btn-sm" id="back-i"></button>
+  <span class="font-semibold text-[14px] ml-1">批次加入</span>
+  <div class="flex-1"></div>
+  <button class="btn btn-ghost btn-sm">篩選</button>
+</header>
+
+<div style="padding: 12px 0 130px;">
+  <div class="px-3 mb-2 flex items-center gap-2 overflow-x-auto pb-1" style="scrollbar-width:none">
+    <span class="chip" data-selected="true" style="flex-shrink:0">資工 · 三年級</span>
+    <span class="chip" style="flex-shrink:0">收藏 (12)</span>
+    <span class="chip" style="flex-shrink:0">同學最多選</span>
+    <span class="chip" style="flex-shrink:0">推薦</span>
+  </div>
+
+  <div class="flex items-center justify-between px-3 py-2" style="background: var(--bg-subtle); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);">
+    <button class="text-[13px] font-semibold" style="color: var(--primary-700)" id="select-all">全選不衝堂</button>
+    <span class="text-[11.5px]" style="color: var(--text-muted)">12 門 · 不衝 9 門</span>
+  </div>
+
+  <div id="course-list"></div>
+</div>
+
+<!-- Sticky bottom action bar -->
+<div style="position: fixed; bottom: 0; left: 0; right: 0; background: var(--bg-elevated); border-top: 1px solid var(--border); padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); box-shadow: 0 -4px 12px rgba(0,0,0,.04); z-index: 50;">
+  <div class="flex items-baseline justify-between mb-2">
+    <span class="text-[12px]" style="color: var(--text-muted)">候選池總計</span>
+    <span class="text-[13px] font-semibold" id="total-text" style="font-variant-numeric: tabular-nums">7 門 · 21 學分</span>
+  </div>
+  <div class="flex gap-2">
+    <button class="btn btn-secondary btn-sm" style="flex: 0 0 auto;" onclick="history.back()">取消</button>
+    <button class="btn btn-primary btn-sm flex-1" id="confirm-btn">
+      加入 <strong id="add-num" style="margin: 0 4px;">4</strong> 門 · <span id="add-cred">12</span> 學分 →
+    </button>
+  </div>
+</div>
+
+<script src="../js/icons.js"></script>
+<script src="../js/mock-data.js"></script>
+<script>
+document.getElementById('back-i').innerHTML = window.icon('chevLeft','w-4 h-4');
+
+const enrolledIds = ['CSIE2110','CSIE2120','MATH1010'];
+const enrolled = enrolledIds.map(MOCK_HELPERS.byId);
+const candidateIds = ['CSIE3170','CSIE2030','CSIE3110','CSIE3220','CSIE3210','CSIE4130','CSIE3140','MATH2030','GEAI1001','GETW1102','GEPH1003','CSIE4520'];
+const candidates = candidateIds.map(MOCK_HELPERS.byId);
+const conflict = candidates.map(c => MOCK_HELPERS.isConflict(c, {slots: enrolled.flatMap(e => e.slots)}));
+
+const checked = new Set([candidates[0].id, candidates[3].id, candidates[5].id, candidates[8].id]);
+
+function tagFor(cat) {
+  if (cat === '必修') return `<span class="badge" style="background:var(--primary-100); color:var(--primary-700)">必修</span>`;
+  if (cat === '必選') return `<span class="badge" style="background:var(--accent-100); color:var(--accent-700)">必選</span>`;
+  return `<span class="badge" style="background:var(--bg-subtle); color: var(--text-muted)">${cat.replace('通識:','通')}</span>`;
+}
+
+function rowHTML(c, i) {
+  const isConflict = conflict[i];
+  const isChecked = checked.has(c.id);
+  return `<div class="m-row" data-id="${c.id}" data-checked="${isChecked}" data-conflict="${isConflict}">
+    <div class="check-box" data-checked="${isChecked}" data-conflict="${isConflict}" style="margin-top:1px"></div>
+    <div class="flex-1 min-w-0">
+      <div class="flex items-baseline gap-2">
+        <span class="font-mono text-[10.5px]" style="color: ${isConflict ? 'var(--danger-700)' : 'var(--text-muted)'}">${c.id}</span>
+        ${tagFor(c.cat)}
+        ${c.hot ? '<span class="text-[10px]" style="color:var(--accent-700)">🔥</span>' : ''}
+      </div>
+      <p class="text-[14.5px] font-semibold leading-tight mt-0.5">${c.name}</p>
+      <p class="text-[11.5px] mt-0.5" style="color: var(--text-soft)">${c.teacher} · ${MOCK_HELPERS.fmtSlots(c)}</p>
+      ${isConflict ? `<p class="text-[11px] mt-1" style="color: var(--danger-700)">⚠ 與「資料結構」週${MOCK.days[c.slots[0].d]}衝堂</p>` : ''}
+    </div>
+    <div class="text-right" style="flex-shrink:0; min-width: 48px;">
+      <p class="text-[14px] font-bold" style="font-variant-numeric: tabular-nums">${c.credits}<span class="text-[10px]" style="color: var(--text-muted); font-weight:400;">學分</span></p>
+      <p class="text-[10px]" style="color: ${c.aplus >= 30 ? 'var(--accent-700)' : 'var(--text-muted)'}; font-weight: ${c.aplus >= 30 ? 600 : 400}; font-variant-numeric: tabular-nums">A+ ${c.aplus}%</p>
+    </div>
+  </div>`;
+}
+
+function render() {
+  document.getElementById('course-list').innerHTML = candidates.map(rowHTML).join('');
+  const sel = candidates.filter(c => checked.has(c.id));
+  const credits = sel.reduce((s,c)=>s+c.credits,0);
+  const total = enrolled.reduce((s,c)=>s+c.credits,0) + credits;
+  document.getElementById('add-num').innerHTML = sel.length;
+  document.getElementById('add-cred').innerHTML = credits;
+  document.getElementById('total-text').innerHTML = `${enrolled.length + sel.length} 門 · ${total} 學分`;
+}
+
+document.getElementById('course-list').addEventListener('click', (e) => {
+  const row = e.target.closest('.m-row');
+  if (!row) return;
+  const id = row.dataset.id;
+  const idx = candidates.findIndex(c => c.id === id);
+  if (conflict[idx]) return;
+  if (checked.has(id)) checked.delete(id); else checked.add(id);
+  render();
+});
+document.getElementById('select-all').addEventListener('click', () => {
+  const allChecked = candidates.every((c,i) => conflict[i] || checked.has(c.id));
+  if (allChecked) checked.clear();
+  else candidates.forEach((c,i) => { if (!conflict[i]) checked.add(c.id); });
+  render();
+});
+
+render();
+</script>
+</body>
+</html>

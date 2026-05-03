@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<title>System Architecture</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: 'Segoe UI', 'Microsoft JhengHei', sans-serif;
+    background: white;
+    width: 1536px;
+    height: 740px;
+    overflow: hidden;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+  }
+  .container {
+    width: 1510px;
+    padding: 12px 16px 8px;
+  }
+  h1 {
+    text-align: center;
+    font-size: 22px;
+    color: #1a1a2e;
+    margin-bottom: 1px;
+  }
+  .subtitle {
+    text-align: center;
+    color: #666;
+    font-size: 12px;
+    margin-bottom: 8px;
+  }
+
+  .layer {
+    border-radius: 8px;
+    padding: 6px 10px;
+    margin-bottom: 3px;
+  }
+  .layer-label {
+    font-weight: 700;
+    font-size: 11px;
+    margin-bottom: 4px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .layer-label .tag {
+    font-size: 10px;
+    padding: 2px 8px;
+    border-radius: 4px;
+    color: white;
+    font-weight: 600;
+  }
+
+  .frontend { background: #e8f4fd; border: 2px solid #90caf9; }
+  .frontend .tag { background: #1976d2; }
+  .frontend .layer-label { color: #1565c0; }
+
+  .logic { background: #e8f5e9; border: 2px solid #a5d6a7; }
+  .logic .tag { background: #388e3c; }
+  .logic .layer-label { color: #2e7d32; }
+
+  .domain { background: #fff3e0; border: 2px solid #ffcc80; }
+  .domain .tag { background: #f57c00; }
+  .domain .layer-label { color: #e65100; }
+
+  .data { background: #f3e5f5; border: 2px solid #ce93d8; }
+  .data .tag { background: #7b1fa2; }
+  .data .layer-label { color: #6a1b9a; }
+
+  .external { background: #fce4ec; border: 2px solid #ef9a9a; }
+  .external .tag { background: #c62828; }
+  .external .layer-label { color: #b71c1c; }
+
+  .modules {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .module {
+    background: white;
+    border-radius: 5px;
+    padding: 4px 8px;
+    border: 1px solid #ddd;
+    flex: 1;
+    min-width: 100px;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+  }
+  .module-title {
+    font-weight: 700;
+    font-size: 10px;
+    color: #333;
+    margin-bottom: 2px;
+  }
+  .module-items {
+    font-size: 9px;
+    color: #555;
+    line-height: 1.4;
+  }
+  .module-items code {
+    background: #f5f5f5;
+    padding: 0px 3px;
+    border-radius: 2px;
+    font-size: 8.5px;
+    color: #d32f2f;
+  }
+
+  .arrow-row {
+    display: flex;
+    justify-content: center;
+    margin: 0;
+    line-height: 1;
+  }
+  .arrow-row span {
+    color: #bbb;
+    font-size: 10px;
+    letter-spacing: 20px;
+  }
+
+  .domain-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+  }
+  .domain-grid .module {
+    min-width: auto;
+  }
+
+  .pattern-badge {
+    display: inline-block;
+    background: #fff9c4;
+    color: #f57f17;
+    font-size: 8px;
+    padding: 1px 4px;
+    border-radius: 2px;
+    font-weight: 600;
+    margin-top: 1px;
+  }
+
+  .legend {
+    display: flex;
+    gap: 12px;
+    justify-content: center;
+    margin-top: 4px;
+    flex-wrap: wrap;
+  }
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 9px;
+    color: #555;
+  }
+  .legend-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+  }
+
+  /* Bottom two layers side by side to save vertical space */
+  .bottom-layers {
+    display: flex;
+    gap: 10px;
+    margin-top: 4px;
+  }
+  .bottom-layers .layer {
+    flex: 1;
+    margin-bottom: 0;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>Smart Course Scheduling System</h1>
+  <p class="subtitle">Web Application Architecture — Django MTV (= MVC)</p>
+
+  <!-- Frontend Layer -->
+  <div class="layer frontend">
+    <div class="layer-label"><span class="tag">VIEW</span> Frontend — Django Templates + HTML/CSS/JS</div>
+    <div class="modules">
+      <div class="module">
+        <div class="module-title">Course Search UI</div>
+        <div class="module-items">TimeSlot Grid selector<br>Multi-filter panel<br>NL query input</div>
+      </div>
+      <div class="module">
+        <div class="module-title">Timetable Planner UI</div>
+        <div class="module-items">Candidate list<br>Side-by-side compare<br>Undo / Redo toolbar</div>
+      </div>
+      <div class="module">
+        <div class="module-title">Graduation Dashboard</div>
+        <div class="module-items">Multi-identity progress bars<br>Program recommender<br>Feasibility report</div>
+      </div>
+      <div class="module">
+        <div class="module-title">Review & Social</div>
+        <div class="module-items">Structured review form<br>Rating stars · Feed timeline<br>Wanted board</div>
+      </div>
+      <div class="module">
+        <div class="module-title">Personalization</div>
+        <div class="module-items">Theme store<br>Calendar sync<br>Email template preview</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="arrow-row"><span>▼ ▼ ▼ ▼ ▼</span></div>
+
+  <!-- Logic Layer -->
+  <div class="layer logic">
+    <div class="layer-label"><span class="tag">CONTROLLER</span> Logic Layer — Django Views (request handling + business logic dispatch)</div>
+    <div class="modules">
+      <div class="module">
+        <div class="module-title">SearchView</div>
+        <div class="module-items">Parse filters → <code>FilterStrategy</code></div>
+      </div>
+      <div class="module">
+        <div class="module-title">PlannerView</div>
+        <div class="module-items">CRUD plans → <code>TimetablePlanner</code></div>
+      </div>
+      <div class="module">
+        <div class="module-title">GraduationView</div>
+        <div class="module-items">Check → <code>GraduationTracker</code></div>
+      </div>
+      <div class="module">
+        <div class="module-title">ReviewView</div>
+        <div class="module-items">Publish → <code>BaseReview</code></div>
+      </div>
+      <div class="module">
+        <div class="module-title">ToolsView</div>
+        <div class="module-items">Simulate / Sync / Email</div>
+      </div>
+      <div class="module">
+        <div class="module-title">TeacherView</div>
+        <div class="module-items">Course mgmt → <code>Observer</code></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="arrow-row"><span>▼ ▼ ▼ ▼ ▼</span></div>
+
+  <!-- Domain Layer -->
+  <div class="layer domain">
+    <div class="layer-label"><span class="tag">MODEL</span> Domain Objects — Core Business Logic (35+ classes)</div>
+    <div class="domain-grid">
+      <div class="module">
+        <div class="module-title">Course Hierarchy</div>
+        <div class="module-items">
+          <code>BaseCourse</code> (abstract)<br>
+          ├ <code>RequiredCourse</code><br>
+          ├ <code>ElectiveCourse</code><br>
+          └ <code>GeneralEduCourse</code><br>
+          <code>Teacher</code> · <code>TimeSlot</code>
+        </div>
+        <div class="pattern-badge">Inheritance</div>
+      </div>
+      <div class="module">
+        <div class="module-title">Timetable Engine</div>
+        <div class="module-items">
+          <code>TimetablePlanner</code><br>
+          <code>TimetableVersion</code><br>
+          <code>TimetableMemento</code><br>
+          <code>ConflictDetector</code><br>
+          <code>ConflictFilter</code>
+        </div>
+        <div class="pattern-badge">Memento</div>
+      </div>
+      <div class="module">
+        <div class="module-title">Graduation Planning</div>
+        <div class="module-items">
+          <code>IdentityProfile</code> (abstract)<br>
+          ├ Major / Minor / ...<br>
+          <code>GraduationTracker</code><br>
+          <code>RuleNode</code> (tree)<br>
+          <code>ProgramRecommender</code>
+        </div>
+        <div class="pattern-badge">Composite</div>
+      </div>
+      <div class="module">
+        <div class="module-title">Search & Filter</div>
+        <div class="module-items">
+          <code>FilterStrategy</code> (interface)<br>
+          ├ <code>TimeSlotGridFilter</code><br>
+          ├ <code>RatingFilter</code><br>
+          └ <code>GradeDistFilter</code><br>
+          <code>NLQueryCommand</code>
+        </div>
+        <div class="pattern-badge">Strategy · Command</div>
+      </div>
+      <div class="module">
+        <div class="module-title">Review System</div>
+        <div class="module-items">
+          <code>BaseReview</code> (abstract)<br>
+          ├ <code>CourseRating</code><br>
+          ├ <code>StructuredReview</code><br>
+          └ <code>CourseComment</code><br>
+          <code>ReviewTemplate</code>
+        </div>
+        <div class="pattern-badge">Template Method</div>
+      </div>
+      <div class="module">
+        <div class="module-title">Social Feed</div>
+        <div class="module-items">
+          <code>ReviewFeed</code><br>
+          <code>FeedAggregator</code><br>
+          <code>WantedReviewBoard</code><br>
+          <code>GradeDistribution</code>
+        </div>
+        <div class="pattern-badge">Observer</div>
+      </div>
+      <div class="module">
+        <div class="module-title">Enrollment Tools</div>
+        <div class="module-items">
+          <code>HistoryAnalyzer</code><br>
+          <code>EnrollmentSimulator</code><br>
+          <code>EmailTemplateGenerator</code><br>
+          <code>SlotRecommender</code>
+        </div>
+        <div class="pattern-badge">Encapsulation</div>
+      </div>
+      <div class="module">
+        <div class="module-title">Personalization</div>
+        <div class="module-items">
+          <code>CalendarSyncAdapter</code><br>
+          <code>TimetableTheme</code><br>
+          <code>ThemeStore</code><br>
+          <code>CourseDatabase</code>
+        </div>
+        <div class="pattern-badge">Adapter · Singleton</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="arrow-row"><span>▼ ▼ ▼ ▼ ▼</span></div>
+
+  <!-- Bottom: Data + External side by side -->
+  <div class="bottom-layers">
+    <div class="layer data">
+      <div class="layer-label"><span class="tag">DATA</span> Persistence — Django ORM + Database</div>
+      <div class="modules">
+        <div class="module">
+          <div class="module-title">SQLite / PostgreSQL</div>
+          <div class="module-items">Course · Student · Review<br>Timetable · Rules · Theme</div>
+        </div>
+        <div class="module">
+          <div class="module-title">CSV / JSON Import</div>
+          <div class="module-items">Historical course data<br>Enrollment reports</div>
+        </div>
+        <div class="module">
+          <div class="module-title">Django Admin</div>
+          <div class="module-items">Data import / export<br>Rule maintenance<br>Review moderation</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="layer external">
+      <div class="layer-label"><span class="tag">EXTERNAL</span> External Integrations</div>
+      <div class="modules">
+        <div class="module">
+          <div class="module-title">Google Calendar API</div>
+          <div class="module-items">via <code>CalendarSyncAdapter</code></div>
+        </div>
+        <div class="module">
+          <div class="module-title">mailto Protocol</div>
+          <div class="module-items">via <code>EmailTemplateGenerator</code></div>
+        </div>
+        <div class="module">
+          <div class="module-title">LLM API</div>
+          <div class="module-items">via <code>NLQueryCommand</code></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Legend -->
+  <div class="legend">
+    <div class="legend-item"><div class="legend-dot" style="background:#1976d2"></div>View (Templates)</div>
+    <div class="legend-item"><div class="legend-dot" style="background:#388e3c"></div>Controller (Views)</div>
+    <div class="legend-item"><div class="legend-dot" style="background:#f57c00"></div>Model (Domain Objects)</div>
+    <div class="legend-item"><div class="legend-dot" style="background:#7b1fa2"></div>Data (ORM + DB)</div>
+    <div class="legend-item"><div class="legend-dot" style="background:#c62828"></div>External API</div>
+    <div class="legend-item"><div class="legend-dot" style="background:#f57f17; border-radius:3px; width:auto; padding: 0 6px; font-size:9px; font-weight:600; color:white;">Pattern</div>Design Pattern</div>
+  </div>
+</div>
+</body>
+</html>

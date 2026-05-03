@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="zh-Hant" data-primary="blue" data-accent="amber" data-radius="medium">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>P7 · 衝堂解決方案</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="../styles/tokens.css"/>
+<style>
+  .tab-pill { padding: 8px 14px; border-radius: 999px; font-size: 13px; font-weight: 500; cursor: pointer; transition: all .15s; color: var(--text-soft); border: 1px solid transparent; }
+  .tab-pill[data-active="true"] { background: var(--primary-700); color: #fff; }
+  .tab-pill:not([data-active="true"]):hover { background: var(--bg-hover); color: var(--text-strong); }
+  .tab-count { display: inline-block; min-width: 18px; padding: 0 5px; height: 18px; line-height: 18px; text-align: center; border-radius: 999px; background: rgba(255,255,255,.25); font-size: 10.5px; margin-left: 6px; font-weight: 600; }
+  .tab-pill:not([data-active="true"]) .tab-count { background: var(--bg-subtle); color: var(--text-muted); }
+  .alt-card { padding: 16px; border: 1.5px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-elevated); transition: all .18s; cursor: pointer; }
+  .alt-card:hover { border-color: var(--primary-400); transform: translateY(-1px); box-shadow: 0 6px 16px rgba(0,0,0,.05);}
+  .alt-card[data-recommended="true"] { border-color: var(--success-500); background: linear-gradient(180deg, rgba(34,138,82,.04), transparent); }
+  [data-theme="dark"] .alt-card[data-recommended="true"] { background: linear-gradient(180deg, rgba(34,197,113,.06), transparent); }
+  .conflict-flash { animation: pulseRed 1.4s ease-out infinite; }
+  @keyframes pulseRed { 0%, 100% { background: rgba(194,65,12,.55); } 50% { background: rgba(194,65,12,.85); } }
+</style>
+</head>
+<body data-screen-label="P7 Conflict Resolver · 衝堂解決方案">
+
+<div id="nav-bar" class="hot" data-hot="top-nav"></div>
+
+<div class="max-w-[1280px] mx-auto px-6 py-5">
+  <!-- Breadcrumb -->
+  <nav class="flex items-center gap-1.5 text-[12px] mb-3" style="color: var(--text-muted)">
+    <a href="planner.html" class="hover:underline">課表規劃</a>
+    <span>›</span>
+    <span style="color: var(--text-strong)">解決衝堂</span>
+  </nav>
+
+  <!-- Hero conflict banner -->
+  <section class="app-card mb-5 hot" data-hot="conflict-banner" style="border: 1.5px solid var(--danger-400); background: linear-gradient(180deg, var(--danger-50), var(--bg-elevated)); padding: 18px 20px;">
+    <div class="flex items-start gap-4">
+      <div style="width: 40px; height: 40px; border-radius: 50%; background: var(--danger-100); color: var(--danger-700); display:flex; align-items:center; justify-content:center; font-size: 22px; font-weight: 700; flex-shrink:0;">!</div>
+      <div class="flex-1">
+        <p class="text-[11px] font-semibold mb-1" style="color: var(--danger-700); letter-spacing: .06em;">CONFLICT DETECTED · 偵測到 1 處衝堂</p>
+        <h1 class="text-[20px] font-bold leading-tight" style="text-wrap: balance;">「機器學習」與「資料結構」於週一 3–4 節時段重疊</h1>
+        <p class="text-sm mt-1" style="color: var(--text-soft);">兩門皆為必修。下方提供 3 類解決方向，按推薦度排序。</p>
+      </div>
+      <button class="btn btn-ghost btn-sm" onclick="history.back()" style="flex-shrink:0;">← 返回課表</button>
+    </div>
+
+    <!-- The two conflicting courses + tiny grid -->
+    <div class="grid mt-4 gap-4" style="grid-template-columns: 1fr 1fr 230px;">
+      <div style="padding: 12px; background: var(--bg-elevated); border-radius: var(--radius); border: 1px solid var(--border);">
+        <div class="flex items-baseline justify-between">
+          <span class="text-[11px] font-mono" style="color: var(--text-muted)">CSIE3170</span>
+          <span class="badge" style="background: var(--primary-100); color: var(--primary-700)">必修</span>
+        </div>
+        <p class="text-[15px] font-semibold mt-1">機器學習</p>
+        <p class="text-xs" style="color: var(--text-soft)">林軒田 · 3 學分 · 週一 3–4、週三 3–4</p>
+        <button class="text-[11px] mt-2" style="color: var(--danger-700)">移除這門 →</button>
+      </div>
+      <div style="padding: 12px; background: var(--bg-elevated); border-radius: var(--radius); border: 1px solid var(--border);">
+        <div class="flex items-baseline justify-between">
+          <span class="text-[11px] font-mono" style="color: var(--text-muted)">CSIE2110</span>
+          <span class="badge" style="background: var(--primary-100); color: var(--primary-700)">必修</span>
+        </div>
+        <p class="text-[15px] font-semibold mt-1">資料結構</p>
+        <p class="text-xs" style="color: var(--text-soft)">廖世偉 · 3 學分 · 週一 3–4、週四 3–4</p>
+        <button class="text-[11px] mt-2" style="color: var(--text-muted)">已選 · 不可移除</button>
+      </div>
+      <div id="hero-grid"></div>
+    </div>
+  </section>
+
+  <!-- Tab pills + count -->
+  <div class="flex items-center gap-2 mb-4">
+    <span class="tab-pill" data-tab="time" data-active="true">換時段（同課程）<span class="tab-count">2</span></span>
+    <span class="tab-pill" data-tab="teacher">換教師<span class="tab-count">3</span></span>
+    <span class="tab-pill" data-tab="course">換課程（替代）<span class="tab-count">4</span></span>
+    <div class="flex-1"></div>
+    <span class="text-xs" style="color: var(--text-muted)">推薦排序依：與你已選課程的相容度、評分、A+ 率</span>
+  </div>
+
+  <div class="grid gap-5" style="grid-template-columns: 1fr 380px;">
+    <!-- LEFT: alternatives -->
+    <main id="alternatives" class="space-y-3"></main>
+
+    <!-- RIGHT: live preview -->
+    <aside style="position: sticky; top: 16px; align-self: flex-start;">
+      <section class="app-card p-4 mb-3 hot" data-hot="preview-panel">
+        <div class="flex items-baseline justify-between mb-2">
+          <p class="text-sm font-semibold">套用後預覽</p>
+          <span class="text-[11px]" style="color: var(--text-muted)" id="preview-status">hover 方案以預覽</span>
+        </div>
+        <div id="preview-grid"></div>
+        <div class="flex items-center gap-3 mt-3 text-[10px]" style="color: var(--text-muted); flex-wrap: wrap;">
+          <span class="inline-flex items-center gap-1.5"><span style="width:10px;height:10px;background:rgba(58,97,144,.55); border-radius:2px;"></span>保留</span>
+          <span class="inline-flex items-center gap-1.5"><span style="width:10px;height:10px;background:rgba(34,138,82,.5); border-radius:2px;"></span>新加入</span>
+          <span class="inline-flex items-center gap-1.5"><span style="width:10px;height:10px;background:rgba(217,119,6,.45); border-radius:2px; border: 1px dashed var(--accent-600);"></span>移除中</span>
+        </div>
+      </section>
+
+      <section class="app-card p-4">
+        <p class="text-xs font-semibold mb-2" style="color: var(--text-muted); letter-spacing: .04em">影響評估</p>
+        <div class="space-y-2 text-[13px]">
+          <div class="flex justify-between"><span style="color: var(--text-soft)">週負擔</span><span id="impact-load" style="font-variant-numeric: tabular-nums">15h → <strong>14h</strong></span></div>
+          <div class="flex justify-between"><span style="color: var(--text-soft)">綜合評分</span><span id="impact-rating" style="font-variant-numeric: tabular-nums">4.2 → <strong style="color: var(--success-600)">4.4</strong></span></div>
+          <div class="flex justify-between"><span style="color: var(--text-soft)">A+ 期望</span><span id="impact-aplus" style="font-variant-numeric: tabular-nums">28% → <strong>32%</strong></span></div>
+          <div class="flex justify-between"><span style="color: var(--text-soft)">畢業進度</span><span style="color: var(--success-600)">不影響</span></div>
+        </div>
+      </section>
+    </aside>
+  </div>
+</div>
+
+<script src="../js/icons.js"></script>
+<script src="../js/mock-data.js"></script>
+<script src="../js/nav.js"></script>
+<script>
+window.renderNav('planner', '#nav-bar');
+
+// Build alternatives data
+// Original "ML Mon3-4" we want to swap out
+const alternatives = {
+  time: [
+    { id: 'ALT-T1', code: 'CSIE3170-02', name: '機器學習 (二班)', teacher: '林軒田', credits: 3,
+      newSlots: '週四 6–7、週五 6–7', delta: 'Δ +1 早起 (週四 6 節)', rating: 4.4, aplus: 32, recommended: true,
+      reason: '同教師同教材，僅換時段；週四 6–7 與你目前無衝突', impact: { load: '15h', rating: '4.4', aplus: '32%' } },
+    { id: 'ALT-T2', code: 'CSIE3170-03', name: '機器學習 (三班 · 進階)', teacher: '林軒田', credits: 3,
+      newSlots: '週二 9–10、週四 9–10', delta: '夜間班 · 較少人選', rating: 4.4, aplus: 28, recommended: false,
+      reason: '需自備電腦做實作 · 進度較快', impact: { load: '15h', rating: '4.3', aplus: '28%' } },
+  ],
+  teacher: [
+    { id: 'ALT-P1', code: 'CSIE3170-04', name: '機器學習 (陳縕儂)', teacher: '陳縕儂', credits: 3,
+      newSlots: '週四 3–4、週五 3–4', delta: '不同教學風格', rating: 4.6, aplus: 35, recommended: true,
+      reason: '評分最高 · 重視 PyTorch 實作', impact: { load: '15h', rating: '4.5', aplus: '35%' } },
+    { id: 'ALT-P2', code: 'CSIE3170-05', name: '機器學習導論', teacher: '徐宏民', credits: 3,
+      newSlots: '週二 7–8、週四 7–8', delta: '較多理論 · 數學重', rating: 4.0, aplus: 22, recommended: false,
+      reason: '統計學派觀點 · 適合想念研究所的學生', impact: { load: '15h', rating: '4.1', aplus: '22%' } },
+    { id: 'ALT-P3', code: 'CSIE3171', name: '機器學習基礎', teacher: '李宏毅', credits: 3,
+      newSlots: '週三 6–7、週五 6–7', delta: '錄影 + 翻轉教室', rating: 4.8, aplus: 40, recommended: false,
+      reason: '同學間最有口碑 · 但本學期僅放上學期', impact: { load: '15h', rating: '4.6', aplus: '40%' } },
+  ],
+  course: [
+    { id: 'ALT-C1', code: 'CSIE3210', name: '人工智慧概論', teacher: '陳信希', credits: 3,
+      newSlots: '週二 3–4、週五 3–4', delta: '可抵 ML 必修學分', rating: 4.3, aplus: 30, recommended: true,
+      reason: '可作為「資工選修 / ML 學分」雙抵 · 內容涵蓋 ML 基礎', impact: { load: '15h', rating: '4.4', aplus: '30%' } },
+    { id: 'ALT-C2', code: 'CSIE3220', name: '深度學習', teacher: '李宏毅', credits: 3,
+      newSlots: '週三 7–8、週五 7–8', delta: '需先修 ML', rating: 4.7, aplus: 38, recommended: false,
+      reason: '但若你下學期再選 ML，本學期可先選 DL', impact: { load: '15h', rating: '4.5', aplus: '38%' } },
+    { id: 'ALT-C3', code: 'CSIE3140', name: '統計學習', teacher: '林守德', credits: 3,
+      newSlots: '週一 6–7、週四 6–7', delta: '理論導向', rating: 4.2, aplus: 25, recommended: false,
+      reason: '與 ML 內容約 60% 重疊 · 偏統計推論', impact: { load: '15h', rating: '4.2', aplus: '25%' } },
+    { id: 'ALT-C4', code: 'CSIE4520', name: '資料探勘', teacher: '林守德', credits: 3,
+      newSlots: '週四 3–4、週五 3–4', delta: '應用導向', rating: 4.1, aplus: 28, recommended: false,
+      reason: '可替代 ML 的學分需求 · 著重商業案例', impact: { load: '15h', rating: '4.2', aplus: '28%' } },
+  ],
+};
+
+let activeTab = 'time';
+let hoveredAlt = null;
+
+function renderHeroGrid() {
+  // Show the conflict cell flashing
+  const days = ['一','二','三','四','五'];
+  const periods = ['1','2','3','4','5','6','7','8','9'];
+  let h = `<div style="display:grid; grid-template-columns: 18px repeat(5,1fr); grid-auto-rows: 16px; border:1px solid var(--border); border-radius: var(--radius); overflow:hidden; background: var(--bg-elevated);">`;
+  h += '<div class="tsg-cell tsg-cell-header"></div>';
+  days.forEach(d => h += `<div class="tsg-cell tsg-cell-header" style="font-size:8px;">${d}</div>`);
+  periods.forEach(p => {
+    h += `<div class="tsg-cell tsg-cell-rowhead" style="font-size:7.5px;">${p}</div>`;
+    for (let di=0; di<5; di++) {
+      // Mon 3-4 = conflict; Mon also has DS, Wed 3-4 = ML, Thu 3-4 = DS
+      const key = di+':'+p;
+      let style = '';
+      if (key === '0:3' || key === '0:4') style = 'class="conflict-flash"';
+      else if ((di === 2 && (p === '3' || p === '4'))) style = 'style="background: rgba(58,97,144,.4);"';
+      else if ((di === 3 && (p === '3' || p === '4'))) style = 'style="background: rgba(58,97,144,.4);"';
+      h += `<div class="tsg-cell" ${style}></div>`;
+    }
+  });
+  h += '</div>';
+  h += '<p class="text-[10px] mt-1.5 text-center" style="color: var(--danger-700); font-weight: 600;">↑ 紅色閃爍 = 衝突時段</p>';
+  document.getElementById('hero-grid').innerHTML = h;
+}
+
+function altCardHTML(alt) {
+  const stars = '★'.repeat(Math.floor(alt.rating)) + (alt.rating % 1 >= .3 ? '½' : '');
+  return `<div class="alt-card" data-id="${alt.id}" data-recommended="${alt.recommended}">
+    <div class="flex items-start justify-between gap-4">
+      <div class="flex-1 min-w-0">
+        <div class="flex items-baseline gap-2 flex-wrap mb-1">
+          ${alt.recommended ? '<span class="badge" style="background: var(--success-100); color: var(--success-700)">★ 推薦</span>' : ''}
+          <span class="text-[11px] font-mono" style="color: var(--text-muted)">${alt.code}</span>
+          <span class="text-[11px]" style="color: var(--text-muted)">${alt.delta}</span>
+        </div>
+        <p class="text-[16px] font-semibold leading-tight">${alt.name}</p>
+        <p class="text-xs mt-1" style="color: var(--text-soft);">${alt.teacher} · ${alt.credits} 學分 · ${alt.newSlots}</p>
+        <p class="text-[12.5px] mt-2" style="color: var(--text-strong); line-height: 1.5;">${alt.reason}</p>
+      </div>
+      <div class="text-right" style="flex-shrink: 0;">
+        <div class="flex items-baseline gap-1 justify-end">
+          <span style="color: var(--accent-600); font-size: 13px;">${stars}</span>
+          <span class="font-bold" style="font-variant-numeric: tabular-nums">${alt.rating}</span>
+        </div>
+        <p class="text-[11px] mt-0.5" style="color: var(--text-muted)">A+ <strong style="color: ${alt.aplus >= 30 ? 'var(--accent-700)' : 'var(--text-soft)'}; font-variant-numeric: tabular-nums">${alt.aplus}%</strong></p>
+        <button class="btn btn-primary btn-sm mt-3" data-apply="${alt.id}">套用替換 →</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderAlts() {
+  const alts = alternatives[activeTab];
+  document.getElementById('alternatives').innerHTML = alts.map(altCardHTML).join('');
+}
+
+function renderPreview(altId) {
+  const days = ['一','二','三','四','五'];
+  const periods = ['1','2','3','4','5','6','7','8','9'];
+  const status = document.getElementById('preview-status');
+
+  // base "kept" courses: DS Mon3-4 Thu3-4, plus 2 others (MATH Tue1-2, PROG Wed5-6)
+  const kept = [
+    {d:0, p:[3,4]}, {d:3, p:[3,4]}, // DS
+    {d:1, p:[1,2]},                  // Math
+    {d:2, p:[5,6]},                  // Prog
+  ];
+  // current ML (to be removed): Mon3-4 (conflict), Wed3-4
+  const removing = [{d:0, p:[3,4]}, {d:2, p:[3,4]}];
+
+  let newSlots = [];
+  if (altId) {
+    const alt = Object.values(alternatives).flat().find(a => a.id === altId);
+    if (alt) {
+      // Parse slots from string like "週四 6–7、週五 6–7"
+      const dayMap = {'一':0,'二':1,'三':2,'四':3,'五':4};
+      const parts = alt.newSlots.split('、');
+      newSlots = parts.map(s => {
+        const m = s.match(/週(.) (\d+)[-–](\d+)/);
+        if (!m) return null;
+        return { d: dayMap[m[1]], p: Array.from({length: +m[3]-+m[2]+1}, (_, i) => +m[2]+i) };
+      }).filter(Boolean);
+      status.innerHTML = `已預覽：<strong>${alt.code}</strong>`;
+      status.style.color = 'var(--primary-700)';
+    }
+  } else {
+    status.innerHTML = 'hover 方案以預覽';
+    status.style.color = 'var(--text-muted)';
+  }
+
+  let h = `<div style="display:grid; grid-template-columns: 22px repeat(5,1fr); grid-auto-rows: 22px; border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; background:var(--bg-elevated);">`;
+  h += '<div class="tsg-cell tsg-cell-header"></div>';
+  days.forEach(d => h += `<div class="tsg-cell tsg-cell-header" style="font-size:9px;">${d}</div>`);
+  periods.forEach(p => {
+    h += `<div class="tsg-cell tsg-cell-rowhead" style="font-size:8.5px;">${p}</div>`;
+    for (let di=0; di<5; di++) {
+      let style = '';
+      // Check kept
+      const isKept = kept.some(s => s.d === di && s.p.includes(+p));
+      const isRemoving = removing.some(s => s.d === di && s.p.includes(+p));
+      const isNew = newSlots.some(s => s.d === di && s.p.includes(+p));
+      if (isNew) style = 'style="background: rgba(34,138,82,.5);"';
+      else if (isRemoving && altId) style = 'style="background: rgba(217,119,6,.25); border: 1px dashed var(--accent-600);"';
+      else if (isKept) style = 'style="background: rgba(58,97,144,.55);"';
+      h += `<div class="tsg-cell" ${style}></div>`;
+    }
+  });
+  h += '</div>';
+  document.getElementById('preview-grid').innerHTML = h;
+
+  // Update impact
+  if (altId) {
+    const alt = Object.values(alternatives).flat().find(a => a.id === altId);
+    if (alt) {
+      document.getElementById('impact-load').innerHTML = `15h → <strong>${alt.impact.load}</strong>`;
+      document.getElementById('impact-rating').innerHTML = `4.2 → <strong style="color: ${parseFloat(alt.impact.rating) > 4.2 ? 'var(--success-600)' : 'var(--text-strong)'}">${alt.impact.rating}</strong>`;
+      document.getElementById('impact-aplus').innerHTML = `28% → <strong style="color: ${parseInt(alt.impact.aplus) > 28 ? 'var(--success-600)' : 'var(--text-strong)'}">${alt.impact.aplus}</strong>`;
+    }
+  }
+}
+
+// Tab switching
+document.querySelectorAll('.tab-pill').forEach(pill => {
+  pill.addEventListener('click', () => {
+    document.querySelectorAll('.tab-pill').forEach(p => p.dataset.active = 'false');
+    pill.dataset.active = 'true';
+    activeTab = pill.dataset.tab;
+    renderAlts();
+    bindAltHovers();
+  });
+});
+
+function bindAltHovers() {
+  document.querySelectorAll('.alt-card').forEach(card => {
+    card.addEventListener('mouseenter', () => renderPreview(card.dataset.id));
+    card.addEventListener('mouseleave', () => renderPreview(null));
+  });
+}
+
+renderHeroGrid();
+renderAlts();
+bindAltHovers();
+renderPreview(null);
+// Default-show recommended preview
+setTimeout(() => renderPreview('ALT-T1'), 100);
+</script>
+</body>
+</html>

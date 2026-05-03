@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="zh-Hant" data-primary="blue" data-accent="amber" data-radius="medium">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>P10 · 畢業 Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="../styles/tokens.css"/>
+<style>
+  .ring-track { transform: rotate(-90deg); }
+  .ring-bg { stroke: var(--bg-subtle); }
+  .ring-fill { stroke: var(--primary-700); transition: stroke-dashoffset .4s ease-out; }
+  .ring-fill-accent { stroke: var(--accent-500); }
+</style>
+</head>
+<body data-screen-label="P10 Graduation · 畢業 Dashboard">
+
+<div id="nav-bar" class="hot" data-hot="top-nav"></div>
+
+<div class="max-w-[1280px] mx-auto px-6 py-6">
+  <div class="flex items-baseline justify-between mb-1">
+    <h1 class="text-[24px] font-bold tracking-tight">畢業規劃</h1>
+    <span class="text-xs" style="color: var(--text-muted); font-family: var(--font-mono);">P10 · UC-6</span>
+  </div>
+  <p class="text-sm mb-5" style="color: var(--text-muted)">主修、雙主修與學程的畢業進度一覽。重疊抵免以斜線標示。</p>
+
+  <!-- Identity tabs -->
+  <div class="tabs mb-6 hot" data-hot="identity-tabs">
+    <div class="tabs-tab" data-active="true">全部身分</div>
+    <div class="tabs-tab">主修 · 資工系</div>
+    <div class="tabs-tab">雙主修 · 數學系</div>
+    <div class="tabs-tab">學程 · AI 跨域</div>
+  </div>
+
+  <!-- Top summary row: rings + cta -->
+  <div class="grid gap-4 mb-6" style="grid-template-columns: 1fr 1fr 1fr 1.2fr;">
+    <!-- main -->
+    <div class="app-card p-5 hot" data-hot="ring-main">
+      <div class="flex items-center justify-between mb-3">
+        <span class="text-xs font-semibold" style="color: var(--text-muted); letter-spacing: .04em;">主修</span>
+        <span class="text-[11px] font-mono" style="color: var(--text-soft)">CSIE</span>
+      </div>
+      <div class="flex items-center gap-3">
+        <svg width="80" height="80" class="ring-track" viewBox="0 0 80 80">
+          <circle cx="40" cy="40" r="34" class="ring-bg" stroke-width="8" fill="none"/>
+          <circle cx="40" cy="40" r="34" class="ring-fill" stroke-width="8" fill="none" stroke-linecap="round"
+            stroke-dasharray="213.6" stroke-dashoffset="64"/>
+        </svg>
+        <div>
+          <p class="font-semibold text-[15px] mb-0.5">資工系</p>
+          <p class="text-[20px] font-bold" style="font-variant-numeric: tabular-nums">90<span style="color: var(--text-soft); font-weight: 500;"> / 128</span></p>
+          <p class="text-xs" style="color: var(--text-muted)">預估 大四下 畢業</p>
+        </div>
+      </div>
+    </div>
+    <!-- double -->
+    <div class="app-card p-5 hot" data-hot="ring-double">
+      <div class="flex items-center justify-between mb-3">
+        <span class="text-xs font-semibold" style="color: var(--text-muted); letter-spacing: .04em;">雙主修</span>
+        <span class="text-[11px] font-mono" style="color: var(--text-soft)">MATH</span>
+      </div>
+      <div class="flex items-center gap-3">
+        <svg width="80" height="80" class="ring-track" viewBox="0 0 80 80">
+          <circle cx="40" cy="40" r="34" class="ring-bg" stroke-width="8" fill="none"/>
+          <circle cx="40" cy="40" r="34" class="ring-fill" stroke-width="8" fill="none" stroke-linecap="round"
+            stroke-dasharray="213.6" stroke-dashoffset="66.2"/>
+        </svg>
+        <div>
+          <p class="font-semibold text-[15px] mb-0.5">數學系</p>
+          <p class="text-[20px] font-bold" style="font-variant-numeric: tabular-nums">50<span style="color: var(--text-soft); font-weight: 500;"> / 72</span></p>
+          <p class="text-xs" style="color: var(--accent-600)">含抵免 6 學分</p>
+        </div>
+      </div>
+    </div>
+    <!-- minor program -->
+    <div class="app-card p-5 hot" data-hot="ring-program">
+      <div class="flex items-center justify-between mb-3">
+        <span class="text-xs font-semibold" style="color: var(--text-muted); letter-spacing: .04em;">學程</span>
+        <span class="text-[11px] font-mono" style="color: var(--text-soft)">AI</span>
+      </div>
+      <div class="flex items-center gap-3">
+        <svg width="80" height="80" class="ring-track" viewBox="0 0 80 80">
+          <circle cx="40" cy="40" r="34" class="ring-bg" stroke-width="8" fill="none"/>
+          <circle cx="40" cy="40" r="34" class="ring-fill ring-fill-accent" stroke-width="8" fill="none" stroke-linecap="round"
+            stroke-dasharray="213.6" stroke-dashoffset="71.2"/>
+        </svg>
+        <div>
+          <p class="font-semibold text-[15px] mb-0.5">AI 跨域</p>
+          <p class="text-[20px] font-bold" style="font-variant-numeric: tabular-nums">12<span style="color: var(--text-soft); font-weight: 500;"> / 18</span></p>
+          <p class="text-xs" style="color: var(--accent-600)">差 1 門可完成</p>
+        </div>
+      </div>
+    </div>
+    <!-- CTA -->
+    <a class="app-card p-5 flex flex-col justify-between hot" data-hot="cta-plan-next" href="planner.html"
+       style="background: var(--primary-700); color: #fff; border-color: var(--primary-700)">
+      <div>
+        <span class="text-xs font-semibold opacity-80" style="letter-spacing: .04em;">建議下一步</span>
+        <p class="text-[17px] font-semibold mt-2 leading-snug">規劃下學期：補齊 7 門必修</p>
+        <p class="text-xs opacity-80 mt-1">系統依先修課鏈與目前學分自動推薦。</p>
+      </div>
+      <div class="flex items-center justify-between mt-3">
+        <span class="text-xs opacity-80">大四上 2026 春</span>
+        <span id="cta-arrow" class="opacity-90"></span>
+      </div>
+    </a>
+  </div>
+
+  <div class="grid gap-5" style="grid-template-columns: 1.6fr 1fr;">
+    <!-- LEFT: category breakdown -->
+    <div class="space-y-4">
+      <!-- Main category breakdown -->
+      <div class="app-card p-5">
+        <div class="flex items-baseline justify-between mb-4">
+          <h2 class="text-[16px] font-semibold">主修 · 資工系 學分分類</h2>
+          <span class="text-xs" style="color: var(--text-muted)">系統 113 學年度規定</span>
+        </div>
+        <div class="space-y-4" id="main-cats"></div>
+      </div>
+
+      <!-- Double major -->
+      <div class="app-card p-5">
+        <div class="flex items-baseline justify-between mb-4">
+          <h2 class="text-[16px] font-semibold">雙主修 · 數學系 學分分類</h2>
+          <span class="text-xs" style="color: var(--accent-600)">虛線部分為與主修重疊抵免</span>
+        </div>
+        <div class="space-y-4" id="double-cats"></div>
+      </div>
+
+      <!-- AI program -->
+      <div class="app-card p-5">
+        <div class="flex items-baseline justify-between mb-4">
+          <h2 class="text-[16px] font-semibold">AI 跨域學程 學分分類</h2>
+          <a href="graduation-feasibility.html" class="text-xs" style="color: var(--primary-700)">檢查可行性 →</a>
+        </div>
+        <div class="space-y-4" id="ai-cats"></div>
+      </div>
+    </div>
+
+    <!-- RIGHT: deficit list + similar programs cta -->
+    <div class="space-y-4">
+      <div class="app-card p-5 hot" data-hot="deficits">
+        <div class="flex items-baseline justify-between mb-3">
+          <h2 class="text-[15px] font-semibold">尚需補足課程</h2>
+          <span class="badge">10 門</span>
+        </div>
+        <ul class="divide-y" style="border-color: var(--border)" id="deficit-list"></ul>
+      </div>
+
+      <a href="graduation-programs.html" class="app-card app-card-hover p-5 block hot" data-hot="similar-programs">
+        <p class="text-[15px] font-semibold mb-1">相似學程推薦</p>
+        <p class="text-xs mb-3" style="color: var(--text-muted)">根據已修課程，6 個學程符合 60% 以上。</p>
+        <div class="flex items-center justify-between">
+          <span class="text-xs" style="color: var(--accent-600)">最高完成度 89% · 數位內容</span>
+          <span style="color: var(--text-soft)" id="prog-arrow"></span>
+        </div>
+      </a>
+
+      <a href="graduation-feasibility.html" class="app-card app-card-hover p-5 block">
+        <p class="text-[15px] font-semibold mb-1">畢業學期可行性</p>
+        <p class="text-xs mb-3" style="color: var(--text-muted)">設定目標，系統檢查可達性與風險。</p>
+        <div class="flex items-center gap-2">
+          <span class="chip" data-selected="true">大四下</span>
+          <span class="chip">大四上</span>
+          <span class="chip">大三下</span>
+        </div>
+      </a>
+    </div>
+  </div>
+</div>
+
+<script src="../js/icons.js"></script>
+<script src="../js/mock-data.js"></script>
+<script src="../js/nav.js"></script>
+<script>
+window.renderNav('graduation', '#nav-bar');
+document.getElementById('cta-arrow').innerHTML = window.icon('arrowR','w-4 h-4');
+document.getElementById('prog-arrow').innerHTML = window.icon('chevRight','w-4 h-4');
+
+function catRow({ name, got, need, overlap, accent }) {
+  const pct = Math.min(100, got/need*100);
+  const overlapPct = overlap ? overlap/need*100 : 0;
+  const overlapStart = Math.max(0, pct - overlapPct);
+  const fillColor = accent ? 'var(--accent-500)' : 'var(--primary-700)';
+  return `<div>
+    <div class="flex justify-between items-baseline text-sm mb-1.5">
+      <span class="font-medium">${name}</span>
+      <span class="text-xs" style="color: var(--text-muted); font-variant-numeric: tabular-nums">
+        <span style="color: var(--text)"><strong>${got}</strong></span> / ${need} ${overlap ? `· <span style="color: var(--accent-600)">含抵免 ${overlap}</span>` : ''}
+      </span>
+    </div>
+    <div class="progress-track">
+      <div class="progress-fill" style="width: ${pct}%; background: ${fillColor}"></div>
+      ${overlap ? `<div class="progress-fill-overlay" style="left: ${overlapStart}%; width: ${overlapPct}%"></div>` : ''}
+    </div>
+  </div>`;
+}
+
+const main = MOCK.grad[0]; const dbl = MOCK.grad[1]; const ai = MOCK.grad[2];
+document.getElementById('main-cats').innerHTML = main.categories.map(catRow).join('');
+document.getElementById('double-cats').innerHTML = dbl.categories.map(catRow).join('');
+document.getElementById('ai-cats').innerHTML = ai.categories.map(c => catRow({...c, accent:true})).join('');
+
+// deficits
+const deficits = [
+  { name:'作業系統', cat:'資工 必修', credits:3, urgent:true },
+  { name:'計算機網路', cat:'資工 必選', credits:3, urgent:true },
+  { name:'軟體工程', cat:'資工 必選', credits:3 },
+  { name:'機率論', cat:'數學 必修', credits:3, overlap:true },
+  { name:'微分方程', cat:'數學 必修', credits:3 },
+  { name:'人工智慧', cat:'AI 學程進階', credits:3, urgent:true },
+];
+document.getElementById('deficit-list').innerHTML = deficits.map(d =>
+  `<li class="flex items-center justify-between py-2.5 first:pt-0 last:pb-0">
+     <div>
+       <p class="text-sm font-medium">${d.name}</p>
+       <p class="text-[11px]" style="color: var(--text-muted)">${d.cat} · ${d.credits} 學分${d.overlap?' · 可抵免':''}</p>
+     </div>
+     ${d.urgent ? `<span class="badge" style="background: var(--danger-100); color: var(--danger-600)">急</span>` : `<span class="text-xs" style="color: var(--text-soft)">→</span>`}
+   </li>`).join('');
+</script>
+</body>
+</html>

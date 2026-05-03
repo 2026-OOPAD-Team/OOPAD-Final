@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="zh-Hant" data-primary="blue" data-accent="amber" data-radius="medium">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>NTNU CourseHub · Design Canvas</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="styles/tokens.css"/>
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+<style>
+  :root { --dc-canvas-bg: #f0eee9; --dc-iframe-bg: #fff; --dc-grid-color: rgba(0,0,0,.06); }
+  [data-theme="dark"] { --dc-canvas-bg: #0b0d12; --dc-iframe-bg: #181b22; --dc-grid-color: rgba(255,255,255,.04); }
+  body { background: var(--dc-canvas-bg); }
+  .iframe-board { width: 100%; height: 100%; border: 0; display: block; background: var(--dc-iframe-bg); border-radius: var(--radius); }
+  /* dc-card border in dark so artboards lift off canvas */
+  [data-theme="dark"] .dc-card { box-shadow: 0 1px 3px rgba(0,0,0,.5), 0 8px 24px rgba(0,0,0,.35) !important; }
+  [data-theme="dark"] .dc-labeltext { color: #cdd1da; }
+  [data-theme="dark"] .dc-labeltext:hover { background: rgba(255,255,255,.06) !important; }
+  [data-theme="dark"] .dc-grip:hover { background: rgba(255,255,255,.08) !important; }
+  [data-theme="dark"] .dc-grip svg { color: #8a91a0; }
+  [data-theme="dark"] h2, [data-theme="dark"] h3 { color: #ecedf0; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel" src="design-canvas.jsx"></script>
+<script type="text/babel" src="tweaks-panel.jsx"></script>
+<script type="text/babel">
+const { useState, useEffect } = React;
+
+const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
+  "primary": "blue",
+  "accent": "amber",
+  "radius": "soft",
+  "showHotmap": false,
+  "density": "compact",
+  "dark": true
+}/*EDITMODE-END*/;
+
+function Frame({ src, w, h }) {
+  return <iframe className="iframe-board" src={src} style={{ width: w, height: h }}/>;
+}
+
+function App() {
+  const [tweaks, setTweak] = useTweaks(TWEAK_DEFAULTS);
+
+  // Apply theme tokens to iframes via document attributes (each iframe loads tokens.css)
+  // We need to push attributes into each iframe's <html> element.
+  useEffect(() => {
+    const apply = (el) => {
+      el.dataset.primary = tweaks.primary;
+      el.dataset.accent = tweaks.accent;
+      el.dataset.radius = tweaks.radius;
+      el.dataset.density = tweaks.density;
+      el.dataset.hotmap = tweaks.showHotmap ? 'on' : 'off';
+      el.dataset.theme = tweaks.dark ? 'dark' : 'light';
+    };
+    apply(document.documentElement);
+    document.body.style.background = tweaks.dark ? '#0e1320' : '';
+    document.querySelectorAll('iframe.iframe-board').forEach(f => {
+      try { const d = f.contentDocument && f.contentDocument.documentElement; if (d) apply(d); } catch (e) {}
+    });
+  }, [tweaks]);
+
+  // Re-apply on iframe load
+  useEffect(() => {
+    const handler = (e) => {
+      if (e.target.tagName === 'IFRAME') {
+        try {
+          const d = e.target.contentDocument.documentElement;
+          d.dataset.primary = tweaks.primary;
+          d.dataset.accent = tweaks.accent;
+          d.dataset.radius = tweaks.radius;
+          d.dataset.density = tweaks.density;
+          d.dataset.hotmap = tweaks.showHotmap ? 'on' : 'off';
+          d.dataset.theme = tweaks.dark ? 'dark' : 'light';
+        } catch (e) {}
+      }
+    };
+    document.addEventListener('load', handler, true);
+    return () => document.removeEventListener('load', handler, true);
+  }, [tweaks]);
+
+  return (
+    <>
+      <DesignCanvas title="NTNU CourseHub · 師大選課平台">
+        <DCSection id="brand" title="00 · 設計系統">
+          <DCArtboard id="ds" label="Design System · Tokens · Components" width={1440} height={2400}>
+            <Frame src="pages/design-system.html" w={1440} h={2400}/>
+          </DCArtboard>
+        </DCSection>
+
+        <DCSection id="desktop-core" title="01 · 核心流程 (桌面)">
+          <DCArtboard id="d-search" label="P1 · 課程搜尋" width={1440} height={1100}>
+            <Frame src="pages/search.html" w={1440} h={1100}/>
+          </DCArtboard>
+          <DCArtboard id="d-detail" label="P14 · 課程詳情 + 評價" width={1440} height={1400}>
+            <Frame src="pages/course-detail.html" w={1440} h={1400}/>
+          </DCArtboard>
+          <DCArtboard id="d-planner" label="P3 · 課表編輯 (主畫面)" width={1440} height={1100}>
+            <Frame src="pages/planner.html" w={1440} h={1100}/>
+          </DCArtboard>
+          <DCArtboard id="d-compare" label="P4 · 方案並排比較" width={1440} height={1100}>
+            <Frame src="pages/planner-compare.html" w={1440} h={1100}/>
+          </DCArtboard>
+          <DCArtboard id="d-grad" label="P10 · 畢業規劃儀表板" width={1440} height={1300}>
+            <Frame src="pages/graduation.html" w={1440} h={1300}/>
+          </DCArtboard>
+          <DCArtboard id="d-batch" label="P6 · 批次加入候選池" width={1440} height={1100}>
+            <Frame src="pages/batch-add.html" w={1440} h={1100}/>
+          </DCArtboard>
+          <DCArtboard id="d-conflict" label="P7 · 衝堂偵測 + 替代方案" width={1440} height={1300}>
+            <Frame src="pages/conflict-resolver.html" w={1440} h={1300}/>
+          </DCArtboard>
+          <DCArtboard id="d-teacher" label="P8 · 教師檔案頁" width={1440} height={1500}>
+            <Frame src="pages/teacher-profile.html" w={1440} h={1500}/>
+          </DCArtboard>
+          <DCArtboard id="d-dept" label="P9 · 系所開課總覽" width={1440} height={1700}>
+            <Frame src="pages/dept-catalog.html" w={1440} h={1700}/>
+          </DCArtboard>
+          <DCArtboard id="d-credit" label="P11 · 學分試算抵免" width={1440} height={1400}>
+            <Frame src="pages/credit-transfer.html" w={1440} h={1400}/>
+          </DCArtboard>
+          <DCArtboard id="d-write" label="P13 · 撰寫評價" width={1440} height={1700}>
+            <Frame src="pages/write-review.html" w={1440} h={1700}/>
+          </DCArtboard>
+          <DCArtboard id="d-reviews" label="P12 · 評價瀏覽" width={1440} height={1300}>
+            <Frame src="pages/reviews.html" w={1440} h={1300}/>
+          </DCArtboard>
+          <DCArtboard id="d-myschedules" label="P5 · 我的方案集" width={1440} height={1100}>
+            <Frame src="pages/my-schedules.html" w={1440} h={1100}/>
+          </DCArtboard>
+          <DCArtboard id="d-home" label="P0 · 首頁 / 儀表板" width={1440} height={1100}>
+            <Frame src="pages/home.html" w={1440} h={1100}/>
+          </DCArtboard>
+        </DCSection>
+
+        <DCSection id="mobile" title="02 · 行動版 (iOS)">
+          <DCArtboard id="m-search" label="P1 · 搜尋" width={390} height={844}>
+            <Frame src="pages/search-m.html" w={390} h={844}/>
+          </DCArtboard>
+          <DCArtboard id="m-detail" label="P14 · 課程詳情" width={390} height={844}>
+            <Frame src="pages/course-detail-m.html" w={390} h={844}/>
+          </DCArtboard>
+          <DCArtboard id="m-planner" label="P3 · 課表編輯" width={390} height={844}>
+            <Frame src="pages/planner-m.html" w={390} h={844}/>
+          </DCArtboard>
+          <DCArtboard id="m-compare" label="P4 · 並排比較 (滑卡)" width={390} height={844}>
+            <Frame src="pages/compare-m.html" w={390} h={844}/>
+          </DCArtboard>
+          <DCArtboard id="m-grad" label="P10 · 畢業規劃" width={390} height={844}>
+            <Frame src="pages/graduation-m.html" w={390} h={844}/>
+          </DCArtboard>
+          <DCArtboard id="m-batch" label="P6 · 批次加入" width={390} height={844}>
+            <Frame src="pages/batch-add-m.html" w={390} h={844}/>
+          </DCArtboard>
+          <DCArtboard id="m-conflict" label="P7 · 衝堂解決" width={390} height={844}>
+            <Frame src="pages/conflict-resolver-m.html" w={390} h={844}/>
+          </DCArtboard>
+          <DCArtboard id="m-teacher" label="P8 · 教師檔案" width={390} height={844}>
+            <Frame src="pages/teacher-profile-m.html" w={390} h={844}/>
+          </DCArtboard>
+          <DCArtboard id="m-dept" label="P9 · 系所開課" width={390} height={844}>
+            <Frame src="pages/dept-catalog-m.html" w={390} h={844}/>
+          </DCArtboard>
+          <DCArtboard id="m-credit" label="P11 · 學分抵免" width={390} height={844}>
+            <Frame src="pages/credit-transfer-m.html" w={390} h={844}/>
+          </DCArtboard>
+          <DCArtboard id="m-write" label="P13 · 撰寫評價" width={390} height={844}>
+            <Frame src="pages/write-review-m.html" w={390} h={844}/>
+          </DCArtboard>
+        </DCSection>
+      </DesignCanvas>
+
+      <TweaksPanel title="Tweaks">
+        <TweakSection title="外觀模式">
+          <TweakToggle
+            value={tweaks.dark}
+            onChange={v => setTweak('dark', v)}
+            label="暗色模式"
+          />
+        </TweakSection>
+
+        <TweakSection title="主題色 Primary">
+          <TweakRadio
+            label=""
+            value={tweaks.primary}
+            onChange={v => setTweak('primary', v)}
+            options={[
+              { value: 'blue', label: '師大藍' },
+              { value: 'green', label: '青草綠' },
+              { value: 'plum', label: '紫梅' },
+              { value: 'slate', label: '石板' }
+            ]}
+          />
+        </TweakSection>
+
+        <TweakSection title="強調色 Accent">
+          <TweakRadio
+            label=""
+            value={tweaks.accent}
+            onChange={v => setTweak('accent', v)}
+            options={[
+              { value: 'amber', label: '琥珀黃' },
+              { value: 'coral', label: '珊瑚紅' },
+              { value: 'teal', label: '青藍' }
+            ]}
+          />
+        </TweakSection>
+
+        <TweakSection title="圓角 Radius">
+          <TweakRadio
+            label=""
+            value={tweaks.radius}
+            onChange={v => setTweak('radius', v)}
+            options={[
+              { value: 'sharp', label: '銳利' },
+              { value: 'medium', label: '中等' },
+              { value: 'soft', label: '柔和' }
+            ]}
+          />
+        </TweakSection>
+
+        <TweakSection title="資訊密度">
+          <TweakRadio
+            label=""
+            value={tweaks.density}
+            onChange={v => setTweak('density', v)}
+            options={[
+              { value: 'comfortable', label: '舒適' },
+              { value: 'compact', label: '緊湊' }
+            ]}
+          />
+        </TweakSection>
+
+        <TweakSection title="課表熱區圖層" subtitle="顯示同學課表的時段熱度疊加">
+          <TweakToggle
+            value={tweaks.showHotmap}
+            onChange={v => setTweak('showHotmap', v)}
+            label="顯示 Hotmap"
+          />
+        </TweakSection>
+
+        <div style={{ padding: '8px 0', fontSize: 11, color: 'var(--text-soft)', lineHeight: 1.6 }}>
+          <p>💡 <strong>提示</strong></p>
+          <p>· 拖曳畫板可重新排序</p>
+          <p>· 雙擊畫板進入全螢幕</p>
+          <p>· 滑鼠滾輪縮放 / 拖曳平移</p>
+        </div>
+      </TweaksPanel>
+    </>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>
