@@ -30,3 +30,4 @@ staticfiles/
 # Project
 .env
 .env.local
+.docs-local/
