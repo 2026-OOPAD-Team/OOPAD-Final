@@ -1,3 +1,42 @@
+"""Persistence layer for core domain entities.
+
+These ORM rows are NOT the source of truth — they are persistence shadows
+of domain objects in `domain/core/`. The conversion lives in services.py.
+"""
 from django.db import models
 
-# Create your models here.
+
+class TeacherRecord(models.Model):
+    name = models.CharField(max_length=64)
+    email = models.EmailField(unique=True)
+    department = models.CharField(max_length=16)
+    title = models.CharField(max_length=32)
+
+    def __str__(self) -> str:
+        return f"{self.name} {self.title}"
+
+
+class CourseRecord(models.Model):
+    code = models.CharField(max_length=16, unique=True)
+    name = models.CharField(max_length=128)
+    credits = models.PositiveSmallIntegerField()
+    teacher = models.ForeignKey(TeacherRecord, on_delete=models.PROTECT)
+    category = models.CharField(
+        max_length=16,
+        choices=[("required", "必修"), ("elective", "選修"), ("ge", "通識")],
+    )
+    prereq_codes = models.JSONField(default=list, blank=True)
+    timeslots = models.JSONField(default=list, blank=True)
+
+    def __str__(self) -> str:
+        return f"{self.code} {self.name}"
+
+
+class StudentRecord(models.Model):
+    student_id = models.CharField(max_length=16, unique=True)
+    name = models.CharField(max_length=64)
+    department = models.CharField(max_length=16)
+    grade = models.PositiveSmallIntegerField()
+
+    def __str__(self) -> str:
+        return f"{self.student_id} {self.name}"
