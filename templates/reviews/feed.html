@@ -25,7 +25,6 @@
 {% block extra_scripts %}
 <script src="{% static 'js/mock-data.js' %}"></script>
 <script>
-window.renderNav('reviews', '#nav-bar');
 
 function rating(label, val) {
   const color = val >= 4 ? 'var(--success-500)' : val >= 3 ? 'var(--accent-500)' : 'var(--danger-500)';
