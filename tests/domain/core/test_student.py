@@ -44,3 +44,25 @@ def test_total_credits_sums_enrolled(teacher: Teacher, slot_mon_3: TimeSlot) -> 
     )
     s.enroll(c1)
     assert s.total_credits == 3
+
+
+def test_drop_removes_enrolled_course(teacher: Teacher, slot_mon_3: TimeSlot) -> None:
+    s = _student()
+    c = RequiredCourse(
+        code="CSIE2030", name="資料結構", credits=3,
+        timeslots=(slot_mon_3,), prereqs=(), teacher=teacher,
+    )
+    s.enroll(c)
+    s.drop(c)
+    assert c not in s.enrolled_courses
+
+
+def test_drop_no_op_when_not_enrolled(teacher: Teacher, slot_mon_3: TimeSlot) -> None:
+    s = _student()
+    c = RequiredCourse(
+        code="CSIE2030", name="資料結構", credits=3,
+        timeslots=(slot_mon_3,), prereqs=(), teacher=teacher,
+    )
+    # Drop without prior enroll should not raise
+    s.drop(c)
+    assert s.enrolled_courses == []
