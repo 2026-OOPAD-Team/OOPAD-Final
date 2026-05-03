@@ -1,0 +1,90 @@
+{% extends "base_mobile.html" %}
+{% load static %}
+{% block title %}課程資訊編輯 · NTNU CourseHub{% endblock %}
+{% block mobile_title %}作業系統 · CSIE3110{% endblock %}
+{% block extra_head %}
+<style>
+  .role-strip { height: 28px; background: linear-gradient(90deg, #6b21a8, #9333ea); color: white; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; gap: 6px; }
+  .form-section { padding: 14px 12px; border-bottom: 1px solid var(--border); }
+  .form-label { font-size: 11px; color: var(--text-muted); display: block; margin-bottom: 4px; font-weight: 500; }
+  .unsaved { font-size: 10px; color: var(--accent-700); font-weight: 600; white-space: nowrap; }
+  .chip-tag { display:inline-flex; align-items:center; gap:4px; padding:3px 7px; background:var(--primary-100); color:var(--primary-700); border-radius:4px; font-size:11px; font-weight:500; white-space: nowrap; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="role-strip">
+  <span>👨‍🏫 教師端</span><span style="opacity:.7">|</span><span>編輯模式</span>
+</div>
+<div class="flex items-center px-3 py-2 gap-2" style="border-bottom: 1px solid var(--border)">
+  <p class="text-[10.5px]" style="color:var(--text-muted)">113-1 · 林教授</p>
+  <span class="unsaved ml-auto">●未儲存</span>
+</div>
+
+<div class="form-section">
+  <label class="form-label">課程名稱</label>
+  <input class="form-input w-full" value="作業系統"/>
+  <label class="form-label" style="margin-top:8px">英文名稱</label>
+  <input class="form-input w-full" value="Operating Systems"/>
+</div>
+
+<div class="form-section">
+  <label class="form-label">課程簡介</label>
+  <textarea class="form-input w-full" rows="4" style="font-family:inherit; resize:vertical">介紹現代作業系統核心概念：行程、執行緒、排程、記憶體管理、檔案系統與並行控制。透過撰寫 xv6 模組強化實作能力。</textarea>
+  <p class="text-[10.5px] mt-1" style="color:var(--text-muted)">86 / 500 字</p>
+</div>
+
+<div class="form-section">
+  <label class="form-label">先修建議</label>
+  <div class="flex flex-wrap gap-1.5 mb-2">
+    <span class="chip-tag">資料結構 ×</span>
+    <span class="chip-tag">系統程式設計 ×</span>
+    <span class="chip-tag">計算機組織 ×</span>
+  </div>
+  <button class="btn btn-secondary btn-sm">+ 新增先修</button>
+</div>
+
+<div class="form-section">
+  <label class="form-label">評分方式</label>
+  <div class="space-y-2">
+    <div class="flex items-center gap-2">
+      <input class="form-input flex-1" value="期中考"/>
+      <input class="form-input" style="width:70px" value="25%"/>
+    </div>
+    <div class="flex items-center gap-2">
+      <input class="form-input flex-1" value="期末考"/>
+      <input class="form-input" style="width:70px" value="30%"/>
+    </div>
+    <div class="flex items-center gap-2">
+      <input class="form-input flex-1" value="作業 (4 次)"/>
+      <input class="form-input" style="width:70px" value="30%"/>
+    </div>
+    <div class="flex items-center gap-2">
+      <input class="form-input flex-1" value="課堂參與"/>
+      <input class="form-input" style="width:70px" value="15%"/>
+    </div>
+  </div>
+  <p class="text-[10.5px] mt-2" style="color:var(--success-600); font-weight:500">✓ 總計 100%</p>
+</div>
+
+<div class="form-section">
+  <label class="form-label">課程屬性</label>
+  <div class="space-y-1.5 text-[12.5px]">
+    <label class="flex items-center gap-2"><input type="checkbox" checked/> 程式作業多</label>
+    <label class="flex items-center gap-2"><input type="checkbox" checked/> 期末專題</label>
+    <label class="flex items-center gap-2"><input type="checkbox"/> 點名計分</label>
+    <label class="flex items-center gap-2"><input type="checkbox"/> 開放旁聽</label>
+  </div>
+</div>
+
+<div class="form-section" style="border:none">
+  <label class="form-label">教科書</label>
+  <input class="form-input w-full mb-2" value="Operating System Concepts (10th ed.)"/>
+  <p class="text-[11px]" style="color:var(--text-muted)">最後編輯：3 天前</p>
+</div>
+
+<div class="flex gap-2 p-3" style="border-top: 1px solid var(--border); background: var(--bg-elevated);">
+  <button class="btn btn-ghost flex-1">取消</button>
+  <button class="btn btn-secondary flex-1">儲存草稿</button>
+  <button class="btn btn-primary flex-1">發布</button>
+</div>
+{% endblock %}

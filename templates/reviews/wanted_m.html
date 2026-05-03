@@ -1,0 +1,66 @@
+{% extends "base_mobile.html" %}
+{% load static %}
+{% block title %}徵文榜 · NTNU CourseHub{% endblock %}
+{% block mobile_title %}徵文榜{% endblock %}
+{% block extra_head %}
+<style>
+  .seg { display:flex; gap:4px; padding:3px; background:var(--bg-subtle); border-radius:8px; margin-bottom:12px; }
+  .seg button { flex:1; padding:6px 4px; border-radius:6px; font-size:11.5px; color:var(--text-muted); }
+  .seg button[data-on="true"] { background:var(--bg-elevated); color:var(--text); box-shadow:var(--shadow-1); font-weight:600; }
+  .bounty { background:var(--accent-50); border:1px dashed rgba(217,119,6,.4); padding:8px 10px; border-radius:6px; }
+  [data-theme="dark"] .bounty { background:rgba(245,158,11,.1); border-color:rgba(245,158,11,.4); }
+  .pts { display:inline-flex; align-items:center; gap:3px; padding:2px 7px; border-radius:999px; background:var(--accent-500); color:white; font-size:11px; font-weight:600; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="p-3">
+  <div class="bounty mb-3">
+    <p class="text-[12px] font-semibold" style="color:var(--accent-700)">寫一篇高品質心得 → 得 50–200 點</p>
+    <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">點數可解鎖匿名評論、課綱比較等進階功能。</p>
+  </div>
+
+  <div class="seg">
+    <button data-on="true">熱門徵文</button>
+    <button data-on="false">最高賞金</button>
+    <button data-on="false">我的修課</button>
+  </div>
+
+  <p class="text-[11px] font-semibold mb-2 px-1" style="color:var(--text-muted)">大家最想看的 (本週)</p>
+  <div id="rows" class="space-y-2"></div>
+</div>
+{% endblock %}
+{% block extra_scripts %}
+<script>
+document.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.seg button').forEach(x => x.dataset.on='false');
+  b.dataset.on='true';
+});
+const rows = [
+  { n:'高等微積分 (二)', t:'劉教授', sem:'113-1', want:142, pts:200, last:'2 年前', hot:true, mine:false },
+  { n:'量子計算導論',   t:'陳教授', sem:'113-1', want:98,  pts:180, last:'從未',  hot:true, mine:false },
+  { n:'分散式系統',     t:'張副教授', sem:'113-1', want:76, pts:150, last:'1 年前', hot:false, mine:true },
+  { n:'自然語言處理',   t:'王副教授', sem:'113-1', want:64, pts:120, last:'1 年前', hot:false, mine:false },
+  { n:'統計學習',       t:'吳教授', sem:'113-1', want:58,  pts:100, last:'2 年前', hot:false, mine:false },
+  { n:'人機介面設計',   t:'趙教授', sem:'113-1', want:43,  pts:80,  last:'從未',  hot:false, mine:false },
+];
+document.getElementById('rows').innerHTML = rows.map(r => `
+  <a class="app-card app-card-hover p-3 block">
+    <div class="flex items-start justify-between gap-2">
+      <div class="flex-1">
+        <div class="flex items-center gap-1.5">
+          <p class="text-[13.5px] font-semibold">${r.n}</p>
+          ${r.hot?`<span style="background:var(--danger-100); color:var(--danger-600); padding:0px 5px; border-radius:3px; font-size:10px">🔥</span>`:''}
+          ${r.mine?`<span style="background:var(--primary-100); color:var(--primary-700); padding:0px 5px; border-radius:3px; font-size:9.5px; font-weight:600">我修過</span>`:''}
+        </div>
+        <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">${r.t} · ${r.sem} · 最近評論：${r.last}</p>
+      </div>
+      <span class="pts">${r.pts}</span>
+    </div>
+    <div class="flex items-center justify-between mt-2 text-[11px]">
+      <span style="color:var(--text-muted)"><strong style="color:var(--text)">${r.want}</strong> 人徵求</span>
+      <span style="color:var(--accent-700); font-weight:600">→ 我來寫</span>
+    </div>
+  </a>
+`).join('');
+</script>
+{% endblock %}

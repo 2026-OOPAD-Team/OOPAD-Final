@@ -1,5 +1,170 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}四年預排 · NTNU CourseHub{% endblock %}
+{% block extra_head %}
+<style>
+  .term-col { display: flex; flex-direction: column; min-height: 700px; }
+  .term-head { padding: 10px 12px; background: var(--bg-subtle); border: 1px solid var(--border); border-bottom: 0; border-top-left-radius: var(--radius); border-top-right-radius: var(--radius); }
+  .term-body { flex: 1; padding: 8px; background: var(--bg-elevated); border: 1px solid var(--border); border-bottom-left-radius: var(--radius); border-bottom-right-radius: var(--radius); display: flex; flex-direction: column; gap: 6px; position: relative; }
+  .course-chip { padding: 7px 9px; border-radius: 6px; font-size: 11.5px; cursor: grab; line-height: 1.3; position: relative; }
+  .course-chip:hover { transform: translateY(-1px); box-shadow: var(--shadow-sm); }
+  .course-chip[data-locked="true"] { opacity: .8; }
+  .course-chip .meta { font-size: 10px; opacity: .75; margin-top: 1px; display: block; font-family: var(--font-mono); }
+  .term-done { background: var(--bg-subtle); }
+  .term-current { box-shadow: 0 0 0 2px var(--primary-500); }
+</style>
+{% endblock %}
 {% block content %}
-{% include "components/_stub_card.html" with uc="UC-9" owner="張呈義" desc="四年預排 — 8 學期 timeline + 預測開課" %}
+<div class="px-6 py-5" style="max-width: 1700px; margin: 0 auto;">
+  <div class="flex items-baseline justify-between mb-1">
+    <h1 class="text-[22px] font-bold tracking-tight">四年預排</h1>
+    <span class="text-xs font-mono" style="color: var(--text-muted)">N3 · UC-9</span>
+  </div>
+  <p class="text-sm mb-4" style="color: var(--text-muted)">把每一門課拖到合適的學期；先修課以細線連接相依關係。</p>
+
+  <div class="flex items-center justify-between mb-4">
+    <div class="flex items-center gap-4 text-[13px]">
+      <span><span style="color: var(--text-muted)">累計學分</span> <strong style="font-variant-numeric: tabular-nums; font-size: 16px">100</strong> <span style="color: var(--text-soft)">/ 128</span></span>
+      <span style="color: var(--border-strong)">·</span>
+      <span><span style="color: var(--text-muted)">必修</span> <strong>42/48</strong></span>
+      <span><span style="color: var(--text-muted)">必選</span> <strong>18/24</strong></span>
+      <span><span style="color: var(--text-muted)">選修</span> <strong>24/30</strong></span>
+      <span><span style="color: var(--text-muted)">通識</span> <strong>16/26</strong></span>
+    </div>
+    <div class="flex items-center gap-2">
+      <button class="btn btn-secondary btn-sm">匯入歷年成績</button>
+      <button class="btn btn-secondary btn-sm">檢查先修</button>
+      <button class="btn btn-primary btn-sm">儲存預排</button>
+    </div>
+  </div>
+
+  <div class="flex items-center gap-3 mb-3 text-[11.5px]" style="color: var(--text-muted)">
+    <span class="inline-flex items-center gap-1.5"><span class="course-c0" style="display:inline-block; width:10px; height:10px; border-radius:2px;"></span>必修</span>
+    <span class="inline-flex items-center gap-1.5"><span class="course-c2" style="display:inline-block; width:10px; height:10px; border-radius:2px;"></span>必選</span>
+    <span class="inline-flex items-center gap-1.5"><span class="course-c3" style="display:inline-block; width:10px; height:10px; border-radius:2px;"></span>選修</span>
+    <span class="inline-flex items-center gap-1.5"><span class="course-c1" style="display:inline-block; width:10px; height:10px; border-radius:2px;"></span>通識</span>
+    <span style="color: var(--border-strong)">·</span>
+    <span class="inline-flex items-center gap-1.5"><span style="display:inline-block; width:18px; height:1.5px; background: var(--accent-500);"></span>先修依賴</span>
+  </div>
+
+  <div style="position: relative;">
+    <svg id="prereq-svg" style="position: absolute; inset: 0; pointer-events: none; z-index: 5; width: 100%; height: 100%;"></svg>
+    <div class="grid gap-2.5" style="grid-template-columns: repeat(8, 1fr);" id="terms"></div>
+  </div>
+</div>
+{% endblock %}
+{% block extra_scripts %}
+<script>
+const terms = [
+  { name:'大一上', credits:18, status:'done', cs:[
+    {n:'微積分(一)', m:'MATH1001', c:0},
+    {n:'計算機概論', m:'CSIE1001', c:0},
+    {n:'普通物理', m:'PHYS1001', c:0},
+    {n:'國文', m:'CHIN1001', c:1},
+    {n:'英文', m:'ENGL1001', c:1},
+    {n:'體育', m:'PE1001', c:1},
+  ]},
+  { name:'大一下', credits:18, status:'done', cs:[
+    {n:'微積分(二)', m:'MATH1002', c:0},
+    {n:'程式設計', m:'CSIE1002', c:0, anchor:'cs1'},
+    {n:'線性代數', m:'MATH2010', c:0},
+    {n:'普物實驗', m:'PHYS1002', c:0},
+    {n:'英文(二)', m:'ENGL1002', c:1},
+    {n:'通識:藝術', m:'GEAI', c:1},
+  ]},
+  { name:'大二上', credits:17, status:'done', cs:[
+    {n:'資料結構', m:'CSIE2110', c:0, anchor:'ds-out'},
+    {n:'離散數學', m:'CSIE2030', c:0},
+    {n:'機率論', m:'MATH2030', c:0},
+    {n:'物件導向', m:'CSIE2050', c:2},
+    {n:'通識:人文', m:'GEPH', c:1},
+    {n:'體育', m:'PE2001', c:1},
+  ]},
+  { name:'大二下', credits:16, status:'current', cs:[
+    {n:'演算法', m:'CSIE2120', c:0, anchor:'algo-in', locked:true},
+    {n:'計算機組織', m:'CSIE2200', c:0},
+    {n:'微分方程', m:'MATH2040', c:2},
+    {n:'數位邏輯', m:'CSIE2210', c:0},
+    {n:'通識:社會', m:'GESS', c:1},
+  ]},
+  { name:'大三上', credits:15, status:'planned', cs:[
+    {n:'作業系統', m:'CSIE3110', c:0},
+    {n:'計算機網路', m:'CSIE3220', c:0},
+    {n:'軟體工程', m:'CSIE3140', c:3},
+    {n:'資料庫系統', m:'CSIE3210', c:3},
+    {n:'通識:自然', m:'GENS', c:1},
+  ]},
+  { name:'大三下', credits:15, status:'planned', cs:[
+    {n:'機器學習', m:'CSIE3170', c:3, anchor:'ml-in'},
+    {n:'計算機圖學', m:'CSIE4520', c:3},
+    {n:'編譯器', m:'CSIE3300', c:0},
+    {n:'人工智慧', m:'CSIE4130', c:3},
+    {n:'通識:藝術', m:'GEAI2', c:1},
+  ]},
+  { name:'大四上', credits:12, status:'planned', cs:[
+    {n:'畢業專題(一)', m:'CSIE4900', c:2},
+    {n:'分散式系統', m:'CSIE4280', c:3},
+    {n:'進階機器學習', m:'CSIE5430', c:3, anchor:'ml-out'},
+    {n:'資訊安全', m:'CSIE4310', c:3},
+  ]},
+  { name:'大四下', credits:9, status:'planned', cs:[
+    {n:'畢業專題(二)', m:'CSIE4901', c:2},
+    {n:'深度學習', m:'CSIE5440', c:3},
+    {n:'自然語言處理', m:'CSIE5450', c:3},
+  ]},
+];
+
+const html = terms.map(t => {
+  const statusBadge = t.status==='done' ? '<span class="badge" style="background:var(--success-500); color:#fff">已修</span>'
+    : t.status==='current' ? '<span class="badge" style="background:var(--primary-700); color:#fff">本學期</span>'
+    : '';
+  return `<div class="term-col">
+    <div class="term-head">
+      <div class="flex items-baseline justify-between">
+        <p class="text-[13px] font-semibold">${t.name}</p>
+        ${statusBadge}
+      </div>
+      <p class="text-[10.5px] mt-0.5" style="color: var(--text-muted); font-family: var(--font-mono);">${t.cs.length} 門 · ${t.credits} 學分</p>
+    </div>
+    <div class="term-body ${t.status==='done'?'term-done':''} ${t.status==='current'?'term-current':''}">
+      ${t.cs.map(c => `<div class="course-chip course-c${c.c}" data-anchor="${c.anchor||''}" data-locked="${!!c.locked}">
+        <span class="font-medium">${c.n}</span>
+        <span class="meta">${c.m}${c.locked?' · 🔒':''}</span>
+      </div>`).join('')}
+      <div style="border: 1.5px dashed var(--border-strong); border-radius: 6px; padding: 8px; text-align: center; font-size: 11px; color: var(--text-soft); margin-top: auto;">+ 拖入課程</div>
+    </div>
+  </div>`;
+}).join('');
+document.getElementById('terms').innerHTML = html;
+
+requestAnimationFrame(() => {
+  const svg = document.getElementById('prereq-svg');
+  const root = svg.parentElement.getBoundingClientRect();
+  svg.setAttribute('width', root.width);
+  svg.setAttribute('height', root.height);
+  function pos(anchor, side='right') {
+    const el = document.querySelector(`[data-anchor="${anchor}"]`);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { x: side==='right' ? r.right - root.left : r.left - root.left,
+             y: r.top + r.height/2 - root.top };
+  }
+  const pairs = [
+    ['cs1', 'ds-out'],
+    ['ds-out', 'algo-in'],
+    ['algo-in', 'ml-in'],
+    ['ml-in', 'ml-out'],
+  ];
+  let svgHtml = '';
+  pairs.forEach(([a,b]) => {
+    const A = pos(a, 'right'), B = pos(b, 'left');
+    if (!A || !B) return;
+    const dx = (B.x - A.x) * 0.45;
+    svgHtml += `<path d="M ${A.x} ${A.y} C ${A.x+dx} ${A.y}, ${B.x-dx} ${B.y}, ${B.x} ${B.y}" stroke="var(--accent-500)" stroke-width="1.5" fill="none" stroke-dasharray="3 3" opacity="0.75"/>`;
+    svgHtml += `<circle cx="${A.x}" cy="${A.y}" r="3" fill="var(--accent-500)"/>`;
+    svgHtml += `<circle cx="${B.x}" cy="${B.y}" r="3" fill="var(--accent-500)"/>`;
+  });
+  svg.innerHTML = svgHtml;
+});
+</script>
 {% endblock %}

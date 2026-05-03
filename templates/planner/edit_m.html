@@ -1,0 +1,88 @@
+{% extends "base_mobile.html" %}
+{% load static %}
+{% block title %}課表編輯 · NTNU CourseHub{% endblock %}
+{% block mobile_title %}方案 B · 平衡型{% endblock %}
+{% block extra_head %}
+<style>
+  .htab { padding: 8px 14px; font-size: 12.5px; color: var(--text-muted); border-bottom: 2px solid transparent; }
+  .htab[data-active="true"] { color: var(--primary-700); border-bottom-color: var(--primary-700); }
+  [data-theme="dark"] .htab[data-active="true"] { color: #cfe1f5; border-bottom-color: #6996c8; }
+  .hist-row { display: flex; gap: 8px; padding: 8px 12px; }
+  .hist-row[data-current="true"] { background: var(--primary-50); }
+  [data-theme="dark"] .hist-row[data-current="true"] { background: rgba(96,150,210,.14); }
+  .hist-dot { width: 8px; height: 8px; border-radius:999px; background: var(--border-strong); margin-top: 5px; flex-shrink: 0; }
+  .hist-row[data-action="add"] .hist-dot { background: var(--success-500); }
+  .hist-row[data-action="remove"] .hist-dot { background: var(--danger-500); }
+  .hist-row[data-current="true"] .hist-dot { background: var(--primary-700); box-shadow: 0 0 0 3px var(--primary-100); }
+</style>
+{% endblock %}
+{% block content %}
+<div class="flex" style="border-bottom: 1px solid var(--border); background: var(--bg-elevated);">
+  <div class="htab" data-active="true">課表</div>
+  <div class="htab">歷史 (10)</div>
+  <div class="flex-1"></div>
+  <div class="px-3 self-center text-[11px]" style="color: var(--text-muted)">17 學分 · <span style="color:var(--success-600)">無衝堂</span></div>
+</div>
+
+<div class="p-3">
+  <div style="display:grid; grid-template-columns: 28px repeat(5, 1fr); gap: 0; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--bg-elevated);">
+    <div class="p-1 text-center text-[10px] font-semibold" style="background: var(--bg-subtle); color: var(--text-muted)"></div>
+    <div class="p-1 text-center text-[10px] font-semibold" style="background: var(--bg-subtle); color: var(--text-muted)">一</div>
+    <div class="p-1 text-center text-[10px] font-semibold" style="background: var(--bg-subtle); color: var(--text-muted)">二</div>
+    <div class="p-1 text-center text-[10px] font-semibold" style="background: var(--bg-subtle); color: var(--text-muted)">三</div>
+    <div class="p-1 text-center text-[10px] font-semibold" style="background: var(--bg-subtle); color: var(--text-muted)">四</div>
+    <div class="p-1 text-center text-[10px] font-semibold" style="background: var(--bg-subtle); color: var(--text-muted)">五</div>
+  </div>
+  <div id="grid-body"></div>
+
+  <p class="text-[12px] mt-3 mb-1.5 font-semibold">編輯歷史時間軸</p>
+  <div class="app-card" style="padding: 4px 0">
+    <div id="hist"></div>
+  </div>
+</div>
+{% endblock %}
+{% block extra_scripts %}
+<script>
+const periods = ['2','3','4','5','6','7','8','9'];
+const blocks = {
+  '2-1': {n:'離散', c:1}, '2-3': {n:'離散', c:1}, '2-2': {n:'資料結構', c:0},
+  '3-1': {n:'離散', c:1}, '3-3': {n:'離散', c:1}, '3-2': {n:'資料結構', c:0},
+  '5-1': {n:'演算', c:2}, '5-3': {n:'演算', c:2}, '5-4': {n:'線代', c:3},
+  '6-1': {n:'演算', c:2}, '6-3': {n:'演算', c:2}, '6-4': {n:'線代', c:3},
+  '7-3': {n:'藝術', c:4}, '7-4': {n:'線代', c:3},
+  '8-3': {n:'藝術', c:4},
+};
+let html = '';
+periods.forEach(p => {
+  html += `<div class="p-1 text-center text-[10px] font-semibold" style="background: var(--bg-subtle); color: var(--text-muted); border-top: 1px solid var(--border); border-right: 1px solid var(--border);">${p}</div>`;
+  for (let d = 1; d <= 5; d++) {
+    const b = blocks[p+'-'+d];
+    html += `<div style="border-top: 1px solid var(--border); border-right: 1px solid var(--border); min-height: 30px; padding: 2px;">${b?`<div class="course-c${b.c}" style="font-size:9px;font-weight:600;padding:2px 3px;border-radius:3px;height:100%; line-height:1.1;">${b.n}</div>`:''}</div>`;
+  }
+});
+document.getElementById('grid-body').innerHTML = `<div style="display:grid; grid-template-columns: 28px repeat(5,1fr); border:1px solid var(--border); border-top:0; border-radius: 0 0 var(--radius) var(--radius); overflow:hidden; background: var(--bg-elevated);">${html}</div>`;
+
+const history = [
+  { t:'14:14', a:'加入 藝術與生活', d:'2 學分', action:'add', current:true },
+  { t:'14:12', a:'加入 離散數學', d:'CSIE2030', action:'add' },
+  { t:'14:11', a:'加入 線性代數', d:'MATH1010', action:'add' },
+  { t:'14:10', a:'移除 機器學習', d:'與演算法衝堂', action:'remove' },
+  { t:'14:08', a:'加入 機器學習', d:'CSIE3170', action:'add' },
+  { t:'14:06', a:'加入 演算法概論', d:'CSIE2120', action:'add' },
+  { t:'14:05', a:'加入 資料結構', d:'CSIE2110', action:'add' },
+  { t:'14:02', a:'建立方案 B', d:'從方案 A 複製', action:'add' },
+];
+document.getElementById('hist').innerHTML = history.map(h => `
+  <div class="hist-row" data-current="${!!h.current}" data-action="${h.action}">
+    <div class="hist-dot"></div>
+    <div class="flex-1 min-w-0">
+      <div class="flex items-baseline gap-2">
+        <p class="text-[12.5px] font-medium">${h.a}</p>
+        ${h.current?'<span class="badge" style="background:var(--primary-700); color:#fff">目前</span>':''}
+      </div>
+      <p class="text-[10.5px]" style="color: var(--text-muted)">${h.d} · <span style="font-family: var(--font-mono)">${h.t}</span></p>
+    </div>
+  </div>
+`).join('');
+</script>
+{% endblock %}

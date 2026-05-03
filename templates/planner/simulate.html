@@ -1,5 +1,129 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}選課模擬 · NTNU CourseHub{% endblock %}
+{% block extra_head %}
+<style>
+  .prob-bar { height: 8px; border-radius: 999px; background: var(--bg-subtle); position: relative; overflow: hidden; }
+  .prob-fill { height: 100%; border-radius: 999px; transition: width .3s; }
+  .prob-fill.high { background: var(--success-500); }
+  .prob-fill.mid { background: var(--accent-500); }
+  .prob-fill.low { background: var(--danger-500); }
+  .row-grid { display: grid; grid-template-columns: 24px 80px 1fr 60px 220px 1fr 80px; gap: 14px; align-items: center; padding: 12px 14px; border-top: 1px solid var(--border); font-size: 13px; }
+</style>
+{% endblock %}
 {% block content %}
-{% include "components/_stub_card.html" with uc="UC-14" owner="黃以謙" desc="登記選課模擬 — 預估選到機率" %}
+<div class="max-w-[1400px] mx-auto px-6 py-5">
+  <div class="flex items-baseline justify-between mb-1">
+    <h1 class="text-[22px] font-bold tracking-tight">登記選課模擬</h1>
+    <span class="text-xs font-mono" style="color: var(--text-muted)">N5 · UC-14</span>
+  </div>
+  <p class="text-sm mb-4" style="color: var(--text-muted)">用過去 6 學期同課實際登記資料，估算每門課的選到機率。模擬結果僅供參考。</p>
+
+  <div class="grid gap-5" style="grid-template-columns: 360px 1fr;">
+    <aside>
+      <div class="app-card p-4">
+        <div class="flex items-baseline justify-between mb-3">
+          <p class="text-[14px] font-semibold">想登記的課程 (8)</p>
+          <button class="btn btn-ghost btn-sm">+ 加入</button>
+        </div>
+        <div class="space-y-2" id="cand"></div>
+        <div class="mt-3 pt-3 text-[12px] flex items-center justify-between" style="border-top: 1px solid var(--border)">
+          <span style="color: var(--text-muted)">合計：23 學分</span>
+          <span style="color: var(--accent-600)">超出上限 25 學分</span>
+        </div>
+      </div>
+
+      <div class="app-card p-4 mt-3">
+        <p class="text-[12px] font-semibold mb-2" style="color: var(--text-muted); letter-spacing: .04em">模擬參數</p>
+        <div class="space-y-2.5 text-[12.5px]">
+          <div class="flex justify-between"><span>我的年級</span><strong>大三</strong></div>
+          <div class="flex justify-between"><span>主修系所</span><strong>資工系</strong></div>
+          <div class="flex justify-between"><span>累積系排</span><strong>15%</strong></div>
+          <div class="flex justify-between"><span>歷史資料範圍</span><strong>110-1 ~ 112-2</strong></div>
+        </div>
+        <button class="btn btn-secondary w-full mt-3 btn-sm">調整參數</button>
+      </div>
+    </aside>
+
+    <main class="min-w-0">
+      <div class="app-card overflow-hidden">
+        <div class="px-4 py-3 flex items-baseline justify-between" style="border-bottom: 1px solid var(--border)">
+          <p class="text-[14px] font-semibold">機率估算結果</p>
+          <div class="flex items-center gap-2 text-[11px]" style="color: var(--text-muted)">
+            <span class="inline-flex items-center gap-1"><span style="width:8px; height:8px; background: var(--success-500); border-radius:999px"></span>高 (≥70%)</span>
+            <span class="inline-flex items-center gap-1"><span style="width:8px; height:8px; background: var(--accent-500); border-radius:999px"></span>中 (40-70%)</span>
+            <span class="inline-flex items-center gap-1"><span style="width:8px; height:8px; background: var(--danger-500); border-radius:999px"></span>低 (&lt;40%)</span>
+          </div>
+        </div>
+        <div style="display: grid; grid-template-columns: 24px 80px 1fr 60px 220px 1fr 80px; gap: 14px; padding: 8px 14px; background: var(--bg-subtle); font-size: 11px; color: var(--text-muted); letter-spacing: .04em; font-weight: 600;">
+          <div></div><div>課號</div><div>課程</div><div class="text-right">學分</div><div>選到機率</div><div>說明</div><div class="text-right">操作</div>
+        </div>
+        <div id="rows"></div>
+      </div>
+
+      <div class="app-card p-4 mt-3" style="background: var(--primary-50); border-color: rgba(58,97,144,.25);">
+        <div class="flex items-start gap-3">
+          <span style="color: var(--primary-700)" id="info-i"></span>
+          <div class="flex-1">
+            <p class="text-[13px] font-semibold">建議</p>
+            <p class="text-[12.5px] mt-1" style="color: var(--text-muted); line-height: 1.6;">
+              「機器學習」目前僅 18% 機率，建議補登 <strong>分散式系統</strong> 或 <strong>計算機網路</strong> 作為後備；
+              「藝術與生活」95% 幾乎一定登到，可放心；總體建議減少 1 門高風險課，避免初選 0 門的風險。
+            </p>
+          </div>
+          <button class="btn btn-primary btn-sm">套用建議</button>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+{% endblock %}
+{% block extra_scripts %}
+<script>
+document.getElementById('info-i').innerHTML = window.icon('info','w-5 h-5');
+
+const courses = [
+  { id:'CSIE3170', n:'機器學習導論', t:'李教授', cr:3, prob:18, k:'low',  cap:120, hist:'過去 3 學期超募 250%；非主修錄取 5%', grade:'限大三、四', cat:'熱門選修' },
+  { id:'CSIE4130', n:'人工智慧',     t:'李教授', cr:3, prob:32, k:'low',  cap:100, hist:'去年超募 180%；資工系優先', grade:'限大三、四', cat:'熱門選修' },
+  { id:'CSIE3210', n:'資料庫系統',   t:'郭教授', cr:3, prob:55, k:'mid',  cap:80,  hist:'去年同分時取系排前 60%', grade:'資工系', cat:'選修' },
+  { id:'CSIE3110', n:'作業系統',     t:'林教授', cr:3, prob:88, k:'high', cap:90,  hist:'必修，系上幾乎全收', grade:'資工系大三', cat:'必修' },
+  { id:'CSIE3220', n:'計算機網路',   t:'吳教授', cr:3, prob:74, k:'high', cap:70,  hist:'去年初選 95% 系內錄取', grade:'資工系', cat:'必選' },
+  { id:'CSIE3140', n:'軟體工程',     t:'周副教授', cr:3, prob:62, k:'mid', cap:60, hist:'人數穩定，較少超募', grade:'資工系', cat:'選修' },
+  { id:'GEAI1001', n:'藝術與生活',   t:'蘇老師', cr:2, prob:95, k:'high', cap:50,  hist:'通識 · 五輪後幾乎都收滿', grade:'通識', cat:'通識' },
+  { id:'GEMU1004', n:'流行音樂賞析', t:'柯老師', cr:2, prob:42, k:'mid',  cap:60,  hist:'熱門通識，三輪內滿', grade:'通識', cat:'通識' },
+];
+
+document.getElementById('cand').innerHTML = courses.map(c => `
+  <div class="flex items-center gap-2 p-2 rounded" style="background: var(--bg-subtle)">
+    <span class="text-[10.5px] font-mono" style="color: var(--text-muted); min-width: 64px;">${c.id}</span>
+    <span class="text-[12.5px] font-medium flex-1">${c.n}</span>
+    <span class="text-[11px]" style="color: var(--text-muted)">${c.cr}</span>
+    <button class="text-[11px]" style="color: var(--text-soft)">×</button>
+  </div>
+`).join('');
+
+document.getElementById('rows').innerHTML = courses.map((c,i) => `
+  <div class="row-grid" style="${i%2 ? 'background: var(--bg-elevated)' : ''}">
+    <span style="color: var(--text-soft); font-size: 11px;">${i+1}</span>
+    <span class="font-mono text-[11.5px]" style="color: var(--text-muted)">${c.id}</span>
+    <div>
+      <p class="font-medium">${c.n}</p>
+      <p class="text-[11px]" style="color: var(--text-muted)">${c.t} · ${c.cat}</p>
+    </div>
+    <span class="text-right" style="font-variant-numeric: tabular-nums">${c.cr}</span>
+    <div>
+      <div class="flex items-center gap-2">
+        <div class="prob-bar flex-1"><div class="prob-fill ${c.k}" style="width: ${c.prob}%"></div></div>
+        <span class="font-semibold text-[13px]" style="font-variant-numeric: tabular-nums; min-width: 36px;">${c.prob}%</span>
+      </div>
+    </div>
+    <div class="text-[11.5px]" style="color: var(--text-muted); line-height: 1.4;">
+      <span style="color: var(--text)">${c.grade}</span> · ${c.hist}
+    </div>
+    <div class="text-right">
+      <button class="btn btn-ghost btn-sm">詳情</button>
+    </div>
+  </div>
+`).join('');
+</script>
 {% endblock %}

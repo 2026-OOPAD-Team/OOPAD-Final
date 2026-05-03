@@ -1,0 +1,75 @@
+{% extends "base_mobile.html" %}
+{% load static %}
+{% block title %}課表主題 · NTNU CourseHub{% endblock %}
+{% block mobile_title %}課表主題{% endblock %}
+{% block extra_head %}
+<style>
+  .preview { aspect-ratio: 4/3; border-radius: 8px; overflow: hidden; position: relative; border: 1px solid var(--border); }
+  .preview .grid { display:grid; grid-template-columns: repeat(5,1fr); grid-template-rows: 16px repeat(5,1fr); height:100%; gap:1px; padding:1px; background:rgba(0,0,0,.04); }
+  .preview .grid > * { background: var(--c-cell, #fff); }
+  .preview .h { background: var(--c-h, #f6f6f6); }
+  .blk { background: var(--c-blk, #d9e2eb) !important; }
+  .blk2 { background: var(--c-blk2, #e0d5c2) !important; }
+  .blk3 { background: var(--c-blk3, #d4dfd0) !important; }
+  .seg { display:flex; gap:4px; padding:3px; background:var(--bg-subtle); border-radius:8px; margin-bottom:10px; }
+  .seg button { flex:1; padding:6px 4px; border-radius:6px; font-size:11px; color:var(--text-muted); }
+  .seg button[data-on="true"] { background:var(--bg-elevated); color:var(--text); box-shadow:var(--shadow-1); font-weight:600; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="p-3">
+  <div class="seg">
+    <button data-on="true">免費</button>
+    <button data-on="false">點數兌換</button>
+    <button data-on="false">付費</button>
+    <button data-on="false">我的</button>
+  </div>
+
+  <div class="grid grid-cols-2 gap-2.5" id="grid"></div>
+</div>
+{% endblock %}
+{% block extra_scripts %}
+<script>
+document.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.seg button').forEach(x => x.dataset.on='false');
+  b.dataset.on='true';
+});
+const themes = [
+  { n:'學院經典', d:'預設藍 / 米色', cell:'#fafbfc', h:'#eef2f7', blk:'#3a6190', blk2:'#d97706', blk3:'#5e7a4a', tag:'使用中', free:true },
+  { n:'墨韻',     d:'宋朝書畫',     cell:'#f6f1e6', h:'#ddd1b8', blk:'#3a3a3a', blk2:'#8b5a2b', blk3:'#6b6b3f', free:true },
+  { n:'青瓷',     d:'冷色調瓷器釉', cell:'#eef4ee', h:'#d4dfd0', blk:'#5e7a4a', blk2:'#7a8c8c', blk3:'#4a6e6e', free:true },
+  { n:'夜讀',     d:'深色護眼',     cell:'#1f2228', h:'#2a2e36', blk:'#6996c8', blk2:'#f5c563', blk3:'#7ec48a', free:true },
+  { n:'霓虹東京', d:'80s synthwave', cell:'#1a1224', h:'#2a1c3a', blk:'#ff4d8d', blk2:'#3ee6f5', blk3:'#a35cf5', pts:120 },
+  { n:'森林書房', d:'木質暖色系',   cell:'#faf6ee', h:'#e8dcc4', blk:'#4a5d3a', blk2:'#a06d3e', blk3:'#7a4a2c', pts:80 },
+  { n:'手繪筆記', d:'插畫風格',     cell:'#fffaf0', h:'#fff2d6', blk:'#e84a4a', blk2:'#3a8a8a', blk3:'#d97706', pay:60 },
+  { n:'極簡無印', d:'單色階灰',     cell:'#fafafa', h:'#ededed', blk:'#7a7a7a', blk2:'#9a9a9a', blk3:'#5a5a5a', pay:40 },
+];
+document.getElementById('grid').innerHTML = themes.map(t => `
+  <div class="app-card overflow-hidden">
+    <div class="preview" style="--c-cell:${t.cell}; --c-h:${t.h}; --c-blk:${t.blk}; --c-blk2:${t.blk2}; --c-blk3:${t.blk3}">
+      <div class="grid">
+        <div class="h"></div><div class="h"></div><div class="h"></div><div class="h"></div><div class="h"></div>
+        ${Array.from({length:25}).map((_,i) => {
+          if(i===0||i===6||i===11) return '<div class="blk"></div>';
+          if(i===2||i===8) return '<div class="blk2"></div>';
+          if(i===14||i===17) return '<div class="blk3"></div>';
+          return '<div></div>';
+        }).join('')}
+      </div>
+    </div>
+    <div class="p-2.5">
+      <div class="flex items-center gap-1.5">
+        <p class="text-[12.5px] font-semibold">${t.n}</p>
+        ${t.tag?`<span style="background:var(--success-100); color:var(--success-700); padding:0px 5px; border-radius:3px; font-size:9.5px; font-weight:600">${t.tag}</span>`:''}
+      </div>
+      <p class="text-[10.5px] mt-0.5" style="color:var(--text-muted)">${t.d}</p>
+      <div class="mt-1.5">
+        ${t.free?'<span class="text-[10.5px] font-semibold" style="color:var(--success-600)">免費</span>':''}
+        ${t.pts?`<span class="text-[10.5px] font-semibold" style="color:var(--accent-700)">${t.pts} 點</span>`:''}
+        ${t.pay?`<span class="text-[10.5px] font-semibold" style="color:var(--primary-700)">NT$${t.pay}</span>`:''}
+      </div>
+    </div>
+  </div>
+`).join('');
+</script>
+{% endblock %}

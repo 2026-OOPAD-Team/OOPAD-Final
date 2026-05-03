@@ -1,5 +1,131 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}徵文榜 · NTNU CourseHub{% endblock %}
+{% block extra_head %}
+<style>
+  .rank-row { display: grid; grid-template-columns: 56px 1fr 90px 80px 110px; gap: 14px; align-items: center; padding: 14px 16px; border-top: 1px solid var(--border); cursor: pointer; transition: background .12s; }
+  .rank-row:hover { background: var(--bg-hover); }
+  .rank-num { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text-muted); width: 40px; text-align: center; }
+  .rank-row[data-top="true"] .rank-num { color: var(--accent-600); }
+  .heat-bar { width: 64px; height: 5px; background: var(--bg-subtle); border-radius: 999px; overflow: hidden; }
+  .heat-fill { height: 100%; background: var(--accent-500); border-radius: 999px; }
+  .expanded { background: var(--bg-subtle); padding: 0 16px 16px 70px; border-top: 1px solid var(--border); display: none; }
+  .expanded[data-open="true"] { display: block; }
+  .quote-mini { padding: 10px 12px; background: var(--bg-elevated); border-radius: 8px; border: 1px solid var(--border); font-size: 12.5px; line-height: 1.55; margin-top: 8px; }
+  .quote-mini::before { content: '\201C'; color: var(--accent-500); font-size: 22px; vertical-align: -6px; margin-right: 4px; }
+</style>
+{% endblock %}
 {% block content %}
-{% include "components/_stub_card.html" with uc="UC-13" owner="TBD（待分配）" desc="徵文榜 — 缺乏評價的課程社群驅動" %}
+<div class="max-w-[1280px] mx-auto px-6 py-5">
+  <div class="flex items-baseline justify-between mb-1">
+    <h1 class="text-[22px] font-bold tracking-tight">徵文榜</h1>
+    <span class="text-xs font-mono" style="color: var(--text-muted)">N9 · UC-13</span>
+  </div>
+  <p class="text-sm mb-4" style="color: var(--text-muted)">最多人想看心得、卻還沒有人寫的課程。寫一篇即可獲得 <strong style="color: var(--accent-700)">A+ 徽章 ×2</strong>。</p>
+
+  <div class="app-card p-3 mb-3">
+    <div class="flex items-center gap-2 flex-wrap">
+      <div class="flex gap-1.5 mr-3">
+        <span class="chip chip-active">全部</span>
+        <span class="chip">資工</span>
+        <span class="chip">通識</span>
+        <span class="chip">數學</span>
+        <span class="chip">商管</span>
+      </div>
+      <div class="h-6" style="border-left: 1px solid var(--border)"></div>
+      <select class="form-input text-[12.5px]" style="width: 130px;">
+        <option>本學期</option>
+        <option>近 2 學期</option>
+        <option>全部時間</option>
+      </select>
+      <select class="form-input text-[12.5px]" style="width: 130px;">
+        <option>排序：徵文人數</option>
+        <option>排序：開課時間</option>
+      </select>
+      <div class="ml-auto flex items-center gap-2">
+        <span class="text-[12px]" style="color: var(--text-muted)">共 <strong>20</strong> 門</span>
+        <button class="btn btn-secondary btn-sm">+ 我也想徵文</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid gap-3 mb-4" style="grid-template-columns: repeat(3, 1fr);" id="top3"></div>
+
+  <div class="app-card overflow-hidden">
+    <div style="display: grid; grid-template-columns: 56px 1fr 90px 80px 110px; gap: 14px; padding: 10px 16px; background: var(--bg-subtle); font-size: 11px; color: var(--text-muted); letter-spacing: .04em; font-weight: 600;">
+      <div class="text-center">#</div>
+      <div>課程</div>
+      <div class="text-right">徵文人數</div>
+      <div class="text-right">熱度</div>
+      <div class="text-right">操作</div>
+    </div>
+    <div id="list"></div>
+  </div>
+
+  <div class="text-center mt-4">
+    <button class="btn btn-secondary">查看更多 (還有 12 門)</button>
+  </div>
+</div>
+{% endblock %}
+{% block extra_scripts %}
+<script>
+const items = [
+  { r:1, n:'機器學習導論', code:'CSIE3170', t:'林軒田', cat:'資工', cnt:8, term:'113-1', wants:['想知道作業強度','想看給分','跟周志成老師比哪個好','上課要不要錄影','需要多少先備','期末專題形式','能不能當零基礎修','期中難度'] },
+  { r:2, n:'藝術與生活',   code:'GEAI1001', t:'蘇老師', cat:'通識', cnt:7, term:'113-1', wants:['營養分嗎','要交作業嗎','點名嚴格嗎'] },
+  { r:3, n:'演算法',       code:'CSIE3160', t:'郭大維', cat:'資工', cnt:6, term:'113-1', wants:['作業有多硬','期末考形式','考古題夠用嗎'] },
+  { r:4, n:'資料結構',     code:'CSIE3150', t:'林守德', cat:'資工', cnt:5, term:'113-1' },
+  { r:5, n:'流行音樂賞析', code:'GEMU1004', t:'柯銘豪', cat:'通識', cnt:5, term:'113-1' },
+  { r:6, n:'計算機網路',   code:'CSIE3220', t:'吳和庭', cat:'資工', cnt:4, term:'113-1' },
+  { r:7, n:'微積分(一)',   code:'MATH1010', t:'王金龍', cat:'數學', cnt:4, term:'113-1' },
+  { r:8, n:'近代物理',     code:'PHYS2002', t:'朱士維', cat:'通識', cnt:3, term:'113-1' },
+];
+const max = 8;
+
+document.getElementById('top3').innerHTML = items.slice(0,3).map((it,i) => `
+  <div class="app-card p-4" style="background: ${['linear-gradient(135deg, var(--accent-50), var(--bg-elevated))','linear-gradient(135deg, var(--primary-50), var(--bg-elevated))','var(--bg-elevated)'][i]};">
+    <div class="flex items-baseline gap-2 mb-1">
+      <span style="font-size: 28px; font-weight: 700; color: ${['var(--accent-600)','var(--primary-700)','var(--text-soft)'][i]}; font-variant-numeric: tabular-nums">#${it.r}</span>
+      <span class="badge" style="background: var(--bg-subtle)">${it.cat}</span>
+      <span class="ml-auto text-[11px] font-mono" style="color: var(--text-muted)">${it.code}</span>
+    </div>
+    <h3 class="text-[16px] font-semibold mt-2">${it.n}</h3>
+    <p class="text-[11.5px]" style="color: var(--text-muted)">${it.t} · ${it.term}</p>
+    <div class="flex items-baseline gap-2 mt-3">
+      <span class="text-[24px] font-bold" style="font-variant-numeric: tabular-nums">${it.cnt}</span>
+      <span class="text-[11px]" style="color: var(--text-muted)">人在等心得</span>
+    </div>
+    <button class="btn btn-primary w-full mt-3 btn-sm">我來寫 (+2 A+ 徽章)</button>
+  </div>
+`).join('');
+
+document.getElementById('list').innerHTML = items.slice(3).map(it => `
+  <div>
+    <div class="rank-row" data-top="${it.r <= 5}" onclick="this.parentElement.querySelector('.expanded').dataset.open = this.parentElement.querySelector('.expanded').dataset.open === 'true' ? 'false' : 'true'">
+      <span class="rank-num">${it.r}</span>
+      <div>
+        <div class="flex items-baseline gap-2">
+          <span class="text-[10.5px] font-mono" style="color: var(--text-muted)">${it.code}</span>
+          <span class="badge" style="background: var(--bg-subtle); font-size: 10px">${it.cat}</span>
+        </div>
+        <p class="text-[14px] font-medium mt-0.5">${it.n}</p>
+        <p class="text-[11px]" style="color: var(--text-muted)">${it.t} · ${it.term}</p>
+      </div>
+      <div class="text-right">
+        <p class="text-[18px] font-bold" style="font-variant-numeric: tabular-nums">${it.cnt}</p>
+        <p class="text-[10px]" style="color: var(--text-muted)">人徵文</p>
+      </div>
+      <div class="flex justify-end">
+        <div class="heat-bar"><div class="heat-fill" style="width: ${(it.cnt/max)*100}%"></div></div>
+      </div>
+      <div class="text-right">
+        <button class="btn btn-secondary btn-sm" onclick="event.stopPropagation()">我來寫</button>
+      </div>
+    </div>
+    <div class="expanded">
+      <p class="text-[12px] mt-3 mb-1" style="color: var(--text-muted)">徵文者的訴求 (${it.wants?.length || it.cnt} 條)</p>
+      ${(it.wants || ['想知道修課心得','想看給分狀況','想知道作業負擔']).map(w=>`<div class="quote-mini">${w}</div>`).join('')}
+    </div>
+  </div>
+`).join('');
+</script>
 {% endblock %}

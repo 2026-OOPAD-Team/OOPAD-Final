@@ -1,5 +1,187 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}課程資訊編輯 · NTNU CourseHub{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/timeslot-grid.css' %}"/>
+<style>
+  .form-section { padding: 20px 24px; border-bottom: 1px solid var(--border); }
+  .form-section:last-child { border-bottom: 0; }
+  .field-label { font-size: 12px; color: var(--text-muted); font-weight: 600; letter-spacing: .03em; margin-bottom: 6px; display: block;}
+  .field-help { font-size: 11px; color: var(--text-muted); margin-top: 4px;}
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px;}
+  .save-bar { position: sticky; bottom: 0; background: var(--bg-elevated); border-top: 1px solid var(--border); padding: 12px 24px; display: flex; align-items: center; gap: 12px; z-index: 10;}
+  .teacher-banner { background: linear-gradient(90deg, var(--accent-50), var(--bg-elevated)); border: 1px solid rgba(217,144,30,.3); padding: 10px 16px; border-radius: var(--radius); font-size: 12.5px;}
+</style>
+{% endblock %}
 {% block content %}
-{% include "components/_stub_card.html" with uc="UC-18" owner="周星瑀" desc="課程資訊編輯" %}
+<div class="max-w-[1200px] mx-auto px-6 py-5">
+  <div class="teacher-banner mb-3">🎓 <strong>教師端</strong> · 你正在編輯由你開設的課程；學生看到的版本將同步更新。</div>
+
+  <div class="flex items-baseline justify-between mb-1">
+    <div>
+      <p class="text-[11px] font-mono mb-0.5" style="color: var(--text-muted)">CSIE3170 · 113-1</p>
+      <h1 class="text-[22px] font-bold tracking-tight">機器學習導論</h1>
+    </div>
+    <div class="flex items-baseline gap-3">
+      <span class="text-xs font-mono" style="color: var(--text-muted)">N12 · UC-18</span>
+      <span class="badge" style="background: var(--success-50); color: var(--success-700)">● 自動儲存於 14:32</span>
+    </div>
+  </div>
+  <div class="flex gap-2 mt-3 mb-4 text-[13px]" style="border-bottom: 1px solid var(--border)">
+    <button class="px-3 py-2 font-medium" style="border-bottom: 2px solid var(--primary-500); color: var(--primary-700)">基本資訊</button>
+    <button class="px-3 py-2" style="color: var(--text-muted)">課綱 / 進度</button>
+    <button class="px-3 py-2" style="color: var(--text-muted)">評分方式</button>
+    <button class="px-3 py-2" style="color: var(--text-muted)">學生名單 (95)</button>
+    <button class="px-3 py-2" style="color: var(--text-muted)">公告歷史</button>
+  </div>
+
+  <div class="app-card overflow-hidden">
+    <!-- Section 1: 課名/課號 -->
+    <div class="form-section">
+      <h2 class="text-[15px] font-semibold mb-4">課程名稱</h2>
+      <div class="grid-2">
+        <div>
+          <label class="field-label">中文課名 *</label>
+          <input class="form-input w-full" value="機器學習導論"/>
+        </div>
+        <div>
+          <label class="field-label">英文課名 *</label>
+          <input class="form-input w-full" value="Introduction to Machine Learning"/>
+        </div>
+        <div>
+          <label class="field-label">課號</label>
+          <input class="form-input w-full" value="CSIE3170" style="font-family: var(--font-mono); background: var(--bg-subtle);" readonly/>
+          <p class="field-help">課號由系辦核發，無法自行修改</p>
+        </div>
+        <div>
+          <label class="field-label">學分數 *</label>
+          <input class="form-input w-full" type="number" value="3"/>
+        </div>
+      </div>
+    </div>
+
+    <!-- Section 2: TimeSlot Grid -->
+    <div class="form-section">
+      <h2 class="text-[15px] font-semibold mb-1">上課時間</h2>
+      <p class="text-[12px] mb-4" style="color: var(--text-muted)">點選 / 拖曳框格設定時段；右鍵清除單格、Shift + 右鍵清除全部。</p>
+      <div class="grid-2 items-start">
+        <div>
+          <div id="ts-mount"></div>
+        </div>
+        <div>
+          <label class="field-label">教室 *</label>
+          <input class="form-input w-full" value="資電大樓 R104"/>
+          <label class="field-label mt-3">已選時段摘要</label>
+          <div class="space-y-1.5" id="ts-summary"></div>
+
+          <label class="field-label mt-3">適用週次</label>
+          <select class="form-input w-full">
+            <option>第 1-18 週 (全學期)</option>
+            <option>第 1-9 週 (上半學期)</option>
+            <option>自訂...</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <!-- Section 3: 修課上限 / 加簽 -->
+    <div class="form-section">
+      <h2 class="text-[15px] font-semibold mb-4">修課人數與加簽</h2>
+      <div class="grid grid-cols-3 gap-4">
+        <div>
+          <label class="field-label">修課上限 *</label>
+          <input class="form-input w-full" type="number" value="80"/>
+        </div>
+        <div>
+          <label class="field-label">本系保留名額</label>
+          <input class="form-input w-full" type="number" value="60"/>
+        </div>
+        <div>
+          <label class="field-label">外系開放</label>
+          <input class="form-input w-full" type="number" value="20"/>
+        </div>
+      </div>
+      <label class="field-label mt-4">加簽規則</label>
+      <div class="space-y-2 text-[13px]">
+        <label class="flex items-center gap-2"><input type="radio" name="addrule" checked/>不接受加簽</label>
+        <label class="flex items-center gap-2"><input type="radio" name="addrule"/>第一週課堂上發放加簽單，依出席順序</label>
+        <label class="flex items-center gap-2"><input type="radio" name="addrule"/>第一週前以 e-mail 申請，提供成績單與動機</label>
+        <label class="flex items-center gap-2"><input type="radio" name="addrule"/>系統抽籤 (人數超過上限時)</label>
+      </div>
+    </div>
+
+    <!-- Section 4: 教師聯絡 -->
+    <div class="form-section">
+      <h2 class="text-[15px] font-semibold mb-4">聯絡與 Office Hours</h2>
+      <div class="grid-2">
+        <div>
+          <label class="field-label">教師 e-mail *</label>
+          <input class="form-input w-full" value="htlin@ntnu.edu.tw" style="font-family: var(--font-mono)"/>
+        </div>
+        <div>
+          <label class="field-label">辦公室</label>
+          <input class="form-input w-full" value="資電大樓 R510"/>
+        </div>
+        <div style="grid-column: 1 / -1;">
+          <label class="field-label">Office Hours</label>
+          <input class="form-input w-full" value="週三 14:00–16:00 · 採預約制 (Calendar 連結見公告)"/>
+        </div>
+      </div>
+    </div>
+
+    <!-- Section 5: 課程描述 -->
+    <div class="form-section">
+      <h2 class="text-[15px] font-semibold mb-1">課程描述</h2>
+      <p class="text-[12px] mb-3" style="color: var(--text-muted)">支援 Markdown 語法 · 將顯示於學生課程詳情頁。</p>
+      <textarea class="form-input w-full" rows="8" style="font-family: var(--font-mono); font-size: 12.5px; line-height: 1.6;">## 課程目標
+本課程介紹機器學習的基礎理論與實作，內容涵蓋：
+
+- **監督式學習**：線性迴歸、邏輯迴歸、SVM
+- **非監督式學習**：K-Means、PCA
+- **深度學習入門**：神經網路、CNN
+
+## 先修課程
+- 線性代數、機率、資料結構
+
+## 教科書
+> *Pattern Recognition and Machine Learning* — Christopher Bishop
+
+修畢本課程後，學生應能...</textarea>
+    </div>
+  </div>
+
+  <!-- Save bar -->
+  <div class="save-bar mt-4 rounded">
+    <span class="text-[12px]" style="color: var(--text-muted)">⌘S 自動儲存 · 上次發佈時間 113-1 學期初 (2024-09-01)</span>
+    <div class="ml-auto flex gap-2">
+      <button class="btn btn-ghost">預覽學生視角</button>
+      <button class="btn btn-secondary">儲存草稿</button>
+      <button class="btn btn-primary">儲存並通知學生 (95 人)</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast (mock) -->
+<div id="toast" class="fixed bottom-6 right-6 px-4 py-3 rounded-lg shadow-lg flex items-center gap-2" style="background: var(--success-700); color: #fff; font-size: 13px; display: none;">
+  <span>✓</span> 已儲存並通知 95 名學生 · <button class="underline">復原</button>
+</div>
+{% endblock %}
+{% block extra_scripts %}
+<script src="{% static 'js/timeslot-grid.js' %}"></script>
+<script>
+const grid = window.TimeSlotGrid({
+  mount: document.getElementById('ts-mount'),
+  selected: [{d:0, p:[3,4]}, {d:2, p:[3,4]}],
+  cellH: 24,
+});
+function refreshSummary() {
+  const sel = grid.getSelected();
+  const days = ['一','二','三','四','五'];
+  const PERIODS = ['1','2','3','4','5','6','7','8','9','10'];
+  const html = sel.map(s => `<div class="text-[12.5px]" style="background: var(--bg-subtle); padding: 6px 10px; border-radius: 6px;">週${days[s.d]} 第 ${s.p.sort((a,b)=>PERIODS.indexOf(a)-PERIODS.indexOf(b)).join(',')} 節</div>`).join('');
+  document.getElementById('ts-summary').innerHTML = html || '<p class="text-[12px]" style="color: var(--text-muted)">尚未選擇</p>';
+}
+refreshSummary();
+setInterval(refreshSummary, 500);
+</script>
 {% endblock %}

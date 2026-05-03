@@ -1,0 +1,66 @@
+{% extends "base_mobile.html" %}
+{% load static %}
+{% block title %}自然語言搜尋 · NTNU CourseHub{% endblock %}
+{% block mobile_title %}自然語言搜尋{% endblock %}
+{% block extra_head %}
+<style>
+  .nl-textarea { width: 100%; min-height: 88px; padding: 12px 14px; font-size: 15px; line-height: 1.5; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius-card); color: var(--text); outline: none; resize: none; }
+  .nl-textarea:focus { border-color: var(--primary-500); box-shadow: var(--shadow-focus); }
+  .filter-out-chip { background: var(--accent-50); border: 1px solid rgba(217,119,6,.35); color: var(--accent-700); }
+  [data-theme="dark"] .filter-out-chip { background: rgba(245,158,11,.16); color: #f5cf85; border-color: rgba(245,158,11,.45); }
+</style>
+{% endblock %}
+{% block content %}
+<div class="p-4">
+  <textarea class="nl-textarea" id="nl">想找週三早上、評分 4 以上的通識課</textarea>
+  <button class="btn btn-primary w-full mt-2" id="go"><span id="go-i"></span>解析並搜尋</button>
+
+  <p class="text-[11px] mt-4 mb-2" style="color: var(--text-muted)">試試：</p>
+  <div class="flex flex-wrap gap-1.5 mb-5">
+    <span class="chip">週三早上的通識</span>
+    <span class="chip">資工選修不要太硬</span>
+    <span class="chip">跟林軒田同領域</span>
+    <span class="chip">A+ 率 30% 以上的程式</span>
+  </div>
+
+  <div class="app-card p-3.5 mb-3" style="background: linear-gradient(180deg, var(--primary-50) 0%, var(--bg-elevated) 100%);">
+    <div class="flex items-center gap-2 mb-2">
+      <span id="sp-i" style="color: var(--accent-600)"></span>
+      <p class="text-[13px] font-semibold">AI 解析結果</p>
+      <span class="text-[10px] font-mono ml-auto" style="color: var(--text-muted)">0.4s</span>
+    </div>
+    <div class="flex flex-wrap gap-1.5">
+      <span class="chip filter-out-chip">週三 1–4 節 ×</span>
+      <span class="chip filter-out-chip">通識 ×</span>
+      <span class="chip filter-out-chip">評分 ≥ 4.0 ×</span>
+      <span class="chip filter-out-chip">負擔 ≤ 3.0 ×</span>
+      <button class="chip" style="border-style: dashed;">+</button>
+    </div>
+  </div>
+
+  <p class="text-[12px] mb-2"><strong>5</strong> 門符合 · <span style="color: var(--text-muted)">已剔除 2 門衝堂</span></p>
+  <div id="results" class="space-y-2.5"></div>
+</div>
+{% endblock %}
+{% block extra_scripts %}
+<script src="{% static 'js/mock-data.js' %}"></script>
+<script>
+document.getElementById('go-i').innerHTML = window.icon('sparkle','w-4 h-4');
+document.getElementById('sp-i').innerHTML = window.icon('sparkle','w-4 h-4');
+
+function card(c) {
+  const slots = MOCK_HELPERS.fmtSlots(c);
+  return `<a href="/reviews/${c.id}/" class="app-card app-card-hover p-3 block">
+    <div class="flex items-start justify-between gap-2">
+      <span class="text-[10.5px] font-mono" style="color:var(--text-muted)">${c.id}</span>
+      ${c.aplus>=30?`<span class="badge badge-aplus">A+ ${c.aplus}%</span>`:''}
+    </div>
+    <p class="font-semibold text-[14px] mt-0.5">${c.name}</p>
+    <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">${c.teacher} · ${c.credits} 學分</p>
+    <p class="text-[11px] mt-1.5" style="color:var(--text-muted)">${slots}</p>
+  </a>`;
+}
+const matches = MOCK.courses.filter(c => c.cat.startsWith('通識') && c.rating.teach >= 4.0 && c.rating.workload <= 3.0).slice(0, 5);
+document.getElementById('results').innerHTML = matches.map(card).join('');
+</script>
+{% endblock %}

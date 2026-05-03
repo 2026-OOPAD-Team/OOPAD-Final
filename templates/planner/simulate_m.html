@@ -1,0 +1,49 @@
+{% extends "base_mobile.html" %}
+{% load static %}
+{% block title %}選課模擬 · NTNU CourseHub{% endblock %}
+{% block mobile_title %}登記選課模擬{% endblock %}
+{% block extra_head %}
+<style>
+  .prob-bar { height: 6px; border-radius: 999px; background: var(--bg-subtle); overflow: hidden; }
+  .pf-h { background: var(--success-500); height:100%; border-radius:999px; }
+  .pf-m { background: var(--accent-500); height:100%; border-radius:999px; }
+  .pf-l { background: var(--danger-500); height:100%; border-radius:999px; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="p-3">
+  <p class="text-[12px] mb-3" style="color: var(--text-muted)">用過去 6 學期資料估算每門課的選到機率。</p>
+
+  <div class="app-card p-3 mb-3" style="background: var(--primary-50); border-color: rgba(58,97,144,.25)">
+    <p class="text-[12px] font-semibold">建議：減 1 門高風險</p>
+    <p class="text-[11px] mt-0.5" style="color: var(--text-muted)">機器學習僅 18%，建議改為分散式系統做後備。</p>
+  </div>
+
+  <div id="rows" class="space-y-2"></div>
+</div>
+{% endblock %}
+{% block extra_scripts %}
+<script>
+const rows = [
+  { id:'CSIE3170', n:'機器學習導論', cr:3, p:18, k:'l', d:'過去 3 學期超募 250%' },
+  { id:'CSIE4130', n:'人工智慧',     cr:3, p:32, k:'l', d:'去年超募 180%' },
+  { id:'CSIE3210', n:'資料庫系統',   cr:3, p:55, k:'m', d:'同分時取系排前 60%' },
+  { id:'CSIE3110', n:'作業系統',     cr:3, p:88, k:'h', d:'必修 · 系上全收' },
+  { id:'CSIE3220', n:'計算機網路',   cr:3, p:74, k:'h', d:'去年初選 95% 錄取' },
+  { id:'CSIE3140', n:'軟體工程',     cr:3, p:62, k:'m', d:'人數穩定' },
+  { id:'GEAI1001', n:'藝術與生活',   cr:2, p:95, k:'h', d:'五輪後皆收滿' },
+  { id:'GEMU1004', n:'流行音樂賞析', cr:2, p:42, k:'m', d:'熱門通識' },
+];
+document.getElementById('rows').innerHTML = rows.map(c => `
+  <div class="app-card p-3">
+    <div class="flex items-baseline justify-between mb-1">
+      <span class="text-[11px] font-mono" style="color:var(--text-muted)">${c.id}</span>
+      <span class="font-bold text-[15px]" style="font-variant-numeric:tabular-nums; color:${c.k==='h'?'var(--success-600)':c.k==='m'?'var(--accent-600)':'var(--danger-600)'}">${c.p}%</span>
+    </div>
+    <p class="text-[13.5px] font-semibold">${c.n} <span class="text-[11px] font-normal" style="color:var(--text-muted)">${c.cr}學分</span></p>
+    <div class="prob-bar mt-2"><div class="pf-${c.k}" style="width:${c.p}%"></div></div>
+    <p class="text-[11px] mt-1.5" style="color:var(--text-muted)">${c.d}</p>
+  </div>
+`).join('');
+</script>
+{% endblock %}

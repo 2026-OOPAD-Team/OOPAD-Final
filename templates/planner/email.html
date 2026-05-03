@@ -1,5 +1,122 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}加簽信模板 · NTNU CourseHub{% endblock %}
+{% block extra_head %}
+<style>
+  .letter { background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius); padding: 28px 32px; font-family: var(--font-tc); line-height: 1.85; font-size: 14px; min-height: 540px; }
+  .letter .subj { font-size: 16px; font-weight: 600; padding-bottom: 12px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
+  .letter mark { background: rgba(217,144,30,.18); color: var(--accent-700); padding: 0 3px; border-radius: 3px; font-weight: 500; }
+  .field-label { font-size: 11px; color: var(--text-muted); letter-spacing: .04em; font-weight: 600; margin-bottom: 6px; display: block; }
+</style>
+{% endblock %}
 {% block content %}
-{% include "components/_stub_card.html" with uc="UC-15" owner="張呈義" desc="加簽信模板 — 一鍵產生 mailto" %}
+<div class="max-w-[1320px] mx-auto px-6 py-5">
+  <div class="flex items-baseline justify-between mb-1">
+    <h1 class="text-[22px] font-bold tracking-tight">加簽信模板</h1>
+    <span class="text-xs font-mono" style="color: var(--text-muted)">N6 · UC-15</span>
+  </div>
+  <p class="text-sm mb-4" style="color: var(--text-muted)">系統依你的學分狀況、選課理由自動生成；可微調語氣、加自訂段落，最後跳轉寄信 App。</p>
+
+  <div class="grid gap-5" style="grid-template-columns: 1fr 380px;">
+    <main class="min-w-0">
+      <div class="flex items-baseline justify-between mb-2">
+        <p class="text-[13px] font-semibold">即時預覽</p>
+        <div class="flex gap-2">
+          <button class="btn btn-ghost btn-sm">複製文字</button>
+          <button class="btn btn-secondary btn-sm">寄送測試到我自己</button>
+        </div>
+      </div>
+
+      <div class="letter">
+        <div class="subj">主旨：<mark>機器學習導論 (CSIE3170)</mark> 加簽申請 — 資工三 <mark>王小明</mark> (<mark>B11005028</mark>)</div>
+
+        <p><mark>林軒田</mark> 老師 您好：</p>
+        <p>學生為資訊工程學系三年級的 <mark>王小明</mark>，學號 <mark>B11005028</mark>。冒昧來信，懇請老師考慮加簽本學期所開設之「<mark>機器學習導論</mark>」（<mark>CSIE3170</mark>，週一 3-4 / 週三 3-4）。</p>
+
+        <p>學生對機器學習領域有強烈興趣，已於上學期修畢「線性代數」（A）、「機率」（A+）、「資料結構」（A+）等先修課程，並於課餘自學完 Andrew Ng 的 ML 課程及讀完一半的《Hands-On ML》。本學期同時修習「演算法」與「最佳化導論」，預期能與本課程有良好銜接。</p>
+
+        <p>由於本門課為學生畢業學程「<mark>AI 學程</mark>」之核心必選，且為下學期「機器學習實作」之先備，若無法於本學期修課，將會延畢一學期。學生目前已修畢學程其他三門必選 (深度學習、最佳化、資料探勘)，僅差此門。</p>
+
+        <p>學生承諾若獲加簽，將完整出席每一堂課、按時繳交所有作業及參與期末專題。如蒙惠允，感激不盡；若名額已滿亦能體諒，期盼下學期能再有機會。</p>
+
+        <p>耑此 順頌</p>
+        <p style="text-indent: 2em;">教安</p>
+
+        <p style="margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--border)">
+          學生 <mark>王小明</mark> 敬上<br/>
+          資訊工程學系三年級 · 學號 <mark>B11005028</mark><br/>
+          <span style="font-family: var(--font-mono); font-size: 12.5px;">b11005028@ntnu.edu.tw · 0912-345-678</span>
+        </p>
+      </div>
+
+      <div class="flex justify-end gap-2 mt-3">
+        <button class="btn btn-ghost btn-sm">下載為 .txt</button>
+        <button class="btn btn-secondary btn-sm">儲存草稿</button>
+        <button class="btn btn-primary">📧 開啟寄信 App</button>
+      </div>
+    </main>
+
+    <aside class="space-y-3" style="position: sticky; top: 12px; align-self: flex-start;">
+      <div class="app-card p-4">
+        <p class="text-[13px] font-semibold mb-3">收件人</p>
+        <label class="field-label">教師</label>
+        <div class="flex items-center gap-2 p-2.5 rounded" style="background: var(--bg-subtle); border: 1px solid var(--border);">
+          <div style="width: 32px; height: 32px; border-radius: 50%; background: var(--primary-500); color: #fff; display:flex; align-items:center; justify-content:center; font-weight: 600;">林</div>
+          <div class="flex-1">
+            <p class="text-[13px] font-medium">林軒田 教授</p>
+            <p class="text-[10.5px] font-mono" style="color: var(--text-muted)">htlin@ntnu.edu.tw</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="app-card p-4">
+        <p class="text-[13px] font-semibold mb-3">課程</p>
+        <div class="p-2.5 rounded" style="background: var(--bg-subtle); border: 1px solid var(--border);">
+          <div class="flex items-baseline gap-2 mb-1">
+            <span class="text-[10.5px] font-mono" style="color: var(--text-muted)">CSIE3170</span>
+            <span class="badge" style="background: var(--accent-100); color: var(--accent-700)">必選</span>
+          </div>
+          <p class="text-[13px] font-medium">機器學習導論</p>
+          <p class="text-[11px]" style="color: var(--text-muted)">週一 3-4、週三 3-4 · 已額滿 95/80</p>
+        </div>
+      </div>
+
+      <div class="app-card p-4">
+        <p class="text-[13px] font-semibold mb-3">語氣 / 模板</p>
+        <div class="grid grid-cols-3 gap-1.5">
+          <button class="btn btn-secondary btn-sm" style="background: var(--primary-100); color: var(--primary-700); border-color: var(--primary-500);">正式</button>
+          <button class="btn btn-ghost btn-sm">親切</button>
+          <button class="btn btn-ghost btn-sm">簡短</button>
+        </div>
+
+        <label class="field-label mt-4">主要訴求</label>
+        <select class="form-input w-full text-[13px]">
+          <option>畢業學程必選 · 不修延畢</option>
+          <option>研究所推甄需要</option>
+          <option>對課程內容有強烈興趣</option>
+        </select>
+
+        <label class="field-label mt-3">提及先修課</label>
+        <div class="flex flex-wrap gap-1.5">
+          <span class="chip chip-active">線性代數 A</span>
+          <span class="chip chip-active">機率 A+</span>
+          <span class="chip chip-active">資料結構 A+</span>
+          <span class="chip">微積分 A</span>
+        </div>
+
+        <label class="field-label mt-3">自訂附言 (可選)</label>
+        <textarea class="form-input w-full text-[12.5px]" rows="3" placeholder="如：曾參加 ML 校外營隊..."></textarea>
+      </div>
+
+      <div class="app-card p-4">
+        <p class="text-[13px] font-semibold mb-2">附件</p>
+        <div class="space-y-1.5 text-[12px]">
+          <label class="flex items-center gap-2"><input type="checkbox" checked/>歷年成績單</label>
+          <label class="flex items-center gap-2"><input type="checkbox"/>學程修課證明</label>
+          <label class="flex items-center gap-2"><input type="checkbox"/>個人簡歷</label>
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
 {% endblock %}

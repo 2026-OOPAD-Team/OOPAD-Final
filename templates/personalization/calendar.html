@@ -1,5 +1,130 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Google Calendar 同步 · NTNU CourseHub{% endblock %}
+{% block extra_head %}
+<style>
+  .timeline { position: relative; padding-left: 24px; }
+  .timeline::before { content:''; position: absolute; left: 8px; top: 6px; bottom: 6px; width: 2px; background: var(--border); }
+  .tl-item { position: relative; padding: 8px 0; }
+  .tl-item::before { content:''; position: absolute; left: -20px; top: 12px; width: 10px; height: 10px; border-radius: 50%; background: var(--bg-elevated); border: 2px solid var(--primary-500); }
+  .tl-item[data-state="error"]::before { border-color: var(--danger-500); }
+  .tl-item[data-state="ok"]::before { background: var(--success-500); border-color: var(--success-500); }
+  .switch { width: 36px; height: 20px; background: var(--bg-subtle); border-radius: 999px; position: relative; cursor: pointer; transition: background .15s; }
+  .switch[data-on="true"] { background: var(--primary-500); }
+  .switch::after { content:''; position: absolute; left: 2px; top: 2px; width: 16px; height: 16px; background: #fff; border-radius: 50%; transition: left .15s; }
+  .switch[data-on="true"]::after { left: 18px; }
+</style>
+{% endblock %}
 {% block content %}
-{% include "components/_stub_card.html" with uc="UC-16" owner="TBD（待分配）" desc="Google Calendar 同步" %}
+<div class="max-w-[1100px] mx-auto px-6 py-5">
+  <div class="flex items-baseline justify-between mb-1">
+    <h1 class="text-[22px] font-bold tracking-tight">Google Calendar 同步</h1>
+    <span class="text-xs font-mono" style="color: var(--text-muted)">N10 · UC-16</span>
+  </div>
+  <p class="text-sm mb-4" style="color: var(--text-muted)">將任意課表方案同步到 Google Calendar；變更時自動更新。</p>
+
+  <div class="app-card p-5 mb-4" style="background: linear-gradient(135deg, var(--success-50), var(--bg-elevated)); border-color: rgba(34,138,82,.3);">
+    <div class="flex items-center gap-4">
+      <div style="width: 56px; height: 56px; background: #fff; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.06); display:flex; align-items:center; justify-content:center;">
+        <svg viewBox="0 0 48 48" width="32" height="32"><rect x="8" y="10" width="32" height="30" rx="3" fill="#4285F4"/><rect x="8" y="10" width="32" height="6" rx="3" fill="#1A73E8"/><circle cx="16" cy="13" r="1.2" fill="#fff"/><circle cx="32" cy="13" r="1.2" fill="#fff"/><text x="24" y="32" text-anchor="middle" fill="#fff" font-size="14" font-weight="700" font-family="sans-serif">31</text></svg>
+      </div>
+      <div class="flex-1">
+        <div class="flex items-center gap-2">
+          <p class="text-[15px] font-semibold">已連結 Google Calendar</p>
+          <span class="badge" style="background: var(--success-500); color: #fff">● 啟用中</span>
+        </div>
+        <p class="text-[12.5px] mt-0.5" style="color: var(--text-soft)">帳號：<strong style="font-family: var(--font-mono); font-weight: 500">lin@ntnu.edu.tw</strong> · 最後同步：<strong>2 分鐘前</strong> · 下次自動同步：6 分鐘後</p>
+      </div>
+      <div class="flex gap-2">
+        <button class="btn btn-secondary btn-sm">立即同步</button>
+        <button class="btn btn-ghost btn-sm" style="color: var(--danger-700)">解除連結</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid gap-4" style="grid-template-columns: 1.5fr 1fr;">
+    <div>
+      <div class="app-card p-4">
+        <div class="flex items-baseline justify-between mb-3">
+          <p class="text-[14px] font-semibold">要同步的課表方案</p>
+          <span class="text-[11px]" style="color: var(--text-muted)">勾選即同步</span>
+        </div>
+        <div class="space-y-2" id="plans"></div>
+      </div>
+
+      <div class="app-card p-4 mt-3">
+        <p class="text-[14px] font-semibold mb-3">同步設定</p>
+        <div class="space-y-3 text-[13px]">
+          <div class="flex items-center justify-between">
+            <div><p>自動同步</p><p class="text-[11px]" style="color: var(--text-muted)">每 8 分鐘檢查一次變更</p></div>
+            <div class="switch" data-on="true"></div>
+          </div>
+          <div class="flex items-center justify-between">
+            <div><p>包含教室位置</p><p class="text-[11px]" style="color: var(--text-muted)">於 Calendar 事件填入地點</p></div>
+            <div class="switch" data-on="true"></div>
+          </div>
+          <div class="flex items-center justify-between">
+            <div><p>提醒：課前 10 分鐘</p></div>
+            <div class="switch" data-on="true"></div>
+          </div>
+          <div class="flex items-center justify-between">
+            <div><p>同步請假 / 停課公告</p><p class="text-[11px]" style="color: var(--text-muted)">自動取消對應事件</p></div>
+            <div class="switch" data-on="false"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="app-card p-4">
+      <div class="flex items-baseline justify-between mb-3">
+        <p class="text-[14px] font-semibold">同步紀錄</p>
+        <button class="btn btn-ghost btn-sm">查看全部</button>
+      </div>
+      <div class="timeline">
+        <div class="tl-item" data-state="ok">
+          <p class="text-[12.5px] font-medium">同步成功</p>
+          <p class="text-[11px]" style="color: var(--text-muted)">2 分鐘前 · 推送 24 個事件 (主方案)</p>
+        </div>
+        <div class="tl-item" data-state="ok">
+          <p class="text-[12.5px] font-medium">新增「機器學習」</p>
+          <p class="text-[11px]" style="color: var(--text-muted)">今天 14:32 · 自動補上 16 個週次事件</p>
+        </div>
+        <div class="tl-item" data-state="error">
+          <p class="text-[12.5px] font-medium" style="color: var(--danger-700)">同步失敗 — Token 過期</p>
+          <p class="text-[11px]" style="color: var(--text-muted)">昨天 23:10 · 已自動重試成功</p>
+        </div>
+        <div class="tl-item" data-state="ok">
+          <p class="text-[12.5px] font-medium">建立日曆「OOPAD - 113-1」</p>
+          <p class="text-[11px]" style="color: var(--text-muted)">3 天前 · 自動建立專屬日曆</p>
+        </div>
+        <div class="tl-item">
+          <p class="text-[12.5px] font-medium">完成 OAuth 授權</p>
+          <p class="text-[11px]" style="color: var(--text-muted)">2025-11-18 · 首次連結</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block extra_scripts %}
+<script>
+const plans = [
+  { name:'主方案 (113-1)', meta:'7 門 · 19 學分 · 已選定', on:true, primary:true },
+  { name:'備案 A · 早八派', meta:'6 門 · 18 學分', on:true },
+  { name:'備案 B · 純假日', meta:'5 門 · 14 學分', on:false },
+];
+document.getElementById('plans').innerHTML = plans.map(p => `
+  <label class="flex items-center gap-3 p-3 rounded" style="background: var(--bg-subtle); cursor: pointer; ${p.on ? 'border: 1px solid var(--primary-500); background: var(--primary-50)' : 'border: 1px solid var(--border)'}">
+    <input type="checkbox" ${p.on?'checked':''}/>
+    <div class="flex-1">
+      <div class="flex items-baseline gap-2">
+        <p class="text-[13.5px] font-medium">${p.name}</p>
+        ${p.primary ? '<span class="badge" style="background: var(--primary-100); color: var(--primary-700)">主</span>' : ''}
+      </div>
+      <p class="text-[11px]" style="color: var(--text-muted)">${p.meta}</p>
+    </div>
+    <span class="text-[11px]" style="color: ${p.on ? 'var(--success-700)' : 'var(--text-muted)'}">${p.on ? '✓ 同步中' : '未同步'}</span>
+  </label>
+`).join('');
+</script>
 {% endblock %}

@@ -1,0 +1,56 @@
+{% extends "base_mobile.html" %}
+{% load static %}
+{% block title %}學程推薦 · NTNU CourseHub{% endblock %}
+{% block mobile_title %}相似學程推薦{% endblock %}
+{% block extra_head %}
+<style>
+  .meter { height:6px; border-radius:999px; background:var(--bg-subtle); overflow:hidden; }
+  .meter-fill { height:100%; background:linear-gradient(90deg, var(--primary-500), var(--primary-700)); }
+</style>
+{% endblock %}
+{% block content %}
+<div class="p-3">
+  <div class="app-card p-3 mb-3">
+    <p class="text-[11px]" style="color:var(--text-muted)">主修</p>
+    <p class="text-[14px] font-semibold mt-0.5">資訊工程學系</p>
+    <p class="text-[11px] mt-1" style="color:var(--text-muted)">已修 88 學分 · 含必修 42 / 選修 46</p>
+  </div>
+
+  <p class="text-[12px] font-semibold mb-2 px-1">用既有學分加修這些，最划算</p>
+  <div id="progs" class="space-y-2.5"></div>
+</div>
+{% endblock %}
+{% block extra_scripts %}
+<script>
+const progs = [
+  { n:'人工智慧學分學程', host:'資工系', match:92, reused:18, need:6, extra:'1 學期', tag:'最推薦' },
+  { n:'資料科學學分學程', host:'統計系', match:78, reused:15, need:9, extra:'1 學期' },
+  { n:'資訊安全學分學程', host:'電機系', match:71, reused:12, need:12, extra:'1.5 學期' },
+  { n:'人機互動學分學程', host:'心理系', match:54, reused:6,  need:18, extra:'2 學期' },
+  { n:'金融科技學分學程', host:'財金系', match:38, reused:3,  need:21, extra:'2 學期' },
+];
+document.getElementById('progs').innerHTML = progs.map(p => `
+  <a class="app-card app-card-hover p-3 block">
+    <div class="flex items-start justify-between gap-2 mb-1.5">
+      <div class="flex-1">
+        <div class="flex items-center gap-1.5">
+          <p class="text-[13.5px] font-semibold">${p.n}</p>
+          ${p.tag?`<span style="background:var(--primary-100); color:var(--primary-700); padding:1px 5px; border-radius:3px; font-size:9.5px; font-weight:600">${p.tag}</span>`:''}
+        </div>
+        <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">${p.host}</p>
+      </div>
+      <div class="text-right">
+        <p class="font-bold text-[15px]" style="color:var(--primary-700)">${p.match}%</p>
+        <p class="text-[10px]" style="color:var(--text-muted)">相符</p>
+      </div>
+    </div>
+    <div class="meter mb-2"><div class="meter-fill" style="width:${p.match}%"></div></div>
+    <div class="flex items-center justify-between text-[11px]" style="white-space:nowrap; gap:6px">
+      <span><strong style="color:var(--success-600)">${p.reused}</strong>學分可抵</span>
+      <span>還需<strong>${p.need}</strong>學分</span>
+      <span style="color:var(--text-muted)">+${p.extra}</span>
+    </div>
+  </a>
+`).join('');
+</script>
+{% endblock %}

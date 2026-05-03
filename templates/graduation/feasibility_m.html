@@ -1,0 +1,104 @@
+{% extends "base_mobile.html" %}
+{% load static %}
+{% block title %}畢業可行性 · NTNU CourseHub{% endblock %}
+{% block mobile_title %}畢業時程模擬{% endblock %}
+{% block extra_head %}
+<style>
+  .seg { display:flex; gap:4px; padding:3px; background:var(--bg-subtle); border-radius:8px; }
+  .seg button { flex:1; padding:6px 4px; border-radius:6px; font-size:11.5px; color:var(--text-muted); }
+  .seg button[data-on="true"] { background:var(--bg-elevated); color:var(--text); box-shadow:var(--shadow-1); font-weight:600; }
+  .verdict-ok { background:var(--success-50); border:1px solid var(--success-100); color:var(--success-700); }
+  [data-theme="dark"] .verdict-ok { background:rgba(46,160,67,.12); border-color:rgba(46,160,67,.25); color:#7ee2a8; }
+  .ring { position:relative; width:96px; height:96px; }
+  .ring svg { transform:rotate(-90deg); }
+  .ring .ring-num { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; flex-direction:column; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="p-3">
+  <p class="text-[12px] mb-2" style="color:var(--text-muted)">挑一個目標，看是否可行</p>
+  <div class="seg mb-3">
+    <button data-on="false">3.5 年</button>
+    <button data-on="true">4 年</button>
+    <button data-on="false">4.5 年</button>
+    <button data-on="false">5 年</button>
+  </div>
+
+  <div class="app-card p-4 mb-3" style="background:var(--primary-50); border-color:rgba(58,97,144,.25)">
+    <div class="flex items-center gap-3">
+      <div class="ring">
+        <svg width="96" height="96" viewBox="0 0 96 96">
+          <circle cx="48" cy="48" r="40" stroke="var(--bg-subtle)" stroke-width="8" fill="none"/>
+          <circle cx="48" cy="48" r="40" stroke="var(--primary-700)" stroke-width="8" fill="none"
+            stroke-dasharray="251.3" stroke-dashoffset="60" stroke-linecap="round"/>
+        </svg>
+        <div class="ring-num">
+          <span class="text-[20px] font-bold">76%</span>
+          <span class="text-[10px]" style="color:var(--text-muted)">已修</span>
+        </div>
+      </div>
+      <div class="flex-1">
+        <p class="text-[13px] font-semibold">目標：113 學年畢業</p>
+        <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">距離畢業還剩 <strong>32 學分</strong></p>
+        <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">尚需 <strong>3 學期</strong></p>
+      </div>
+    </div>
+  </div>
+
+  <div class="rounded-[8px] p-3 mb-3 verdict-ok">
+    <p class="text-[12.5px] font-semibold">✓ 可行 · 建議路徑</p>
+    <p class="text-[11px] mt-1">大三下 16 學分 · 大四上 11 學分 · 大四下 5 學分</p>
+  </div>
+
+  <p class="text-[12px] font-semibold mb-2 px-1">每學期負擔</p>
+  <div class="space-y-2 mb-3">
+    <div class="app-card p-2.5 flex items-center justify-between">
+      <span class="text-[12.5px] font-medium">大三下</span>
+      <div class="flex items-center gap-2">
+        <span class="font-mono font-bold">16</span>
+        <span style="background:var(--success-100); color:var(--success-700); padding:1px 6px; border-radius:3px; font-size:10px">適中</span>
+      </div>
+    </div>
+    <div class="app-card p-2.5 flex items-center justify-between">
+      <span class="text-[12.5px] font-medium">大四上</span>
+      <div class="flex items-center gap-2">
+        <span class="font-mono font-bold">11</span>
+        <span style="background:var(--success-100); color:var(--success-700); padding:1px 6px; border-radius:3px; font-size:10px">輕</span>
+      </div>
+    </div>
+    <div class="app-card p-2.5 flex items-center justify-between">
+      <span class="text-[12.5px] font-medium">大四下</span>
+      <div class="flex items-center gap-2">
+        <span class="font-mono font-bold">5</span>
+        <span style="background:var(--success-100); color:var(--success-700); padding:1px 6px; border-radius:3px; font-size:10px">極輕</span>
+      </div>
+    </div>
+  </div>
+
+  <p class="text-[12px] font-semibold mb-2 px-1">關鍵未修</p>
+  <div class="space-y-2 mb-3">
+    <div class="app-card p-3">
+      <p class="text-[12.5px] font-semibold">必修：作業系統</p>
+      <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">大三下開課 · 衝堂風險低</p>
+    </div>
+    <div class="app-card p-3">
+      <p class="text-[12.5px] font-semibold">必修：編譯器</p>
+      <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">大四上開課 · 必須通過</p>
+    </div>
+    <div class="app-card p-3">
+      <p class="text-[12.5px] font-semibold">通識：第二外語</p>
+      <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">尚缺 4 學分</p>
+    </div>
+  </div>
+
+  <button class="btn btn-primary w-full">→ 套用此路徑到課表</button>
+</div>
+{% endblock %}
+{% block extra_scripts %}
+<script>
+document.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.seg button').forEach(x => x.dataset.on='false');
+  b.dataset.on='true';
+});
+</script>
+{% endblock %}

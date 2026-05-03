@@ -1,0 +1,71 @@
+{% extends "base_mobile.html" %}
+{% load static %}
+{% block title %}空堂推薦 · NTNU CourseHub{% endblock %}
+{% block mobile_title %}空堂推薦{% endblock %}
+{% block extra_head %}
+<style>
+  .urg-h { background: var(--danger-100); color: var(--danger-600); padding:1px 5px; border-radius:3px; font-size:10px; font-weight:600; }
+  .urg-m { background: var(--accent-100); color: var(--accent-700); padding:1px 5px; border-radius:3px; font-size:10px; font-weight:600; }
+  .slot-pill { padding: 10px 12px; border-radius: var(--radius); background: var(--accent-50); border: 1px solid rgba(217,119,6,.3); }
+  [data-theme="dark"] .slot-pill { background: rgba(245,158,11,.12); border-color: rgba(245,158,11,.3); }
+</style>
+{% endblock %}
+{% block content %}
+<div class="p-3">
+  <p class="text-[12px] mb-3" style="color: var(--text-muted)">系統依「畢業急迫度 × 評分」推薦可填入空堂的課。</p>
+  <div class="space-y-2.5 mb-4" id="slots"></div>
+  <div id="recs" class="space-y-4"></div>
+</div>
+{% endblock %}
+{% block extra_scripts %}
+<script>
+const slots = [
+  { name:'週三 5–6 節', n:5 },
+  { name:'週四 3–4 節', n:4 },
+  { name:'週五 6–7 節', n:3 },
+];
+document.getElementById('slots').innerHTML = slots.map(s => `
+  <div class="slot-pill flex items-center justify-between">
+    <span class="font-medium text-[12.5px]">${s.name}</span>
+    <span class="text-[11px]" style="color: var(--text-muted)">推薦 ${s.n} 門 →</span>
+  </div>
+`).join('');
+
+const groups = [
+  { slot:'週三 5–6 節', cs:[
+    { id:'CSIE3110', n:'作業系統', t:'林教授', cat:'必修', r:4.3, urg:'h' },
+    { id:'CSIE3170', n:'機器學習導論', t:'李教授', cat:'選修', r:4.7, urg:'m' },
+    { id:'GETW1102', n:'臺灣文學概論', t:'許老師', cat:'通識', r:4.4 },
+  ]},
+  { slot:'週四 3–4 節', cs:[
+    { id:'CSIE3140', n:'軟體工程', t:'周副教授', cat:'選修', r:4.0, urg:'m' },
+    { id:'GEPH1003', n:'西洋哲學史', t:'梁教授', cat:'通識', r:4.2 },
+  ]},
+  { slot:'週五 6–7 節', cs:[
+    { id:'GEMU1004', n:'流行音樂賞析', t:'柯老師', cat:'通識', r:4.7, urg:'m' },
+  ]},
+];
+document.getElementById('recs').innerHTML = groups.map(g => `
+  <section>
+    <p class="text-[12px] font-semibold mb-2 px-1">${g.slot}</p>
+    <div class="space-y-2">
+      ${g.cs.map(c => `
+        <a href="/reviews/${c.id}/" class="app-card app-card-hover p-3 block">
+          <div class="flex items-start justify-between gap-2 mb-2">
+            <div class="flex-1 min-w-0">
+              <p class="text-[13.5px] font-semibold">${c.n}</p>
+              <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">${c.id} · ${c.t} · ${c.cat}</p>
+            </div>
+            <div class="flex items-center gap-1.5 flex-shrink-0">
+              ${c.urg?`<span class="urg-${c.urg}">${c.urg==='h'?'急':'中'}</span>`:''}
+              <span class="text-[11.5px]"><strong>★ ${c.r}</strong></span>
+            </div>
+          </div>
+          <p class="text-[11px]" style="color:var(--accent-700)">→ 塞入 ${g.slot}</p>
+        </a>
+      `).join('')}
+    </div>
+  </section>
+`).join('');
+</script>
+{% endblock %}
