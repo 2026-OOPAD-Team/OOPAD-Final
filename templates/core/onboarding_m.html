@@ -1,0 +1,91 @@
+{% extends "base_mobile.html" %}
+{% load static %}
+{% block title %}首次設定 · NTNU CourseHub{% endblock %}
+{% block mobile_title %}首次設定{% endblock %}
+
+{% block extra_head %}
+<style>
+  .pick-card { padding: 12px 14px; border:1px solid var(--border); border-radius: 10px; cursor: pointer; background:var(--bg-elevated); }
+  .pick-card[data-on="true"] { border-color: var(--primary-700); background: var(--primary-50); box-shadow: 0 0 0 3px rgba(58,97,144,.12); }
+  [data-theme="dark"] .pick-card[data-on="true"] { background: rgba(58,97,144,.15); }
+  .step-pill { display:flex; gap:4px; margin: 12px 0 0; }
+  .step-pill span { flex:1; height: 4px; border-radius: 999px; background: var(--bg-subtle); }
+  .step-pill span[data-on="true"] { background: var(--primary-700); }
+  .step-pill span[data-done="true"] { background: var(--success-500); }
+  .imp-row { display:flex; align-items:center; gap:10px; padding:9px 12px; border:1px solid var(--border); border-radius:8px; background:var(--bg-elevated); margin-bottom:6px; }
+  .imp-grade { font-family: var(--font-mono); font-size: 11px; padding:2px 7px; border-radius:4px; background:var(--success-50); color:var(--success-600); font-weight:700; min-width:30px; text-align:center; }
+  [data-theme="dark"] .imp-grade { background:rgba(46,160,67,.15); color:#7ee2a8; }
+  .onboard-footer { position: fixed; bottom: 0; left: 0; right: 0; height: 76px; border-top: 1px solid var(--border); background: var(--bg-elevated); padding: 14px 18px; display:flex; gap:10px; align-items:center; z-index: 10; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div style="padding: 0 0 90px;">
+  <!-- Step indicator -->
+  <div style="padding: 0 16px;">
+    <div class="flex items-center justify-between mt-2 mb-1">
+      <p class="text-[10.5px]" style="color:var(--text-muted); font-family:var(--font-mono); letter-spacing:.04em">STEP 2 / 4</p>
+      <button class="btn btn-ghost btn-sm" type="button" style="font-size:11.5px">略過</button>
+    </div>
+    <div class="step-pill">
+      <span data-done="true"></span>
+      <span data-on="true"></span>
+      <span></span>
+      <span></span>
+    </div>
+  </div>
+
+  <div style="padding: 16px;">
+    <h2 class="text-[18px] font-bold mb-1">您是哪個學系？</h2>
+    <p class="text-[12px] mb-4" style="color:var(--text-muted)">用於推薦必修進度與相符選修，可隨時修改。</p>
+
+    <div class="space-y-2 mb-5">
+      <div class="pick-card" data-on="true">
+        <div class="flex items-center justify-between">
+          <div>
+            <p class="text-[10.5px] font-mono mb-0.5" style="color:var(--text-muted)">CSIE</p>
+            <p class="text-[14px] font-semibold">資訊工程學系</p>
+            <p class="text-[10.5px] mt-0.5" style="color:var(--primary-700)">✓ 已選 · 大三</p>
+          </div>
+          <span style="color:var(--primary-700); font-size:18px">●</span>
+        </div>
+      </div>
+      <div class="pick-card">
+        <p class="text-[10.5px] font-mono mb-0.5" style="color:var(--text-muted)">EDU</p>
+        <p class="text-[13.5px] font-semibold">教育學系</p>
+      </div>
+      <div class="pick-card">
+        <p class="text-[10.5px] font-mono mb-0.5" style="color:var(--text-muted)">MATH</p>
+        <p class="text-[13.5px] font-semibold">數學系</p>
+      </div>
+    </div>
+
+    <p class="text-[12px] font-semibold mb-2">入學年度</p>
+    <div class="flex gap-2 mb-5 flex-wrap">
+      <button class="btn btn-secondary btn-sm" type="button">110</button>
+      <button class="btn btn-secondary btn-sm" type="button">111</button>
+      <button class="btn btn-primary btn-sm" type="button">112 學年</button>
+      <button class="btn btn-secondary btn-sm" type="button">113</button>
+    </div>
+    <p class="text-[10.5px] mb-5" style="color:var(--text-muted)">→ 預估畢業學期：116-1（大四下）</p>
+
+    <p class="text-[12px] font-semibold mb-2">輔系/雙主修/學程（選用）</p>
+    <div class="flex flex-wrap gap-1.5">
+      <span class="chip">人工智慧 +</span>
+      <span class="chip">資料科學 +</span>
+      <span class="chip" style="background:var(--primary-100); color:var(--primary-700)">資訊安全 ✓</span>
+      <span class="chip">教育學程 +</span>
+    </div>
+
+    <div class="app-card mt-5 p-3" style="background:var(--accent-50); border-color:rgba(217,119,6,.25)">
+      <p class="text-[11.5px] font-semibold mb-1" style="color:var(--accent-700)">下一步：</p>
+      <p class="text-[11px]" style="color:var(--text-muted)">3 · 匯入已修課程 · 4 · 設定畢業目標</p>
+    </div>
+  </div>
+</div>
+
+<div class="onboard-footer">
+  <button class="btn btn-secondary" style="flex:0 0 88px" type="button">上一步</button>
+  <button class="btn btn-primary flex-1" style="height:44px; font-size:14px" type="button">繼續 →</button>
+</div>
+{% endblock %}

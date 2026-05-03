@@ -1,0 +1,78 @@
+{% comment %}
+Reusable error-state component.
+
+Usage — network error:
+  {% include "components/_error.html" with kind="network" %}
+
+Usage — server error with code:
+  {% include "components/_error.html" with kind="server" code="503-SCH-A1" %}
+
+Usage — auth error:
+  {% include "components/_error.html" with kind="auth" %}
+
+Usage — custom:
+  {% include "components/_error.html" with icon="⚠" title="發生問題" desc="請稍後再試" cta="重試" cta_url="#" %}
+
+Args:
+  kind:     "network" | "server" | "auth" | omit for custom
+  code:     Error code string shown in monospace (server kind)
+  icon:     Override icon emoji
+  title:    Override heading
+  desc:     Override description
+  cta:      Primary CTA label (default: "重試")
+  cta_url:  Primary CTA href (default: "#")
+  cta2:     Secondary CTA label (optional)
+  cta2_url: Secondary CTA href (optional)
+{% endcomment %}
+
+{% if kind == "network" %}
+  {% with "📡" as _icon "網路連線中斷" as _title "您仍可瀏覽已快取的課表，新搜尋將在恢復後同步。" as _desc %}
+  {% include "components/_error.html" with icon=_icon title=_title desc=_desc cta="重試" cta2="離線模式" %}
+  {% endwith %}
+
+{% elif kind == "server" %}
+  <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding: 36px 24px; min-height: 220px;">
+    <div style="width:88px; height:88px; border-radius:16px; background:var(--danger-50); color:var(--danger-500); display:flex; align-items:center; justify-content:center; font-size:36px; margin-bottom:14px;">⚠</div>
+    <p style="font-size:15px; font-weight:600; margin-bottom:4px;">系統暫時無法回應</p>
+    {% if code %}
+    <p style="font-size:12px; color:var(--text-muted); margin-bottom:16px;">錯誤代碼 <span style="font-family:var(--font-mono)">{{ code }}</span>，已自動回報。</p>
+    {% else %}
+    <p style="font-size:12px; color:var(--text-muted); margin-bottom:16px;">錯誤已自動回報，請稍後再試。</p>
+    {% endif %}
+    <div style="display:flex; gap:8px;">
+      <a href="{{ cta2_url|default:'#' }}" class="btn btn-secondary btn-sm">查看狀態頁</a>
+      <a href="{{ cta_url|default:'#' }}" class="btn btn-primary btn-sm">{{ cta|default:"重試" }}</a>
+    </div>
+  </div>
+
+{% elif kind == "auth" %}
+  <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding: 36px 24px; min-height: 220px;">
+    <div style="width:88px; height:88px; border-radius:16px; background:var(--danger-50); color:var(--danger-500); display:flex; align-items:center; justify-content:center; font-size:36px; margin-bottom:14px;">🔒</div>
+    <p style="font-size:15px; font-weight:600; margin-bottom:4px;">需要登入才能查看</p>
+    <p style="font-size:12px; color:var(--text-muted); margin-bottom:16px;">徵文榜、評論等功能需以師大帳號登入。</p>
+    <div style="display:flex; gap:8px;">
+      <a href="{{ cta2_url|default:'#' }}" class="btn btn-ghost btn-sm">返回</a>
+      <a href="{{ cta_url|default:'#' }}" class="btn btn-primary btn-sm">登入</a>
+    </div>
+  </div>
+
+{% else %}
+  {# Generic / custom error #}
+  <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding: 36px 24px; min-height: 220px;">
+    <div style="width:88px; height:88px; border-radius:16px; background:var(--danger-50); color:var(--danger-500); display:flex; align-items:center; justify-content:center; font-size:36px; margin-bottom:14px;">
+      {{ icon|default:"⚠" }}
+    </div>
+    <p style="font-size:15px; font-weight:600; margin-bottom:4px;">{{ title|default:"發生錯誤" }}</p>
+    {% if desc %}
+    <p style="font-size:12px; color:var(--text-muted); margin-bottom:16px;">{{ desc }}</p>
+    {% else %}
+    <div style="margin-bottom:16px;"></div>
+    {% endif %}
+    <div style="display:flex; gap:8px;">
+      {% if cta2 %}
+      <a href="{{ cta2_url|default:'#' }}" class="btn btn-secondary btn-sm">{{ cta2 }}</a>
+      {% endif %}
+      <a href="{{ cta_url|default:'#' }}" class="btn btn-primary btn-sm">{{ cta|default:"重試" }}</a>
+    </div>
+  </div>
+{% endif %}

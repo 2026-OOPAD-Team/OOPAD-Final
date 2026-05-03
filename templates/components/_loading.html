@@ -1,0 +1,60 @@
+{% comment %}
+Reusable loading / skeleton component.
+
+Usage — skeleton list (default):
+  {% include "components/_loading.html" %}
+
+Usage — spinner with message:
+  {% include "components/_loading.html" with variant="spinner" message="正在計算最佳方案…" sub="預估再 4 秒" %}
+
+Usage — inline mini-spinner (background task):
+  {% include "components/_loading.html" with variant="inline" message="同步徵文榜更新…" %}
+
+Args:
+  variant:  "skeleton" (default) | "spinner" | "inline"
+  message:  Main label (spinner / inline only)
+  sub:      Sub-label (spinner only)
+  rows:     Number of skeleton rows to render (default 3, skeleton only)
+{% endcomment %}
+<style>
+  .skel { background: linear-gradient(90deg, var(--bg-subtle) 0%, var(--bg-hover) 50%, var(--bg-subtle) 100%); background-size: 200% 100%; animation: _skel-anim 1.4s infinite; border-radius: 4px; }
+  @keyframes _skel-anim { 0% { background-position: 200% 0 } 100% { background-position: -200% 0 } }
+  .spin-ring { border-radius: 50%; border-style: solid; border-color: var(--bg-subtle); border-top-color: var(--primary-700); animation: _spin-anim 1s linear infinite; }
+  @keyframes _spin-anim { to { transform: rotate(360deg) } }
+</style>
+
+{% if variant == "spinner" %}
+<div style="display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding: 36px 24px; min-height: 220px;">
+  <div class="spin-ring" style="width:36px; height:36px; border-width:3px; margin-bottom:16px;"></div>
+  {% if message %}
+  <p style="font-size:14px; font-weight:600; margin-bottom:4px;">{{ message }}</p>
+  {% endif %}
+  {% if sub %}
+  <p style="font-size:11.5px; color:var(--text-muted);">{{ sub }}</p>
+  {% endif %}
+</div>
+
+{% elif variant == "inline" %}
+<div style="display:flex; align-items:center; gap:8px; padding: 6px 4px;">
+  <div class="spin-ring" style="width:14px; height:14px; border-width:2px; flex-shrink:0;"></div>
+  {% if message %}
+  <span style="font-size:11.5px; color:var(--text-muted);">{{ message }}</span>
+  {% endif %}
+</div>
+
+{% else %}
+{# Default: skeleton rows #}
+<div style="padding: 16px;" aria-busy="true" aria-label="載入中">
+  {% with rows|default:3 as row_count %}
+  {% for i in "123456789"|slice:row_count %}
+  <div style="display:flex; gap:10px; align-items:center; margin-bottom:12px;">
+    <div class="skel" style="width:48px; height:48px; border-radius:6px; flex-shrink:0;"></div>
+    <div style="flex:1;">
+      <div class="skel" style="width:65%; height:14px; margin-bottom:8px;"></div>
+      <div class="skel" style="width:45%; height:11px;"></div>
+    </div>
+  </div>
+  {% endfor %}
+  {% endwith %}
+</div>
+{% endif %}

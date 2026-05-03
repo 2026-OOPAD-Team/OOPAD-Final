@@ -21,6 +21,9 @@ def _safe_reverse(name: str, **kwargs: str) -> str | None:
 def test_all_named_urls_reverse() -> None:
     """Every URL name registered in urls.py must reverse to a non-empty path."""
     paths = [
+        ("core:login", {}),
+        ("core:onboarding", {}),
+        ("core:notifications", {}),
         ("courses:home", {}),
         ("courses:search", {}),
         ("courses:search-nl", {}),
@@ -62,6 +65,7 @@ def test_view_modules_import_cleanly() -> None:
     This indirectly covers class-definition statements in the view files
     (template_name assignments, MobileAwareView inheritance, etc.).
     """
+    from apps.core import views as core_views
     from apps.courses import views as courses_views
     from apps.graduation import views as graduation_views
     from apps.personalization import views as personalization_views
@@ -71,6 +75,7 @@ def test_view_modules_import_cleanly() -> None:
 
     # Each module must define at least one view class with a template_name.
     for module in (
+        core_views,
         courses_views,
         planner_views,
         graduation_views,

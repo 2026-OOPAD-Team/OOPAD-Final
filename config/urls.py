@@ -4,6 +4,7 @@ from django.urls import include, path
 
 urlpatterns = [
     path("admin/", admin.site.urls),
+    path("", include("apps.core.urls")),  # site-wide auth/onboarding/notifications
     path("", include("apps.courses.urls")),
     path("planner/", include("apps.planner.urls")),
     path("graduation/", include("apps.graduation.urls")),

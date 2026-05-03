@@ -28,3 +28,18 @@ class MobileAwareView(TemplateView):
         if name.endswith(".html"):
             return name[:-5] + "_m.html"
         return name + "_m"
+
+
+class LoginView(MobileAwareView):
+    """X1: Login / register page (independent auth — no SSO)."""
+    template_name = "core/login.html"
+
+
+class OnboardingView(MobileAwareView):
+    """X2: 4-step first-time onboarding (dept / grade / imported credits / graduation goal)."""
+    template_name = "core/onboarding.html"
+
+
+class NotificationsView(MobileAwareView):
+    """X4: Notifications center (course updates, reviews, system grouping)."""
+    template_name = "core/notifications.html"
