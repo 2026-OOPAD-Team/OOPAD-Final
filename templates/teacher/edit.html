@@ -48,7 +48,7 @@
           </div>
           <div>
             <label class="field-label">英文課名 *</label>
-            <input class="form-input w-full" value="Introduction to Machine Learning"/>
+            <input class="form-input w-full" name="english_name" value="{{ course.english_name }}"/>
           </div>
           <div>
             <label class="field-label">課號</label>
@@ -57,7 +57,7 @@
           </div>
           <div>
             <label class="field-label">學分數 *</label>
-            <input class="form-input w-full" type="number" value="3"/>
+            <input class="form-input w-full" type="number" name="credits" value="{{ course.credits }}"/>
           </div>
         </div>
       </div>
@@ -126,15 +126,15 @@
         <div class="grid-2">
           <div>
             <label class="field-label">教師 e-mail *</label>
-            <input class="form-input w-full" value="htlin@ntnu.edu.tw" style="font-family: var(--font-mono)"/>
+            <input class="form-input w-full" name="contact_email" value="{{ course.contact_email }}" style="font-family: var(--font-mono)"/>
           </div>
           <div>
             <label class="field-label">辦公室</label>
-            <input class="form-input w-full" value="資電大樓 R510"/>
+            <input class="form-input w-full" name="office" value="{{ course.office }}"/>
           </div>
           <div style="grid-column: 1 / -1;">
             <label class="field-label">Office Hours</label>
-            <input class="form-input w-full" value="週三 14:00–16:00 · 採預約制 (Calendar 連結見公告)"/>
+            <input class="form-input w-full" name="office_hours" value="{{ course.office_hours }}"/>
           </div>
         </div>
       </div>
@@ -143,20 +143,31 @@
       <div class="form-section">
         <h2 class="text-[15px] font-semibold mb-1">課程描述</h2>
         <p class="text-[12px] mb-3" style="color: var(--text-muted)">支援 Markdown 語法 · 將顯示於學生課程詳情頁。</p>
-        <textarea class="form-input w-full" rows="8" style="font-family: var(--font-mono); font-size: 12.5px; line-height: 1.6;">## 課程目標
-  本課程介紹機器學習的基礎理論與實作，內容涵蓋：
+<textarea class="form-input w-full" rows="8" style="font-family: var(--font-mono); font-size: 12.5px; line-height: 1.6;">## 課程目標
+本課程介紹軟體工程的核心概念與實務流程，內容涵蓋需求分析、系統設計、物件導向設計、版本控制、測試、重構與團隊協作。
 
-  - **監督式學習**：線性迴歸、邏輯迴歸、SVM
-  - **非監督式學習**：K-Means、PCA
-  - **深度學習入門**：神經網路、CNN
+- **需求分析**：Use Case、功能需求、非功能需求
+- **系統設計**：UML 類別圖、循序圖、架構設計
+- **實作與協作**：Git、branch、Pull Request、code review
+- **測試與維護**：單元測試、整合測試、重構與持續改善
 
-  ## 先修課程
-  - 線性代數、機率、資料結構
+## 先修課程
+- 程式設計
+- 資料結構
+- 物件導向程式設計
 
-  ## 教科書
-  > *Pattern Recognition and Machine Learning* — Christopher Bishop
+## 教科書 / 參考資料
+- Software Engineering: A Practitioner’s Approach
+- UML Distilled
+- Clean Code
 
-  修畢本課程後，學生應能...</textarea>
+## 評分方式
+- 作業與小測驗：30%
+- 期中專案檢查：20%
+- 期末團隊專題：40%
+- 課堂參與與討論：10%
+
+修畢本課程後，學生應能理解軟體開發流程，並能以團隊方式完成具備基本架構、測試與文件的軟體系統。</textarea>
       </div>
     </div>
 

@@ -12,10 +12,24 @@
   .preview blockquote { border-left: 3px solid var(--accent-500); padding: 4px 12px; color: var(--text-soft); background: var(--accent-50); border-radius: 4px; margin: 8px 0;}
   .preview del { color: var(--danger-700); }
   .preview ins { background: rgba(34,138,82,.15); color: var(--success-700); text-decoration: none; padding: 0 3px; border-radius: 2px;}
+  .history-item del {
+    color: var(--danger-700);
+  }
+
+  .history-item ins {
+    background: rgba(34,138,82,.15);
+    color: var(--success-700);
+    text-decoration: none;
+    padding: 0 3px;
+    border-radius: 2px;
+  }
   .preview code { font-family: var(--font-mono); background: var(--bg-subtle); padding: 1px 5px; border-radius: 3px; font-size: 12px;}
   .toolbar button { padding: 6px 10px; border-radius: 6px; font-size: 12px; color: var(--text-soft);}
   .toolbar button:hover { background: var(--bg-subtle);}
   .history-item { padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-elevated);}
+  .hidden-announcement {
+    display: none;
+  }
 </style>
 {% endblock %}
 {% block content %}
@@ -58,22 +72,27 @@
 
 <!-- Toolbar -->
 <div class="app-card p-2 mb-3 toolbar flex items-center gap-1 flex-wrap">
-    <button><strong>B</strong></button>
-    <button><em>I</em></button>
-    <button>H2</button>
-    <button>H3</button>
-    <span class="h-5" style="border-left: 1px solid var(--border)"></span>
-    <button>• List</button>
-    <button>" Quote</button>
-    <button>{ } Code</button>
-    <span class="h-5" style="border-left: 1px solid var(--border)"></span>
-    <button style="color: var(--success-700)">+ ins</button>
-    <button style="color: var(--danger-700)">- del</button>
-    <span class="h-5" style="border-left: 1px solid var(--border)"></span>
-    <button>📎 附件</button>
-    <button>🔗 連結</button>
-    <span class="ml-auto text-[11px]" style="color: var(--text-muted)">已輸入 287 字 · ⌘S 自動儲存</span>
-  </div>
+  <button type="button" data-action="bold"><strong>B</strong></button>
+  <button type="button" data-action="italic"><em>I</em></button>
+  <button type="button" data-action="h2">H2</button>
+  <button type="button" data-action="h3">H3</button>
+  <span class="h-5" style="border-left: 1px solid var(--border)"></span>
+
+  <button type="button" data-action="list">• List</button>
+  <button type="button" data-action="quote">" Quote</button>
+  <button type="button" data-action="code">{ } Code</button>
+  <span class="h-5" style="border-left: 1px solid var(--border)"></span>
+
+  <button type="button" data-action="ins" style="color: var(--success-700)">+ ins</button>
+  <button type="button" data-action="del" style="color: var(--danger-700)">- del</button>
+  <span class="h-5" style="border-left: 1px solid var(--border)"></span>
+
+  <button type="button" data-action="attachment">📎 附件</button>
+  <button type="button" data-action="link">🔗 連結</button>
+  <span id="editor-status" class="ml-auto text-[11px]" style="color: var(--text-muted)">
+    已輸入 0 字 · 已同步
+  /span>
+</div>
 
   <!-- Split editor -->
   <div class="grid gap-3" style="grid-template-columns: 1fr 1fr;">
@@ -117,27 +136,7 @@
         <span class="text-[12px] font-semibold">即時預覽</span>
         <span class="text-[11px]" style="color: var(--text-muted)">學生看到的樣子</span>
       </div>
-      <div class="preview">
-        <h2>課綱調整公告 · 期中考改線上</h2>
-        <p>各位同學好，</p>
-        <p>考量近期確診人數上升及外籍生的時區差異，本學期 <strong>期中考方式調整如下</strong>：</p>
-        <h3>調整內容</h3>
-        <ul>
-          <li>期中考改為 <strong>線上 Take-home</strong>，時間 24 小時。</li>
-          <li>期中考權重從 <del>30%</del> 調整為 <ins>25%</ins></li>
-          <li>釋出的 5% 權重 <strong>轉移至期末專題</strong>，使期末專題從 25% → 30%。</li>
-        </ul>
-        <h3>考試形式</h3>
-        <ul>
-          <li>考題為 5 大題、含程式實作 2 題，題目於 <code>11/15 週一 09:00</code> 釋出，需於 <code>11/16 週二 09:00</code> 前繳交。</li>
-          <li>開放查閱講義、書籍、自製筆記，<strong>禁止與其他同學討論</strong>。</li>
-          <li>程式題請以 Python 提交 <code>.ipynb</code>，附完整 commit 紀錄。</li>
-        </ul>
-        <h3>注意事項</h3>
-        <blockquote>若需特殊考量 (e.g. 確診、隔離)，請於 11/12 前以 e-mail 告知助教，個案處理。</blockquote>
-        <p>如有疑問，請於下次上課時間舉手或直接 e-mail 我。</p>
-        <p style="text-align: right; color: var(--text-muted)">— 林軒田 老師</p>
-      </div>
+     <div class="preview" id="preview"></div>
     </div>
   </div>
 
@@ -145,10 +144,18 @@
   <div class="app-card p-4 mt-4">
     <div class="flex items-center gap-3 flex-wrap">
       <p class="text-[13px] font-semibold mr-3">發布通道</p>
-      <label class="flex items-center gap-2 text-[13px]"><input type="checkbox" checked/>App 推播</label>
-      <label class="flex items-center gap-2 text-[13px]"><input type="checkbox" checked/>E-mail (95 收件人)</label>
-      <label class="flex items-center gap-2 text-[13px]"><input type="checkbox" checked/>Google Calendar 標註</label>
-      <label class="flex items-center gap-2 text-[13px]"><input type="checkbox"/>同步至課程網頁</label>
+      <label class="flex items-center gap-2 text-[13px]">
+        <input type="checkbox" name="channels" value="app" checked/>App 推播
+      </label>
+      <label class="flex items-center gap-2 text-[13px]">
+        <input type="checkbox" name="channels" value="email" checked/>E-mail (95 收件人)
+      </label>
+      <label class="flex items-center gap-2 text-[13px]">
+        <input type="checkbox" name="channels" value="calendar"/>Google Calendar 標註
+      </label>
+      <label class="flex items-center gap-2 text-[13px]">
+        <input type="checkbox" name="channels" value="course_page"/>同步至課程網頁
+      </label>
       <div class="ml-auto flex gap-2">
         <<button class="btn btn-ghost" type="button">預覽通知卡片</button>
         <button class="btn btn-secondary" type="button">排程發布</button>
@@ -161,14 +168,16 @@
   <div class="mt-6">
     <div class="flex items-baseline justify-between mb-3">
       <h2 class="text-[16px] font-semibold">已發布公告 <span class="text-[12px] font-normal" style="color: var(--text-muted)">本學期</span></h2>
-      <button class="btn btn-ghost btn-sm">查看全部</button>
+      <button class="btn btn-ghost btn-sm" type="button" id="toggle-announcements">
+        查看全部
+      </button>
     </div>
     <div class="grid gap-2" style="grid-template-columns: repeat(3, 1fr);">
       {% for announcement in announcements %}
-        <div class="history-item">
+        <div class="history-item announcement-item {% if forloop.counter > 3 %}hidden-announcement{% endif %}">
           <div class="flex items-baseline justify-between">
             <span class="text-[10.5px] font-mono" style="color: var(--text-muted)">
-              {{ announcement.created_at|date:"Y-m-d H:i" }}
+              {{ announcement.record.created_at|date:"Y-m-d H:i" }}
             </span>
             <span class="badge" style="background: var(--success-50); color: var(--success-700)">
               已發布
@@ -176,23 +185,38 @@
           </div>
 
           <p class="text-[13.5px] font-semibold mt-1.5">
-            {% if announcement.change_type == "grading" %}
+            {% if announcement.record.change_type == "grading" %}
               評分方式變更
-            {% elif announcement.change_type == "material" %}
+            {% elif announcement.record.change_type == "material" %}
               教材變更
+            {% elif announcement.record.change_type == "schedule" %}
+              時程調整
+            {% elif announcement.record.change_type == "deadline" %}
+              截止時間調整
             {% else %}
-              {{ announcement.change_type }}
+              {{ announcement.record.change_type }}
             {% endif %}
           </p>
 
           <p class="text-[12px] mt-1" style="color: var(--text-muted); line-height: 1.55">
-            {{ announcement.content|truncatechars:80 }}
+              {{ announcement.preview_html|safe }}
           </p>
 
-          <div class="flex gap-1.5 mt-2">
-            <span class="badge" style="font-size: 10px">App 推播</span>
-            <span class="badge" style="font-size: 10px">e-mail</span>
-          </div>
+        <div class="flex gap-1.5 mt-2">
+          {% for channel in announcement.record.channels %}
+            {% if channel == "app" %}
+              <span class="badge" style="font-size: 10px">App 推播</span>
+            {% elif channel == "email" %}
+              <span class="badge" style="font-size: 10px">e-mail</span>
+            {% elif channel == "calendar" %}
+              <span class="badge" style="font-size: 10px">Calendar</span>
+            {% elif channel == "course_page" %}
+              <span class="badge" style="font-size: 10px">課程網頁</span>
+            {% endif %}
+          {% empty %}
+            <span class="badge" style="font-size: 10px">未指定通道</span>
+          {% endfor %}
+        </div>
         </div>
       {% empty %}
         <p class="text-[12px]" style="color: var(--text-muted)">尚無已發布公告</p>
@@ -204,15 +228,219 @@
 {% endblock %}
 {% block extra_scripts %}
 <script>
-document.querySelectorAll('.toolbar button').forEach(b => b.onclick = (e) => e.preventDefault());
-
 const form = document.querySelector('form');
 const editor = document.getElementById('editor');
 const contentInput = document.getElementById('content-input');
+const preview = document.getElementById('preview');
+
+function escapeHtml(text) {
+  return text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
+}
+
+function renderInlineMarkdown(text) {
+  return escapeHtml(text)
+    .replace(/&lt;del&gt;(.*?)&lt;\/del&gt;/g, '<del>$1</del>')
+    .replace(/&lt;ins&gt;(.*?)&lt;\/ins&gt;/g, '<ins>$1</ins>')
+    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*(.*?)\*/g, '<em>$1</em>')
+    .replace(/`(.*?)`/g, '<code>$1</code>');
+}
+
+function renderMarkdown(markdown) {
+  const lines = markdown.split('\n');
+  const html = [];
+  let inList = false;
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+
+    if (!line) {
+      if (inList) {
+        html.push('</ul>');
+        inList = false;
+      }
+      continue;
+    }
+
+    if (line.startsWith('## ')) {
+      if (inList) {
+        html.push('</ul>');
+        inList = false;
+      }
+      html.push(`<h3>${renderInlineMarkdown(line.slice(3))}</h3>`);
+      continue;
+    }
+
+    if (line.startsWith('# ')) {
+      if (inList) {
+        html.push('</ul>');
+        inList = false;
+      }
+      html.push(`<h2>${renderInlineMarkdown(line.slice(2))}</h2>`);
+      continue;
+    }
+
+    if (line.startsWith('- ')) {
+      if (!inList) {
+        html.push('<ul>');
+        inList = true;
+      }
+      html.push(`<li>${renderInlineMarkdown(line.slice(2))}</li>`);
+      continue;
+    }
+
+    if (line.startsWith('> ')) {
+      if (inList) {
+        html.push('</ul>');
+        inList = false;
+      }
+      html.push(`<blockquote>${renderInlineMarkdown(line.slice(2))}</blockquote>`);
+      continue;
+    }
+
+    if (inList) {
+      html.push('</ul>');
+      inList = false;
+    }
+
+    html.push(`<p>${renderInlineMarkdown(line)}</p>`);
+  }
+
+  if (inList) {
+    html.push('</ul>');
+  }
+
+  return html.join('\n');
+}
+
+const editorStatus = document.getElementById('editor-status');
+let saveTimer = null;
+
+function updateEditorStatus(state = 'editing') {
+  if (!editor || !editorStatus) return;
+
+  const count = editor.innerText.trim().length;
+
+  if (state === 'saved') {
+    editorStatus.textContent = `已輸入 ${count} 字 · 已同步`;
+  } else {
+    editorStatus.textContent = `已輸入 ${count} 字 · 有未儲存變更`;
+  }
+}
+
+function updatePreview() {
+  if (!editor || !preview) return;
+  preview.innerHTML = renderMarkdown(editor.innerText.trim());
+  updateEditorStatus('editing');
+
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    updateEditorStatus('saved');
+  }, 800);
+}
+function insertAtCursor(before, after = '', placeholder = '文字') {
+  editor.focus();
+
+  const selection = window.getSelection();
+  if (!selection || selection.rangeCount === 0) {
+    editor.innerText += before + placeholder + after;
+    updatePreview();
+    return;
+  }
+
+  const range = selection.getRangeAt(0);
+  const selectedText = selection.toString() || placeholder;
+  const textNode = document.createTextNode(before + selectedText + after);
+
+  range.deleteContents();
+  range.insertNode(textNode);
+
+  range.setStartAfter(textNode);
+  range.setEndAfter(textNode);
+  selection.removeAllRanges();
+  selection.addRange(range);
+
+  updatePreview();
+}
+
+function prefixCurrentLine(prefix) {
+  editor.focus();
+
+  const selection = window.getSelection();
+  if (!selection || selection.rangeCount === 0) return;
+
+  const range = selection.getRangeAt(0);
+  range.collapse(true);
+
+  const prefixNode = document.createTextNode(prefix);
+  range.insertNode(prefixNode);
+
+  range.setStartAfter(prefixNode);
+  range.setEndAfter(prefixNode);
+  selection.removeAllRanges();
+  selection.addRange(range);
+
+  updatePreview();
+}
+
+document.querySelectorAll('.toolbar button[data-action]').forEach((button) => {
+  button.addEventListener('click', (event) => {
+    event.preventDefault();
+
+    const action = button.dataset.action;
+
+    if (action === 'bold') {
+      insertAtCursor('**', '**', '粗體文字');
+    } else if (action === 'italic') {
+      insertAtCursor('*', '*', '斜體文字');
+    } else if (action === 'h2') {
+      prefixCurrentLine('## ');
+    } else if (action === 'h3') {
+      prefixCurrentLine('### ');
+    } else if (action === 'list') {
+      prefixCurrentLine('- ');
+    } else if (action === 'quote') {
+      prefixCurrentLine('> ');
+    } else if (action === 'code') {
+      insertAtCursor('`', '`', 'code');
+    } else if (action === 'ins') {
+      insertAtCursor('<ins>', '</ins>', '新增內容');
+    } else if (action === 'del') {
+      insertAtCursor('<del>', '</del>', '刪除內容');
+    } else if (action === 'link') {
+      insertAtCursor('[', '](https://example.com)', '連結文字');
+    } else if (action === 'attachment') {
+      insertAtCursor('\n[附件：', ']\n', '檔案名稱');
+    }
+  });
+});
+
+if (editor && preview) {
+  editor.addEventListener('input', updatePreview);
+  updatePreview();
+}
 
 if (form && editor && contentInput) {
   form.addEventListener('submit', () => {
     contentInput.value = editor.innerText.trim();
+  });
+}
+const toggleAnnouncementsButton = document.getElementById('toggle-announcements');
+const hiddenAnnouncements = document.querySelectorAll('.hidden-announcement');
+let announcementsExpanded = false;
+
+if (toggleAnnouncementsButton && hiddenAnnouncements.length > 0) {
+  toggleAnnouncementsButton.addEventListener('click', () => {
+    announcementsExpanded = !announcementsExpanded;
+
+    hiddenAnnouncements.forEach((item) => {
+      item.style.display = announcementsExpanded ? 'block' : 'none';
+    });
+
+    toggleAnnouncementsButton.textContent = announcementsExpanded ? '收合公告' : '查看全部';
   });
 }
 </script>
