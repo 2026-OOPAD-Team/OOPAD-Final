@@ -8,6 +8,8 @@ from django.shortcuts import get_object_or_404
 from apps.core.models import CourseRecord
 from apps.core.views import MobileAwareView
 from domain.teacher.teacher_portal import CourseInfo, TeacherPortal
+from domain.teacher.syllabus_update import SyllabusUpdate
+from apps.core.models import CourseRecord, SyllabusAnnouncementRecord
 
 
 class TeacherDashboardView(MobileAwareView):  # UC-20
@@ -73,6 +75,48 @@ class EditCourseView(MobileAwareView):  # UC-18
 class SyllabusView(MobileAwareView):  # UC-19
     template_name = "teacher/syllabus.html"
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        course_record = get_object_or_404(
+            CourseRecord,
+            code=self.kwargs["course_code"],
+        )
+
+        context["course"] = course_record
+        context["course_code"] = course_record.code
+
+        context["announcements"] = SyllabusAnnouncementRecord.objects.filter(
+            course=course_record,
+        ).order_by("-created_at")
+        return context
+
+    def post(self, request, *args, **kwargs):
+        course_record = get_object_or_404(
+            CourseRecord,
+            code=self.kwargs["course_code"],
+        )
+
+        change_type = request.POST.get("change_type", "")
+        content = request.POST.get("content", "").strip()
+
+        syllabus_update = SyllabusUpdate()
+        syllabus_update.publish(
+            course=course_record,
+            changes={
+                "change_type": change_type,
+                "content": content,
+            },
+        )
+
+        SyllabusAnnouncementRecord.objects.create(
+            course=course_record,
+            change_type=change_type,
+            content=content,
+        )
+
+        return HttpResponseRedirect(request.path)
+
 
 class DeptCatalogView(MobileAwareView):  # supporting
     template_name = "teacher/dept_catalog.html"
+

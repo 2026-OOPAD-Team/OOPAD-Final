@@ -44,3 +44,13 @@ class StudentRecord(models.Model):
 
     def __str__(self) -> str:
         return f"{self.student_id} {self.name}"
+
+class SyllabusAnnouncementRecord(models.Model):
+    course = models.ForeignKey(CourseRecord, on_delete=models.CASCADE)
+    change_type = models.CharField(max_length=32)
+    content = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    published = models.BooleanField(default=True)
+
+    def __str__(self) -> str:
+        return f"{self.course.code} {self.change_type}"

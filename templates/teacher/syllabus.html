@@ -20,9 +20,11 @@
 {% endblock %}
 {% block content %}
 <div class="max-w-[1400px] mx-auto px-6 py-5">
+  <form method="post">
+    {% csrf_token %}
   <div class="flex items-baseline justify-between mb-1">
     <div>
-      <p class="text-[11px] font-mono mb-0.5" style="color: var(--text-muted)">CSIE3170 機器學習導論 · 113-1</p>
+      <p class="text-[11px] font-mono mb-0.5" style="color: var(--text-muted)">{{ course_code }} {{ course.name }} · 113-1</p>
       <h1 class="text-[22px] font-bold tracking-tight">課綱調整公告</h1>
     </div>
     <div class="flex items-baseline gap-3">
@@ -30,10 +32,32 @@
       <span class="badge" style="background: var(--accent-100); color: var(--accent-700)">● 編輯中 (草稿)</span>
     </div>
   </div>
-  <p class="text-sm mb-4" style="color: var(--text-muted)">寫下調整內容，發布後將透過 App 推播、e-mail、Calendar 三管齊下通知 95 名學生。</p>
+<p class="text-sm mb-4" style="color: var(--text-muted)">寫下調整內容，發布後將透過 App 推播、e-mail、Calendar 三管齊下通知 95 名學生。</p>
 
-  <!-- Toolbar -->
-  <div class="app-card p-2 mb-3 toolbar flex items-center gap-1 flex-wrap">
+<!-- UC-19 metadata -->
+<div class="app-card p-4 mb-3">
+  <h2 class="text-[15px] font-semibold mb-3">課綱調整類型</h2>
+  <div class="grid gap-4" style="grid-template-columns: 1fr 1fr;">
+    <div>
+      <label class="text-[12px] font-semibold block mb-1" style="color: var(--text-muted)">公告類型</label>
+      <select class="form-input w-full" name="change_type">
+        <option value="grading">評分方式變更</option>
+        <option value="material">教材變更</option>
+      </select>
+    </div>
+    <div>
+      <label class="text-[12px] font-semibold block mb-1" style="color: var(--text-muted)">通知對象</label>
+      <select class="form-input w-full" name="notify_target">
+        <option value="enrolled">通知已選課學生</option>
+        <option value="following">通知關注課程學生</option>
+        <option value="both">通知已選 / 關注的學生</option>
+      </select>
+    </div>
+  </div>
+</div>
+
+<!-- Toolbar -->
+<div class="app-card p-2 mb-3 toolbar flex items-center gap-1 flex-wrap">
     <button><strong>B</strong></button>
     <button><em>I</em></button>
     <button>H2</button>
@@ -84,6 +108,7 @@
 如有疑問，請於下次上課時間舉手或直接 e-mail 我。
 
 — 林軒田 老師</div>
+<input type="hidden" name="content" id="content-input"/>
     </div>
 
     <!-- Preview -->
@@ -125,9 +150,9 @@
       <label class="flex items-center gap-2 text-[13px]"><input type="checkbox" checked/>Google Calendar 標註</label>
       <label class="flex items-center gap-2 text-[13px]"><input type="checkbox"/>同步至課程網頁</label>
       <div class="ml-auto flex gap-2">
-        <button class="btn btn-ghost">預覽通知卡片</button>
-        <button class="btn btn-secondary">排程發布</button>
-        <button class="btn btn-primary">發布並推播</button>
+        <<button class="btn btn-ghost" type="button">預覽通知卡片</button>
+        <button class="btn btn-secondary" type="button">排程發布</button>
+        <button class="btn btn-primary" type="submit" name="action" value="publish">發布並推播</button>
       </div>
     </div>
   </div>
@@ -139,49 +164,56 @@
       <button class="btn btn-ghost btn-sm">查看全部</button>
     </div>
     <div class="grid gap-2" style="grid-template-columns: repeat(3, 1fr);">
-      <div class="history-item">
-        <div class="flex items-baseline justify-between">
-          <span class="text-[10.5px] font-mono" style="color: var(--text-muted)">2024-10-28 14:20</span>
-          <span class="badge" style="background: var(--success-50); color: var(--success-700)">已讀 92/95</span>
+      {% for announcement in announcements %}
+        <div class="history-item">
+          <div class="flex items-baseline justify-between">
+            <span class="text-[10.5px] font-mono" style="color: var(--text-muted)">
+              {{ announcement.created_at|date:"Y-m-d H:i" }}
+            </span>
+            <span class="badge" style="background: var(--success-50); color: var(--success-700)">
+              已發布
+            </span>
+          </div>
+
+          <p class="text-[13.5px] font-semibold mt-1.5">
+            {% if announcement.change_type == "grading" %}
+              評分方式變更
+            {% elif announcement.change_type == "material" %}
+              教材變更
+            {% else %}
+              {{ announcement.change_type }}
+            {% endif %}
+          </p>
+
+          <p class="text-[12px] mt-1" style="color: var(--text-muted); line-height: 1.55">
+            {{ announcement.content|truncatechars:80 }}
+          </p>
+
+          <div class="flex gap-1.5 mt-2">
+            <span class="badge" style="font-size: 10px">App 推播</span>
+            <span class="badge" style="font-size: 10px">e-mail</span>
+          </div>
         </div>
-        <p class="text-[13.5px] font-semibold mt-1.5">第 8 週小考延後一週</p>
-        <p class="text-[12px] mt-1" style="color: var(--text-muted); line-height: 1.55">因系統維護，原訂 11/05 的小考順延至 11/12...</p>
-        <div class="flex gap-1.5 mt-2">
-          <span class="badge" style="font-size: 10px">App 推播</span>
-          <span class="badge" style="font-size: 10px">e-mail</span>
-        </div>
-      </div>
-      <div class="history-item">
-        <div class="flex items-baseline justify-between">
-          <span class="text-[10.5px] font-mono" style="color: var(--text-muted)">2024-10-15 09:30</span>
-          <span class="badge" style="background: var(--success-50); color: var(--success-700)">已讀 95/95</span>
-        </div>
-        <p class="text-[13.5px] font-semibold mt-1.5">作業 2 截止延長 48 小時</p>
-        <p class="text-[12px] mt-1" style="color: var(--text-muted); line-height: 1.55">考量資料集較大，繳交期限延至 10/19 23:59...</p>
-        <div class="flex gap-1.5 mt-2">
-          <span class="badge" style="font-size: 10px">App 推播</span>
-          <span class="badge" style="font-size: 10px">e-mail</span>
-          <span class="badge" style="font-size: 10px">Calendar</span>
-        </div>
-      </div>
-      <div class="history-item">
-        <div class="flex items-baseline justify-between">
-          <span class="text-[10.5px] font-mono" style="color: var(--text-muted)">2024-09-12 17:05</span>
-          <span class="badge" style="background: var(--success-50); color: var(--success-700)">已讀 88/95</span>
-        </div>
-        <p class="text-[13.5px] font-semibold mt-1.5">教科書改版通知</p>
-        <p class="text-[12px] mt-1" style="color: var(--text-muted); line-height: 1.55">PRML 第 1 章已更新至 2024 修訂版，請至 NTU Cool 下載...</p>
-        <div class="flex gap-1.5 mt-2">
-          <span class="badge" style="font-size: 10px">App 推播</span>
-        </div>
-      </div>
+      {% empty %}
+        <p class="text-[12px]" style="color: var(--text-muted)">尚無已發布公告</p>
+      {% endfor %}
     </div>
   </div>
+  </form>
 </div>
 {% endblock %}
 {% block extra_scripts %}
 <script>
-// Toolbar buttons are UI-only mock
 document.querySelectorAll('.toolbar button').forEach(b => b.onclick = (e) => e.preventDefault());
+
+const form = document.querySelector('form');
+const editor = document.getElementById('editor');
+const contentInput = document.getElementById('content-input');
+
+if (form && editor && contentInput) {
+  form.addEventListener('submit', () => {
+    contentInput.value = editor.innerText.trim();
+  });
+}
 </script>
 {% endblock %}
