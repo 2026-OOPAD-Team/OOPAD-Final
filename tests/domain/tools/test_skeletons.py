@@ -1,10 +1,13 @@
-"""Skeleton tests for Group B+D+F tools."""
+"""Skeleton tests for Group B+D+F tools (stubs that still raise NotImplementedError).
+
+UC-10 SlotRecommender behavior tests -> tests/domain/tools/test_slot_recommender.py
+UC-14 EnrollmentSimulator behavior tests -> tests/domain/tools/test_enrollment_simulator.py
+"""
 import pytest
 
 from domain.tools.email_template import EmailTemplateGenerator
 from domain.tools.enrollment_simulator import EnrollmentReport, EnrollmentSimulator
 from domain.tools.history_analyzer import HistoryAnalyzer, OfferingPrediction
-from domain.tools.slot_recommender import SlotRecommender
 
 
 def test_history_analyzer_predict_raises() -> None:
@@ -23,12 +26,6 @@ def test_email_template_raises() -> None:
     e = EmailTemplateGenerator()
     with pytest.raises(NotImplementedError, match="UC-15"):
         e.generate(course=None)
-
-
-def test_slot_recommender_raises() -> None:
-    r = SlotRecommender()
-    with pytest.raises(NotImplementedError, match="UC-10"):
-        r.recommend(student=None, empty_slots=[])
 
 
 def test_enrollment_report_dataclass_shape() -> None:
