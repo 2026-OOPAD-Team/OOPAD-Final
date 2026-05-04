@@ -115,3 +115,94 @@ def test_generate_combinations_version_ids_are_sequential(
     # 3 versions: None, A, B
     ids = [v.version_id for v in versions]
     assert ids == ["v1", "v2", "v3"]
+
+
+# ---------------------------------------------------------------------------
+# UC-5: undo / redo
+# ---------------------------------------------------------------------------
+import pytest  # noqa: E402
+
+
+def test_undo_empty_stack_raises() -> None:
+    planner = _make_planner()
+    with pytest.raises(IndexError):
+        planner.undo()
+
+
+def test_redo_empty_stack_raises() -> None:
+    planner = _make_planner()
+    with pytest.raises(IndexError):
+        planner.redo()
+
+
+def test_undo_restores_previous_state() -> None:
+    planner = _make_planner()
+    v1 = TimetableVersion(version_id="v1", course_codes=("A",))
+    v2 = TimetableVersion(version_id="v2", course_codes=("A", "B"))
+
+    # Simulate save_version: capture memento before mutating
+    planner._versions = [v1]
+    planner._active_version_id = "v1"
+    planner._undo_stack.append(planner._capture_memento())
+    planner._versions = [v1, v2]
+    planner._active_version_id = "v2"
+
+    restored = planner.undo()
+    assert restored.version_id == "v1"
+    assert planner._active_version_id == "v1"
+    assert planner._versions == [v1]
+
+
+def test_redo_after_undo_round_trip() -> None:
+    planner = _make_planner()
+    v1 = TimetableVersion(version_id="v1", course_codes=("A",))
+    v2 = TimetableVersion(version_id="v2", course_codes=("A", "B"))
+
+    planner._versions = [v1]
+    planner._active_version_id = "v1"
+    planner._undo_stack.append(planner._capture_memento())
+    planner._versions = [v1, v2]
+    planner._active_version_id = "v2"
+
+    planner.undo()
+    redone = planner.redo()
+    assert redone.version_id == "v2"
+    assert planner._active_version_id == "v2"
+    assert planner._versions == [v1, v2]
+
+
+def test_undo_pushes_current_state_to_redo_stack() -> None:
+    planner = _make_planner()
+    v1 = TimetableVersion(version_id="v1", course_codes=("A",))
+    v2 = TimetableVersion(version_id="v2", course_codes=("B",))
+
+    planner._versions = [v1]
+    planner._active_version_id = "v1"
+    planner._undo_stack.append(planner._capture_memento())
+    planner._versions = [v1, v2]
+    planner._active_version_id = "v2"
+
+    planner.undo()
+    # redo stack should now hold the v2 state
+    assert len(planner._redo_stack) == 1
+    assert planner._redo_stack[-1].active_version_id == "v2"
+
+
+def test_redo_pushes_current_state_to_undo_stack() -> None:
+    planner = _make_planner()
+    v1 = TimetableVersion(version_id="v1", course_codes=("A",))
+    v2 = TimetableVersion(version_id="v2", course_codes=("B",))
+
+    planner._versions = [v1]
+    planner._active_version_id = "v1"
+    planner._undo_stack.append(planner._capture_memento())
+    planner._versions = [v1, v2]
+    planner._active_version_id = "v2"
+
+    planner.undo()
+    # undo stack is now empty; redo stack has v2 state
+    assert len(planner._undo_stack) == 0
+    planner.redo()
+    # after redo the v1 state should be pushed back to undo stack
+    assert len(planner._undo_stack) == 1
+    assert planner._undo_stack[-1].active_version_id == "v1"
