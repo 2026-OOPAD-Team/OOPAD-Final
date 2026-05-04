@@ -6,7 +6,7 @@ UC-14 EnrollmentSimulator behavior tests -> tests/domain/tools/test_enrollment_s
 import pytest
 
 from domain.tools.email_template import EmailTemplateGenerator
-from domain.tools.enrollment_simulator import EnrollmentReport, EnrollmentSimulator
+from domain.tools.enrollment_simulator import EnrollmentReport
 from domain.tools.history_analyzer import HistoryAnalyzer, OfferingPrediction
 
 
@@ -14,12 +14,6 @@ def test_history_analyzer_predict_raises() -> None:
     h = HistoryAnalyzer()
     with pytest.raises(NotImplementedError, match="UC-9"):
         h.predict_offerings(["CSIE2030"])
-
-
-def test_enrollment_simulator_simulate_raises() -> None:
-    s = EnrollmentSimulator()
-    with pytest.raises(NotImplementedError, match="UC-14"):
-        s.simulate([], identity=None)
 
 
 def test_email_template_raises() -> None:
