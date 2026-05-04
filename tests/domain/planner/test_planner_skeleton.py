@@ -1,37 +1,33 @@
-"""Skeleton-level tests for TimetablePlanner — ensure signatures + stub raise.
+"""Skeleton-level tests for TimetablePlanner — ensure 張呈義's stubs still raise.
 
-Concrete behavior tests are added by 黃以謙 + 張呈義 when they implement.
+Concrete behavior tests for 黃以謙's methods live in test_timetable_planner.py.
 """
 import pytest
 
 from domain.planner.timetable_planner import TimetablePlanner
 
 
-def test_add_candidate_raises_not_implemented() -> None:
+def _bare_planner() -> TimetablePlanner:
+    """Construct a planner without calling __init__ to avoid tracker dependency."""
     planner = TimetablePlanner.__new__(TimetablePlanner)
     planner._candidates = {}
     planner._versions = []
     planner._undo_stack = []
     planner._redo_stack = []
+    planner._active_version_id = None
+    return planner
+
+
+def test_add_candidate_raises_not_implemented() -> None:
+    planner = _bare_planner()
     with pytest.raises(NotImplementedError, match="UC-3"):
         planner.add_candidate("mon-3", course=None)
 
 
-def test_generate_combinations_raises_not_implemented() -> None:
-    planner = TimetablePlanner.__new__(TimetablePlanner)
-    planner._candidates = {}
-    planner._versions = []
-    planner._undo_stack = []
-    planner._redo_stack = []
+def test_save_version_raises_not_implemented() -> None:
+    from domain.planner.timetable_version import TimetableVersion
+
+    planner = _bare_planner()
+    v = TimetableVersion(version_id="v1", course_codes=())
     with pytest.raises(NotImplementedError, match="UC-3"):
-        planner.generate_combinations()
-
-
-def test_undo_raises_not_implemented() -> None:
-    planner = TimetablePlanner.__new__(TimetablePlanner)
-    planner._candidates = {}
-    planner._versions = []
-    planner._undo_stack = []
-    planner._redo_stack = []
-    with pytest.raises(NotImplementedError, match="UC-5"):
-        planner.undo()
+        planner.save_version(v)
