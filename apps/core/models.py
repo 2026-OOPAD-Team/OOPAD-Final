@@ -28,6 +28,10 @@ class CourseRecord(models.Model):
     prereq_codes = models.JSONField(default=list, blank=True)
     timeslots = models.JSONField(default=list, blank=True)
 
+    classroom = models.CharField(max_length=64, blank=True)
+    capacity = models.PositiveSmallIntegerField(default=0)
+    add_rule = models.TextField(blank=True)
+
     def __str__(self) -> str:
         return f"{self.code} {self.name}"
 
