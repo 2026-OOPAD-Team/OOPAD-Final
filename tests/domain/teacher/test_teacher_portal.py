@@ -47,15 +47,15 @@ class DummyEditableCourse:
 class DummyReview:
     def __init__(
         self,
+        teaching_quality: int,
+        content_depth: int,
         workload: int,
-        difficulty: int,
-        clarity: int,
-        gain: int,
+        grading_sweetness: int,
     ) -> None:
+        self.teaching_quality = teaching_quality
+        self.content_depth = content_depth
         self.workload = workload
-        self.difficulty = difficulty
-        self.clarity = clarity
-        self.gain = gain
+        self.grading_sweetness = grading_sweetness
 
 class DummyReviewWithComment:
     def __init__(
@@ -259,17 +259,17 @@ def test_get_course_review_statistics_returns_four_dimension_average() -> None:
     portal = TeacherPortal(teacher)
 
     reviews = [
-        DummyReview(workload=4, difficulty=3, clarity=5, gain=4),
-        DummyReview(workload=2, difficulty=5, clarity=3, gain=4),
+        DummyReview(teaching_quality=5, content_depth=4, workload=3, grading_sweetness=4),
+        DummyReview(teaching_quality=4, content_depth=5, workload=3, grading_sweetness=4),
     ]
 
     result = portal.get_course_review_statistics(reviews)
 
     assert result == {
+        "teaching_quality": 4.5,
+        "content_depth": 4.5,
         "workload": 3.0,
-        "difficulty": 4.0,
-        "clarity": 4.0,
-        "gain": 4.0,
+        "grading_sweetness": 4.0,
     }
 
 
@@ -280,10 +280,10 @@ def test_get_course_review_statistics_returns_zero_when_no_reviews() -> None:
     result = portal.get_course_review_statistics([])
 
     assert result == {
+        "teaching_quality": 0.0,
+        "content_depth": 0.0,
         "workload": 0.0,
-        "difficulty": 0.0,
-        "clarity": 0.0,
-        "gain": 0.0,
+        "grading_sweetness": 0.0,
     }
 
 
@@ -292,7 +292,7 @@ def test_get_course_review_statistics_raises_error_for_invalid_score() -> None:
     portal = TeacherPortal(teacher)
 
     reviews = [
-        DummyReview(workload=6, difficulty=3, clarity=5, gain=4),
+        DummyReview(teaching_quality=6, content_depth=4, workload=3, grading_sweetness=4),
     ]
 
     with pytest.raises(ValueError):

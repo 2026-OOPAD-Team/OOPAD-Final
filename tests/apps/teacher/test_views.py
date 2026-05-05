@@ -3,8 +3,8 @@ from unittest.mock import patch
 import pytest
 from django.urls import reverse
 
-from apps.core.models import CourseRecord, TeacherRecord
-from apps.core.models import SyllabusAnnouncementRecord
+from apps.core.models import CourseRecord, SyllabusAnnouncementRecord, TeacherRecord
+
 
 @pytest.fixture
 def teacher_record() -> TeacherRecord:
@@ -52,7 +52,10 @@ def test_edit_course_view_contains_uc18_fields(client, course_record: CourseReco
 
 
 @pytest.mark.django_db
-def test_edit_course_view_displays_course_code_from_url(client, course_record: CourseRecord) -> None:
+def test_edit_course_view_displays_course_code_from_url(
+    client,
+    course_record: CourseRecord,
+) -> None:
     url = reverse("teacher:edit", kwargs={"course_code": course_record.code})
 
     response = client.get(url)

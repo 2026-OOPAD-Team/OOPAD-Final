@@ -2,15 +2,22 @@
 
 Owner: 周星瑀
 """
+import html
+import re
+
 from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404
 
 from apps.core.models import CourseRecord, SyllabusAnnouncementRecord
 from apps.core.views import MobileAwareView
+from apps.reviews.models import GradeDistributionRecord, ReviewRecord
 from domain.teacher.syllabus_update import SyllabusUpdate
 from domain.teacher.teacher_portal import CourseInfo, TeacherPortal
-import html
-import re
+
+
+class DummyTeacher:
+    def __init__(self) -> None:
+        self.courses = []
 
 class TeacherDashboardView(MobileAwareView):  # UC-20
     template_name = "teacher/dashboard.html"
@@ -18,17 +25,68 @@ class TeacherDashboardView(MobileAwareView):  # UC-20
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
 
-        class Review:
-            def __init__(self, workload, difficulty, clarity, gain, comment, is_anonymous=True):
-                self.workload = workload
-                self.difficulty = difficulty
-                self.clarity = clarity
-                self.gain = gain
-                self.comment = comment
-                self.is_anonymous = is_anonymous
+        teacher = DummyTeacher()
+        portal = TeacherPortal(teacher)
+
+        review_records = ReviewRecord.objects.select_related("course").order_by("-id")
+        reviews = list(review_records)
+
+        grade_records = list(
+            GradeDistributionRecord.objects.order_by("year")
+        )
+
+        review_statistics = portal.get_course_review_statistics(reviews)
+        grade_trend = portal.get_grade_trend(grade_records)
+
+        latest_grade = grade_trend[-1] if grade_trend else None
+        first_grade = grade_trend[0] if grade_trend else None
+
+        context["review_records"] = review_records
+        context["review_count"] = review_records.count()
+
+        context["review_statistics"] = review_statistics
+        context["review_statistics_percent"] = {
+            key: int(value / 5 * 100)
+            for key, value in review_statistics.items()
+        }
+
+        context["grade_trend"] = grade_trend
+        context["term_count"] = len(grade_trend)
+        context["latest_a_plus_percent"] = (
+                int(latest_grade["a_plus_rate"] * 100)
+                if latest_grade
+                else 0
+            )
+        context["first_a_plus_percent"] = (
+            int(first_grade["a_plus_rate"] * 100)
+            if first_grade
+            else 0
+        )
+
+        context["overall_rating"] = round(
+            (
+                review_statistics["teaching_quality"]
+                + review_statistics["content_depth"]
+                + review_statistics["grading_sweetness"]
+            )
+            / 3,
+            1,
+        )
+
+        context["current_course_count"] = 2
+        context["total_credits"] = 6
+
+        return context
 
         class GradeDistribution:
-            def __init__(self, year, a_plus_rate, a_rate, b_rate, c_or_lower_rate):
+            def __init__(
+                self,
+                year: str,
+                a_plus_rate: float,
+                a_rate: float,
+                b_rate: float,
+                c_or_lower_rate: float,
+            ) -> None:
                 self.year = year
                 self.a_plus_rate = a_plus_rate
                 self.a_rate = a_rate
@@ -37,20 +95,38 @@ class TeacherDashboardView(MobileAwareView):  # UC-20
 
         teacher = DummyTeacher()
         portal = TeacherPortal(teacher)
+        grade_records = list(
+            GradeDistributionRecord.objects.order_by("year")
+        )
+        review_records = ReviewRecord.objects.select_related("course").order_by("-id")
+        reviews = list(review_records)
+        context["review_records"] = review_records
+        context["review_count"] = review_records.count()
 
-        reviews = [
-            Review(4, 3, 5, 4, "作業偏多，但能學到完整開發流程。"),
-            Review(3, 4, 4, 5, "專題很有挑戰，但 code review 很有幫助。"),
-        ]
+        review_statistics = portal.get_course_review_statistics(reviews)
+        anonymous_comments = portal.list_anonymous_review_comments(reviews)
+        grade_trend = portal.get_grade_trend(grade_records)
 
-        grade_records = [
-            GradeDistribution("111-1", 0.15, 0.35, 0.30, 0.20),
-            GradeDistribution("112-1", 0.20, 0.40, 0.25, 0.15),
-        ]
+        context["review_statistics"] = review_statistics
+        context["review_statistics_percent"] = {
+            key: int(value / 5 * 100)
+            for key, value in review_statistics.items()
+        }
+        context["anonymous_comments"] = anonymous_comments
+        context["grade_trend"] = grade_trend
 
-        context["review_statistics"] = portal.get_course_review_statistics(reviews)
-        context["anonymous_comments"] = portal.list_anonymous_review_comments(reviews)
-        context["grade_trend"] = portal.get_grade_trend(grade_records)
+        context["overall_rating"] = round(
+            (
+                review_statistics["teaching_quality"]
+                + review_statistics["content_depth"]
+                + review_statistics["grading_sweetness"]
+            )
+            / 3,
+            1,
+        )
+        context["term_count"] = len(grade_records)
+        context["current_course_count"] = 2
+        context["total_credits"] = 6
 
         return context
 
@@ -58,9 +134,7 @@ class TeacherProfileView(MobileAwareView):  # supporting
     template_name = "teacher/profile.html"
 
 
-class DummyTeacher:
-    def __init__(self) -> None:
-        self.courses = []
+
 
 
 class EditCourseView(MobileAwareView):  # UC-18

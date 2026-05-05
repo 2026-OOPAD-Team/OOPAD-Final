@@ -101,17 +101,17 @@ class TeacherPortal:
         return course
     def get_course_review_statistics(self, reviews: list[object]) -> dict[str, float]:
         """UC-20. Calculate four-dimension review statistics."""
+        dimensions = [
+            "teaching_quality",
+            "content_depth",
+            "workload",
+            "grading_sweetness",
+        ]
+
         if not reviews:
-            return {
-                "workload": 0.0,
-                "difficulty": 0.0,
-                "clarity": 0.0,
-                "gain": 0.0,
-            }
+            return dict.fromkeys(dimensions, 0.0)
 
-        dimensions = ["workload", "difficulty", "clarity", "gain"]
-
-        totals = {dimension: 0.0 for dimension in dimensions}
+        totals = dict.fromkeys(dimensions, 0.0)
 
         for review in reviews:
             for dimension in dimensions:
@@ -126,7 +126,7 @@ class TeacherPortal:
             dimension: round(totals[dimension] / len(reviews), 2)
             for dimension in dimensions
         }
-    
+
     def list_anonymous_review_comments(self, reviews: list[object]) -> list[str]:
         """UC-20. Return anonymous non-empty review comments."""
         comments: list[str] = []
@@ -139,7 +139,7 @@ class TeacherPortal:
                 comments.append(comment)
 
         return comments
-    
+
     def get_grade_trend(self, records: list[object]) -> list[dict[str, float | str]]:
         """UC-20. Return yearly grade distribution trend."""
         trend: list[dict[str, float | str]] = []

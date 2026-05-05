@@ -50,7 +50,7 @@ def test_publish_allows_no_attached_students() -> None:
             "material": "教材改為 Clean Architecture 第 1-3 章",
         },
     )
-    
+
 def test_publish_raises_error_when_changes_empty() -> None:
     s = SyllabusUpdate()
     course = type("DummyCourse", (), {"code": "CSIE3140"})()
