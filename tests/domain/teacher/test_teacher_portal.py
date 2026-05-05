@@ -44,6 +44,43 @@ class DummyEditableCourse:
         self.capacity = capacity
         self.add_rule = add_rule
 
+class DummyReview:
+    def __init__(
+        self,
+        workload: int,
+        difficulty: int,
+        clarity: int,
+        gain: int,
+    ) -> None:
+        self.workload = workload
+        self.difficulty = difficulty
+        self.clarity = clarity
+        self.gain = gain
+
+class DummyReviewWithComment:
+    def __init__(
+        self,
+        comment: str,
+        is_anonymous: bool = True,
+    ) -> None:
+        self.comment = comment
+        self.is_anonymous = is_anonymous
+
+class DummyGradeDistribution:
+    def __init__(
+        self,
+        year: str,
+        a_plus_rate: float,
+        a_rate: float,
+        b_rate: float,
+        c_or_lower_rate: float,
+    ) -> None:
+        self.year = year
+        self.a_plus_rate = a_plus_rate
+        self.a_rate = a_rate
+        self.b_rate = b_rate
+        self.c_or_lower_rate = c_or_lower_rate
+
 def test_list_my_courses_returns_teacher_courses() -> None:
     course1 = DummyCourse("CSIE2110", "資料結構")
     course2 = DummyCourse("CSIE3140", "軟體工程")
@@ -216,3 +253,140 @@ def test_create_course_raises_error_when_code_is_empty() -> None:
             capacity=60,
             add_rule="依年級優先加簽",
         )
+
+def test_get_course_review_statistics_returns_four_dimension_average() -> None:
+    teacher = DummyTeacher()
+    portal = TeacherPortal(teacher)
+
+    reviews = [
+        DummyReview(workload=4, difficulty=3, clarity=5, gain=4),
+        DummyReview(workload=2, difficulty=5, clarity=3, gain=4),
+    ]
+
+    result = portal.get_course_review_statistics(reviews)
+
+    assert result == {
+        "workload": 3.0,
+        "difficulty": 4.0,
+        "clarity": 4.0,
+        "gain": 4.0,
+    }
+
+
+def test_get_course_review_statistics_returns_zero_when_no_reviews() -> None:
+    teacher = DummyTeacher()
+    portal = TeacherPortal(teacher)
+
+    result = portal.get_course_review_statistics([])
+
+    assert result == {
+        "workload": 0.0,
+        "difficulty": 0.0,
+        "clarity": 0.0,
+        "gain": 0.0,
+    }
+
+
+def test_get_course_review_statistics_raises_error_for_invalid_score() -> None:
+    teacher = DummyTeacher()
+    portal = TeacherPortal(teacher)
+
+    reviews = [
+        DummyReview(workload=6, difficulty=3, clarity=5, gain=4),
+    ]
+
+    with pytest.raises(ValueError):
+        portal.get_course_review_statistics(reviews)
+
+def test_list_anonymous_review_comments_returns_anonymous_comments() -> None:
+    teacher = DummyTeacher()
+    portal = TeacherPortal(teacher)
+
+    reviews = [
+        DummyReviewWithComment("作業很多，但學到很多", is_anonymous=True),
+        DummyReviewWithComment("老師講解清楚", is_anonymous=True),
+    ]
+
+    result = portal.list_anonymous_review_comments(reviews)
+
+    assert result == [
+        "作業很多，但學到很多",
+        "老師講解清楚",
+    ]
+
+
+def test_list_anonymous_review_comments_filters_non_anonymous_comments() -> None:
+    teacher = DummyTeacher()
+    portal = TeacherPortal(teacher)
+
+    reviews = [
+        DummyReviewWithComment("匿名心得", is_anonymous=True),
+        DummyReviewWithComment("非匿名心得", is_anonymous=False),
+    ]
+
+    result = portal.list_anonymous_review_comments(reviews)
+
+    assert result == ["匿名心得"]
+
+
+def test_list_anonymous_review_comments_ignores_empty_comments() -> None:
+    teacher = DummyTeacher()
+    portal = TeacherPortal(teacher)
+
+    reviews = [
+        DummyReviewWithComment("", is_anonymous=True),
+        DummyReviewWithComment("有內容的心得", is_anonymous=True),
+    ]
+
+    result = portal.list_anonymous_review_comments(reviews)
+
+    assert result == ["有內容的心得"]
+
+def test_get_grade_trend_returns_yearly_grade_distribution() -> None:
+    teacher = DummyTeacher()
+    portal = TeacherPortal(teacher)
+
+    records = [
+        DummyGradeDistribution("111-1", 0.15, 0.35, 0.30, 0.20),
+        DummyGradeDistribution("112-1", 0.20, 0.40, 0.25, 0.15),
+    ]
+
+    result = portal.get_grade_trend(records)
+
+    assert result == [
+        {
+            "year": "111-1",
+            "a_plus_rate": 0.15,
+            "a_rate": 0.35,
+            "b_rate": 0.30,
+            "c_or_lower_rate": 0.20,
+        },
+        {
+            "year": "112-1",
+            "a_plus_rate": 0.20,
+            "a_rate": 0.40,
+            "b_rate": 0.25,
+            "c_or_lower_rate": 0.15,
+        },
+    ]
+
+
+def test_get_grade_trend_returns_empty_when_no_records() -> None:
+    teacher = DummyTeacher()
+    portal = TeacherPortal(teacher)
+
+    result = portal.get_grade_trend([])
+
+    assert result == []
+
+
+def test_get_grade_trend_raises_error_when_rates_do_not_sum_to_one() -> None:
+    teacher = DummyTeacher()
+    portal = TeacherPortal(teacher)
+
+    records = [
+        DummyGradeDistribution("112-1", 0.5, 0.5, 0.5, 0.5),
+    ]
+
+    with pytest.raises(ValueError):
+        portal.get_grade_trend(records)

@@ -229,3 +229,18 @@ def test_syllabus_view_displays_published_announcements(
     assert response.status_code == 200
     assert "評分方式變更" in html
     assert "期中 30%，期末 40%，專題 30%" in html
+
+@pytest.mark.django_db
+def test_teacher_dashboard_view_loads(client) -> None:
+    url = reverse("teacher:dashboard")
+
+    response = client.get(url)
+
+    assert response.status_code == 200
+    html = response.content.decode()
+
+    assert "返回評價總覽" in html
+    assert "綜合評分" in html
+    assert "評分分佈" in html
+    assert "最新評語" in html
+    assert "教學趨勢" in html

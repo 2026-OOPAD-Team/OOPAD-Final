@@ -15,6 +15,44 @@ import re
 class TeacherDashboardView(MobileAwareView):  # UC-20
     template_name = "teacher/dashboard.html"
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+
+        class Review:
+            def __init__(self, workload, difficulty, clarity, gain, comment, is_anonymous=True):
+                self.workload = workload
+                self.difficulty = difficulty
+                self.clarity = clarity
+                self.gain = gain
+                self.comment = comment
+                self.is_anonymous = is_anonymous
+
+        class GradeDistribution:
+            def __init__(self, year, a_plus_rate, a_rate, b_rate, c_or_lower_rate):
+                self.year = year
+                self.a_plus_rate = a_plus_rate
+                self.a_rate = a_rate
+                self.b_rate = b_rate
+                self.c_or_lower_rate = c_or_lower_rate
+
+        teacher = DummyTeacher()
+        portal = TeacherPortal(teacher)
+
+        reviews = [
+            Review(4, 3, 5, 4, "作業偏多，但能學到完整開發流程。"),
+            Review(3, 4, 4, 5, "專題很有挑戰，但 code review 很有幫助。"),
+        ]
+
+        grade_records = [
+            GradeDistribution("111-1", 0.15, 0.35, 0.30, 0.20),
+            GradeDistribution("112-1", 0.20, 0.40, 0.25, 0.15),
+        ]
+
+        context["review_statistics"] = portal.get_course_review_statistics(reviews)
+        context["anonymous_comments"] = portal.list_anonymous_review_comments(reviews)
+        context["grade_trend"] = portal.get_grade_trend(grade_records)
+
+        return context
 
 class TeacherProfileView(MobileAwareView):  # supporting
     template_name = "teacher/profile.html"

@@ -99,4 +99,70 @@ class TeacherPortal:
         self.teacher.courses.append(course)
 
         return course
+    def get_course_review_statistics(self, reviews: list[object]) -> dict[str, float]:
+        """UC-20. Calculate four-dimension review statistics."""
+        if not reviews:
+            return {
+                "workload": 0.0,
+                "difficulty": 0.0,
+                "clarity": 0.0,
+                "gain": 0.0,
+            }
 
+        dimensions = ["workload", "difficulty", "clarity", "gain"]
+
+        totals = {dimension: 0.0 for dimension in dimensions}
+
+        for review in reviews:
+            for dimension in dimensions:
+                score = getattr(review, dimension)
+
+                if score < 1 or score > 5:
+                    raise ValueError("review score must be between 1 and 5")
+
+                totals[dimension] += score
+
+        return {
+            dimension: round(totals[dimension] / len(reviews), 2)
+            for dimension in dimensions
+        }
+    
+    def list_anonymous_review_comments(self, reviews: list[object]) -> list[str]:
+        """UC-20. Return anonymous non-empty review comments."""
+        comments: list[str] = []
+
+        for review in reviews:
+            comment = getattr(review, "comment", "")
+            is_anonymous = getattr(review, "is_anonymous", False)
+
+            if is_anonymous and comment:
+                comments.append(comment)
+
+        return comments
+    
+    def get_grade_trend(self, records: list[object]) -> list[dict[str, float | str]]:
+        """UC-20. Return yearly grade distribution trend."""
+        trend: list[dict[str, float | str]] = []
+
+        for record in records:
+            total = (
+                record.a_plus_rate
+                + record.a_rate
+                + record.b_rate
+                + record.c_or_lower_rate
+            )
+
+            if round(total, 2) != 1.0:
+                raise ValueError("grade distribution rates must sum to 1.0")
+
+            trend.append(
+                {
+                    "year": record.year,
+                    "a_plus_rate": record.a_plus_rate,
+                    "a_rate": record.a_rate,
+                    "b_rate": record.b_rate,
+                    "c_or_lower_rate": record.c_or_lower_rate,
+                }
+            )
+
+        return trend
