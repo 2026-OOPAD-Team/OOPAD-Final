@@ -9,6 +9,8 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from domain.graduation.identity_profile import IdentityProfile
+
 if TYPE_CHECKING:
     from domain.planner.timetable_version import TimetableVersion
 
@@ -30,3 +32,25 @@ class GraduationTracker(ABC):
 
         Owner: 蔡政翰
         """
+
+@dataclass(frozen=True)
+class SimpleGraduationTracker(GraduationTracker):
+    identities: tuple[IdentityProfile, ...]
+    taken_credits: dict[str, int]
+
+    def evaluate(self, version: TimetableVersion) -> DeficitReport:
+        planned_credits = self._credits_from_version(version)
+        combined_credits = self.taken_credits | planned_credits
+
+        per_identity = {
+            identity.name: identity.get_deficit(combined_credits)
+            for identity in self.identities
+        }
+
+        return DeficitReport(
+            per_identity=per_identity,
+            can_graduate=all(deficit == 0 for deficit in per_identity.values()),
+        )
+
+    def _credits_from_version(self, version: TimetableVersion) -> dict[str, int]:
+        return {}
