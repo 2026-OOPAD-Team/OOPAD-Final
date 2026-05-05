@@ -34,6 +34,10 @@ class CourseRecord(models.Model):
     classroom = models.CharField(max_length=64, blank=True)
     capacity = models.PositiveSmallIntegerField(default=0)
     add_rule = models.TextField(blank=True)
+    reserved_capacity = models.PositiveSmallIntegerField(default=0)
+    external_capacity = models.PositiveSmallIntegerField(default=0)
+    description = models.TextField(blank=True)
+    applicable_weeks = models.CharField(max_length=32, default="1-18")
 
     def __str__(self) -> str:
         return f"{self.code} {self.name}"

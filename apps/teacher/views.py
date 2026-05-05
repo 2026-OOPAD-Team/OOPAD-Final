@@ -3,6 +3,7 @@
 Owner: 周星瑀
 """
 import html
+import json
 import re
 
 from django.http import HttpResponseRedirect
@@ -31,9 +32,7 @@ class TeacherDashboardView(MobileAwareView):  # UC-20
         review_records = ReviewRecord.objects.select_related("course").order_by("-id")
         reviews = list(review_records)
 
-        grade_records = list(
-            GradeDistributionRecord.objects.order_by("year")
-        )
+        grade_records = list(GradeDistributionRecord.objects.order_by("year"))
 
         review_statistics = portal.get_course_review_statistics(reviews)
         grade_trend = portal.get_grade_trend(grade_records)
@@ -43,26 +42,23 @@ class TeacherDashboardView(MobileAwareView):  # UC-20
 
         context["review_records"] = review_records
         context["review_count"] = review_records.count()
-
         context["review_statistics"] = review_statistics
         context["review_statistics_percent"] = {
             key: int(value / 5 * 100)
             for key, value in review_statistics.items()
         }
-
         context["grade_trend"] = grade_trend
         context["term_count"] = len(grade_trend)
         context["latest_a_plus_percent"] = (
-                int(latest_grade["a_plus_rate"] * 100)
-                if latest_grade
-                else 0
-            )
+            int(latest_grade["a_plus_rate"] * 100)
+            if latest_grade
+            else 0
+        )
         context["first_a_plus_percent"] = (
             int(first_grade["a_plus_rate"] * 100)
             if first_grade
             else 0
         )
-
         context["overall_rating"] = round(
             (
                 review_statistics["teaching_quality"]
@@ -72,59 +68,6 @@ class TeacherDashboardView(MobileAwareView):  # UC-20
             / 3,
             1,
         )
-
-        context["current_course_count"] = 2
-        context["total_credits"] = 6
-
-        return context
-
-        class GradeDistribution:
-            def __init__(
-                self,
-                year: str,
-                a_plus_rate: float,
-                a_rate: float,
-                b_rate: float,
-                c_or_lower_rate: float,
-            ) -> None:
-                self.year = year
-                self.a_plus_rate = a_plus_rate
-                self.a_rate = a_rate
-                self.b_rate = b_rate
-                self.c_or_lower_rate = c_or_lower_rate
-
-        teacher = DummyTeacher()
-        portal = TeacherPortal(teacher)
-        grade_records = list(
-            GradeDistributionRecord.objects.order_by("year")
-        )
-        review_records = ReviewRecord.objects.select_related("course").order_by("-id")
-        reviews = list(review_records)
-        context["review_records"] = review_records
-        context["review_count"] = review_records.count()
-
-        review_statistics = portal.get_course_review_statistics(reviews)
-        anonymous_comments = portal.list_anonymous_review_comments(reviews)
-        grade_trend = portal.get_grade_trend(grade_records)
-
-        context["review_statistics"] = review_statistics
-        context["review_statistics_percent"] = {
-            key: int(value / 5 * 100)
-            for key, value in review_statistics.items()
-        }
-        context["anonymous_comments"] = anonymous_comments
-        context["grade_trend"] = grade_trend
-
-        context["overall_rating"] = round(
-            (
-                review_statistics["teaching_quality"]
-                + review_statistics["content_depth"]
-                + review_statistics["grading_sweetness"]
-            )
-            / 3,
-            1,
-        )
-        context["term_count"] = len(grade_records)
         context["current_course_count"] = 2
         context["total_credits"] = 6
 
@@ -132,9 +75,6 @@ class TeacherDashboardView(MobileAwareView):  # UC-20
 
 class TeacherProfileView(MobileAwareView):  # supporting
     template_name = "teacher/profile.html"
-
-
-
 
 
 class EditCourseView(MobileAwareView):  # UC-18
@@ -149,6 +89,7 @@ class EditCourseView(MobileAwareView):  # UC-18
 
         context["course"] = course_record
         context["course_code"] = course_record.code
+        context["timeslots_json"] = json.dumps(course_record.timeslots)
         return context
 
     def post(self, request, *args, **kwargs):
@@ -178,24 +119,43 @@ class EditCourseView(MobileAwareView):  # UC-18
 
         course_record.classroom = course.classroom
         course_record.capacity = course.capacity
+        course_record.reserved_capacity = int(
+            request.POST.get("reserved_capacity", "0")
+        )
+        course_record.external_capacity = int(
+            request.POST.get("external_capacity", "0")
+        )
         course_record.add_rule = course.add_rule
+
+        try:
+            course_record.timeslots = json.loads(request.POST.get("timeslots", "[]"))
+        except json.JSONDecodeError:
+            course_record.timeslots = []
+        course_record.applicable_weeks = request.POST.get("applicable_weeks", "1-18")
+        course_record.description = request.POST.get("description", "")
         course_record.contact_email = request.POST.get("contact_email", "")
         course_record.office = request.POST.get("office", "")
         course_record.office_hours = request.POST.get("office_hours", "")
         course_record.name = request.POST.get("name", course_record.name)
         course_record.english_name = request.POST.get("english_name", "")
         course_record.credits = int(request.POST.get("credits", course_record.credits))
+
         course_record.save(
             update_fields=[
                 "classroom",
                 "capacity",
+                "reserved_capacity",
+                "external_capacity",
                 "add_rule",
+                "timeslots",
+                "description",
                 "contact_email",
                 "office",
                 "office_hours",
                 "name",
                 "english_name",
                 "credits",
+                "applicable_weeks",
             ]
         )
 
@@ -290,3 +250,70 @@ def render_syllabus_preview(markdown: str) -> str:
 
     preview = " ".join(lines)
     return preview[:160]
+
+class CreateCourseView(MobileAwareView):  # UC-18
+    template_name = "teacher/edit.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["course"] = None
+        context["course_code"] = ""
+        context["is_create"] = True
+        context["timeslots_json"] = "[]"
+        return context
+
+    def post(self, request, *args, **kwargs):
+        try:
+            timeslots = json.loads(request.POST.get("timeslots", "[]"))
+        except json.JSONDecodeError:
+            timeslots = []
+        code = request.POST.get("code", "").strip()
+        name = request.POST.get("name", "").strip()
+
+        if not code or not name:
+            return HttpResponseRedirect(request.path)
+
+        first_course = CourseRecord.objects.select_related("teacher").first()
+        if first_course is None:
+            return HttpResponseRedirect(request.path)
+
+        teacher_record = first_course.teacher
+
+        classroom = request.POST.get("classroom", "").strip()
+        capacity = int(request.POST.get("capacity", "0"))
+        add_rule = request.POST.get("add_rule", "").strip()
+
+        teacher = DummyTeacher()
+        portal = TeacherPortal(teacher)
+        portal.create_course(
+            code=code,
+            name=name,
+            time_slot="",
+            classroom=classroom,
+            capacity=capacity,
+            add_rule=add_rule,
+        )
+
+        CourseRecord.objects.create(
+            code=code,
+            name=name,
+            english_name=request.POST.get("english_name", "").strip(),
+            credits=int(request.POST.get("credits", "3")),
+            teacher=teacher_record,
+            category=request.POST.get("category", "elective"),
+            classroom=classroom,
+            capacity=capacity,
+            add_rule=add_rule,
+            contact_email=request.POST.get("contact_email", "").strip(),
+            office=request.POST.get("office", "").strip(),
+            office_hours=request.POST.get("office_hours", "").strip(),
+            reserved_capacity=int(request.POST.get("reserved_capacity", "0")),
+            external_capacity=int(request.POST.get("external_capacity", "0")),
+            description=request.POST.get("description", ""),
+            timeslots=timeslots,
+            applicable_weeks=request.POST.get("applicable_weeks", "1-18"),
+
+        )
+
+        return HttpResponseRedirect(f"/teacher/courses/{code}/edit/")
+

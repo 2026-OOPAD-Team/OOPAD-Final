@@ -247,3 +247,40 @@ def test_teacher_dashboard_view_loads(client) -> None:
     assert "評分分佈" in html
     assert "最新評語" in html
     assert "教學趨勢" in html
+
+@pytest.mark.django_db
+def test_create_course_view_loads(client, course_record: CourseRecord) -> None:
+    url = reverse("teacher:create")
+
+    response = client.get(url)
+
+    assert response.status_code == 200
+    assert "課程名稱" in response.content.decode()
+
+
+@pytest.mark.django_db
+def test_create_course_view_creates_course_record(
+    client,
+    course_record: CourseRecord,
+) -> None:
+    url = reverse("teacher:create")
+
+    response = client.post(
+        url,
+        data={
+            "code": "CSIE9999",
+            "name": "測試新課程",
+            "english_name": "Test New Course",
+            "credits": "3",
+            "category": "elective",
+            "classroom": "測試教室",
+            "capacity": "50",
+            "add_rule": "不接受加簽",
+            "contact_email": "test@ntnu.edu.tw",
+            "office": "R999",
+            "office_hours": "週一 10:00–12:00",
+        },
+    )
+
+    assert response.status_code == 302
+    assert CourseRecord.objects.filter(code="CSIE9999").exists()

@@ -17,12 +17,22 @@
 <div class="max-w-[1200px] mx-auto px-6 py-5">
   <form method="post">
     {% csrf_token %}
+    <input
+      type="hidden"
+      name="timeslots"
+      id="timeslots-input"
+      value="{{ timeslots_json }}"
+    />
     <div class="teacher-banner mb-3">🎓 <strong>教師端</strong> · 你正在編輯由你開設的課程；學生看到的版本將同步更新。</div>
 
     <div class="flex items-baseline justify-between mb-1">
       <div>
-        <p class="text-[11px] font-mono mb-0.5" style="color: var(--text-muted)">{{ course_code }} · 113-1</p>
-        <h1 class="text-[22px] font-bold tracking-tight">{{ course.name }}</h1>
+        <p class="text-[11px] font-mono mb-0.5" style="color: var(--text-muted)">
+          {% if is_create %}新課程 · 113-1{% else %}{{ course_code }} · 113-1{% endif %}
+        </p>
+        <h1 class="text-[22px] font-bold tracking-tight">
+          {% if is_create %}建立新課程{% else %}{{ course.name }}{% endif %}
+        </h1>
       </div>
       <div class="flex items-baseline gap-3">
         <span class="text-xs font-mono" style="color: var(--text-muted)">N12 · UC-18</span>
@@ -44,20 +54,26 @@
         <div class="grid-2">
           <div>
             <label class="field-label">中文課名 *</label>
-            <input class="form-input w-full" name="name" value="{{ course.name }}"/>
+            <input class="form-input w-full" name="name" value="{% if course %}{{ course.name }}{% endif %}"/>
           </div>
           <div>
             <label class="field-label">英文課名 *</label>
-            <input class="form-input w-full" name="english_name" value="{{ course.english_name }}"/>
+            <input class="form-input w-full" name="english_name" value="{% if course %}{{ course.english_name }}{% endif %}"/>
           </div>
           <div>
             <label class="field-label">課號</label>
-            <input class="form-input w-full" name="code" value="{{ course_code }}" style="font-family: var(--font-mono); background: var(--bg-subtle);" readonly/>
+            <input
+              class="form-input w-full"
+              name="code"
+              value="{% if course %}{{ course_code }}{% endif %}"
+              style="font-family: var(--font-mono); background: var(--bg-subtle);"
+              {% if not is_create %}readonly{% endif %}
+            />
             <p class="field-help">課號由系辦核發，無法自行修改</p>
           </div>
           <div>
             <label class="field-label">學分數 *</label>
-            <input class="form-input w-full" type="number" name="credits" value="{{ course.credits }}"/>
+            <input class="form-input w-full" type="number" name="credits" value="{% if course %}{{ course.credits }}{% else %}3{% endif %}"/>
           </div>
         </div>
       </div>
@@ -72,16 +88,22 @@
           </div>
           <div>
             <label class="field-label">教室 *</label>
-            <input class="form-input w-full" name="classroom" value="{{ course.classroom }}"/>
+            <input class="form-input w-full" name="classroom" value="{% if course %}{{ course.classroom }}{% endif %}"/>
             <label class="field-label mt-3">已選時段摘要</label>
             <div class="space-y-1.5" id="ts-summary"></div>
 
             <label class="field-label mt-3">適用週次</label>
-            <select class="form-input w-full">
-              <option>第 1-18 週 (全學期)</option>
-              <option>第 1-9 週 (上半學期)</option>
-              <option>自訂...</option>
-            </select>
+            <select class="form-input w-full" name="applicable_weeks">
+            <option value="1-18" {% if course.applicable_weeks == "1-18" or not course %}selected{% endif %}>
+              第 1-18 週 (全學期)
+            </option>
+            <option value="1-9" {% if course.applicable_weeks == "1-9" %}selected{% endif %}>
+              第 1-9 週 (上半學期)
+            </option>
+            <option value="custom" {% if course.applicable_weeks == "custom" %}selected{% endif %}>
+              自訂...
+            </option>
+          </select>
           </div>
         </div>
       </div>
@@ -92,31 +114,70 @@
         <div class="grid grid-cols-3 gap-4">
           <div>
             <label class="field-label">修課上限 *</label>
-            <input class="form-input w-full" type="number" name="capacity" value="{{ course.capacity }}"/>
+            <input class="form-input w-full" type="number" name="capacity" value="{% if course %}{{ course.capacity }}{% else %}0{% endif %}"/>
           </div>
           <div>
             <label class="field-label">本系保留名額</label>
-            <input class="form-input w-full" type="number" value="60"/>
+            <input
+              class="form-input w-full"
+              type="number"
+              name="reserved_capacity"
+              value="{% if course %}{{ course.reserved_capacity }}{% else %}0{% endif %}"
+            />
           </div>
           <div>
             <label class="field-label">外系開放</label>
-            <input class="form-input w-full" type="number" value="20"/>
+            <input
+              class="form-input w-full"
+              type="number"
+              name="external_capacity"
+              value="{% if course %}{{ course.external_capacity }}{% else %}0{% endif %}"
+            />
           </div>
         </div>
         <label class="field-label mt-4">加簽規則</label>
         <div class="space-y-2 text-[13px]">
-          <label class="flex items-center gap-2">
-            <input type="radio" name="add_rule" value="不接受加簽" checked/>不接受加簽
-          </label>
-          <label class="flex items-center gap-2">
-            <input type="radio" name="add_rule" value="第一週課堂上發放加簽單，依出席順序"/>第一週課堂上發放加簽單，依出席順序
-          </label>
-          <label class="flex items-center gap-2">
-            <input type="radio" name="add_rule" value="第一週前以 e-mail 申請，提供成績單與動機"/>第一週前以 e-mail 申請，提供成績單與動機
-          </label>
-          <label class="flex items-center gap-2">
-            <input type="radio" name="add_rule" value="系統抽籤 (人數超過上限時)"/>系統抽籤 (人數超過上限時)
-          </label>
+          {% with selected_add_rule=course.add_rule|default:"不接受加簽" %}
+            <label class="flex items-center gap-2">
+              <input
+                type="radio"
+                name="add_rule"
+                value="不接受加簽"
+                {% if selected_add_rule == "不接受加簽" %}checked{% endif %}
+              />
+              不接受加簽
+            </label>
+
+            <label class="flex items-center gap-2">
+              <input
+                type="radio"
+                name="add_rule"
+                value="第一週課堂上發放加簽單，依出席順序"
+                {% if selected_add_rule == "第一週課堂上發放加簽單，依出席順序" %}checked{% endif %}
+              />
+              第一週課堂上發放加簽單，依出席順序
+            </label>
+
+            <label class="flex items-center gap-2">
+              <input
+                type="radio"
+                name="add_rule"
+                value="第一週前以 e-mail 申請，提供成績單與動機"
+                {% if selected_add_rule == "第一週前以 e-mail 申請，提供成績單與動機" %}checked{% endif %}
+              />
+              第一週前以 e-mail 申請，提供成績單與動機
+            </label>
+
+            <label class="flex items-center gap-2">
+              <input
+                type="radio"
+                name="add_rule"
+                value="系統抽籤 (人數超過上限時)"
+                {% if selected_add_rule == "系統抽籤 (人數超過上限時)" %}checked{% endif %}
+              />
+              系統抽籤 (人數超過上限時)
+            </label>
+          {% endwith %}
         </div>
       </div>
 
@@ -126,15 +187,15 @@
         <div class="grid-2">
           <div>
             <label class="field-label">教師 e-mail *</label>
-            <input class="form-input w-full" name="contact_email" value="{{ course.contact_email }}" style="font-family: var(--font-mono)"/>
+            <input class="form-input w-full" name="contact_email" value="{% if course %}{{ course.contact_email }}{% endif %}" style="font-family: var(--font-mono)"/>
           </div>
           <div>
             <label class="field-label">辦公室</label>
-            <input class="form-input w-full" name="office" value="{{ course.office }}"/>
+            <input class="form-input w-full" name="office" value="{% if course %}{{ course.office }}{% endif %}"/>
           </div>
           <div style="grid-column: 1 / -1;">
             <label class="field-label">Office Hours</label>
-            <input class="form-input w-full" name="office_hours" value="{{ course.office_hours }}"/>
+            <input class="form-input w-full" name="office_hours" value="{% if course %}{{ course.office_hours }}{% endif %}"/>
           </div>
         </div>
       </div>
@@ -143,41 +204,32 @@
       <div class="form-section">
         <h2 class="text-[15px] font-semibold mb-1">課程描述</h2>
         <p class="text-[12px] mb-3" style="color: var(--text-muted)">支援 Markdown 語法 · 將顯示於學生課程詳情頁。</p>
-<textarea class="form-input w-full" rows="8" style="font-family: var(--font-mono); font-size: 12.5px; line-height: 1.6;">## 課程目標
-本課程介紹軟體工程的核心概念與實務流程，內容涵蓋需求分析、系統設計、物件導向設計、版本控制、測試、重構與團隊協作。
+<textarea
+  class="form-input w-full"
+  name="description"
+  rows="8"
+  style="font-family: var(--font-mono); font-size: 12.5px; line-height: 1.6;"
+>{% if course %}{{ course.description }}{% else %}## 課程目標
 
-- **需求分析**：Use Case、功能需求、非功能需求
-- **系統設計**：UML 類別圖、循序圖、架構設計
-- **實作與協作**：Git、branch、Pull Request、code review
-- **測試與維護**：單元測試、整合測試、重構與持續改善
-
-## 先修課程
-- 程式設計
-- 資料結構
-- 物件導向程式設計
-
-## 教科書 / 參考資料
-- Software Engineering: A Practitioner’s Approach
-- UML Distilled
-- Clean Code
-
-## 評分方式
-- 作業與小測驗：30%
-- 期中專案檢查：20%
-- 期末團隊專題：40%
-- 課堂參與與討論：10%
-
-修畢本課程後，學生應能理解軟體開發流程，並能以團隊方式完成具備基本架構、測試與文件的軟體系統。</textarea>
+請輸入課程目標、先修課程、教科書與評分方式。{% endif %}</textarea>
       </div>
     </div>
 
     <!-- Save bar -->
     <div class="save-bar mt-4 rounded">
-      <span class="text-[12px]" style="color: var(--text-muted)">⌘S 自動儲存 · 上次發佈時間 113-1 學期初 (2024-09-01)</span>
+      <span class="text-[12px]" style="color: var(--text-muted)">
+        {% if is_create %}
+          建立後將儲存課程資訊
+        {% else %}
+          按下儲存後更新課程資訊
+        {% endif %}
+      </span>
       <div class="ml-auto flex gap-2">
         <button class="btn btn-ghost" type="button">預覽學生視角</button>
         <button class="btn btn-secondary" type="submit" name="action" value="draft">儲存草稿</button>
-        <button class="btn btn-primary" type="submit" name="action" value="publish">儲存並通知學生 (95 人)</button>
+        <button class="btn btn-primary" type="submit" name="action" value="publish">
+          {% if is_create %}建立課程{% else %}儲存並通知學生 (95 人){% endif %}
+        </button>
       </div>
     </div>
   </form>
@@ -191,13 +243,23 @@
 {% block extra_scripts %}
 <script src="{% static 'js/timeslot-grid.js' %}"></script>
 <script>
+const timeslotsInput = document.getElementById('timeslots-input');
+
+let initialTimeslots = [];
+try {
+  initialTimeslots = JSON.parse(timeslotsInput.value || '[]');
+} catch (error) {
+  initialTimeslots = [];
+}
+
 const grid = window.TimeSlotGrid({
   mount: document.getElementById('ts-mount'),
-  selected: [{d:0, p:[3,4]}, {d:2, p:[3,4]}],
+  selected: initialTimeslots,
   cellH: 24,
 });
 function refreshSummary() {
   const sel = grid.getSelected();
+  timeslotsInput.value = JSON.stringify(sel);
   const days = ['一','二','三','四','五'];
   const PERIODS = ['1','2','3','4','5','6','7','8','9','10'];
   const html = sel.map(s => `<div class="text-[12.5px]" style="background: var(--bg-subtle); padding: 6px 10px; border-radius: 6px;">週${days[s.d]} 第 ${s.p.sort((a,b)=>PERIODS.indexOf(a)-PERIODS.indexOf(b)).join(',')} 節</div>`).join('');
