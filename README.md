@@ -87,12 +87,15 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 uv sync
 ```
 
-### 3. 啟動資料庫
+### 3. 啟動資料庫 + 載入範例課程資料
 
 ```bash
 docker compose up -d db
 uv run python manage.py migrate
+uv run python manage.py seed_data    # 10 老師 / 24 課 / 6 學生（含 5 位團隊成員）
 ```
+
+`seed_data` 是 idempotent — 重複跑只會更新不會重複插入。要清空重來：`python manage.py seed_data --reset`。
 
 ### 4. 跑開發伺服器
 
