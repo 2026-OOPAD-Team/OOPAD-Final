@@ -5,13 +5,14 @@ ORM rows, do business logic, then persist results back via the inverse path.
 """
 from __future__ import annotations
 
-from apps.core.models import CourseRecord, TeacherRecord
+from apps.core.models import CourseRecord, StudentRecord, TeacherRecord
 from domain.core.course import (
     BaseCourse,
     ElectiveCourse,
     GeneralEduCourse,
     RequiredCourse,
 )
+from domain.core.student import Student
 from domain.core.teacher import Teacher
 from domain.core.timeslot import TimeSlot, WeekParity
 
@@ -22,6 +23,24 @@ def teacher_record_to_domain(record: TeacherRecord) -> Teacher:
         email=record.email,
         department=record.department,
         title=record.title,
+    )
+
+
+def student_record_to_domain(record: StudentRecord) -> Student:
+    """Convert StudentRecord ORM to domain Student object.
+
+    Fetches enrolled courses from database and converts them to domain objects.
+    """
+    # Fetch enrolled course records from DB
+    enrolled_records = CourseRecord.objects.filter(id__in=record.enrolled_course_ids)
+    enrolled_courses = [course_record_to_domain(c) for c in enrolled_records]
+
+    return Student(
+        student_id=record.student_id,
+        name=record.name,
+        department=record.department,
+        grade=record.grade,
+        enrolled_courses=enrolled_courses,
     )
 
 
