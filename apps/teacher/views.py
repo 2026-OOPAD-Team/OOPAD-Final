@@ -13,12 +13,8 @@ from apps.core.models import CourseRecord, SyllabusAnnouncementRecord
 from apps.core.views import MobileAwareView
 from apps.reviews.models import GradeDistributionRecord, ReviewRecord
 from domain.teacher.syllabus_update import SyllabusUpdate
-from domain.teacher.teacher_portal import CourseInfo, TeacherPortal
+from domain.teacher.teacher_portal import TeacherPortal
 
-
-class DummyTeacher:
-    def __init__(self) -> None:
-        self.courses = []
 
 class TeacherDashboardView(MobileAwareView):  # UC-20
     template_name = "teacher/dashboard.html"
@@ -26,8 +22,7 @@ class TeacherDashboardView(MobileAwareView):  # UC-20
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
 
-        teacher = DummyTeacher()
-        portal = TeacherPortal(teacher)
+        portal = TeacherPortal()
 
         review_records = ReviewRecord.objects.select_related("course").order_by("-id")
         reviews = list(review_records)
@@ -98,39 +93,34 @@ class EditCourseView(MobileAwareView):  # UC-18
             code=self.kwargs["course_code"],
         )
 
-        course = CourseInfo(
-            code=course_record.code,
-            name=course_record.name,
-            time_slot="",
-            classroom=course_record.classroom,
-            capacity=course_record.capacity,
-            add_rule=course_record.add_rule,
-        )
+        try:
+            capacity = int(request.POST.get("capacity", "0"))
+            reserved_capacity = int(request.POST.get("reserved_capacity", "0"))
+            external_capacity = int(request.POST.get("external_capacity", "0"))
+            credits = int(request.POST.get("credits", course_record.credits))
+        except (ValueError, TypeError):
+            # Invalid integer input — fall back to existing values
+            capacity = course_record.capacity
+            reserved_capacity = course_record.reserved_capacity
+            external_capacity = course_record.external_capacity
+            credits = course_record.credits
 
-        teacher = DummyTeacher()
-        portal = TeacherPortal(teacher)
-
-        portal.edit_course_info(
-            course,
-            classroom=request.POST.get("classroom"),
-            capacity=int(request.POST.get("capacity", "0")),
-            add_rule=request.POST.get("add_rule"),
-        )
-
-        course_record.classroom = course.classroom
-        course_record.capacity = course.capacity
-        course_record.reserved_capacity = int(
-            request.POST.get("reserved_capacity", "0")
-        )
-        course_record.external_capacity = int(
-            request.POST.get("external_capacity", "0")
-        )
-        course_record.add_rule = course.add_rule
+        if capacity < 0:
+            capacity = 0
+        if credits < 0:
+            credits = 0
 
         try:
-            course_record.timeslots = json.loads(request.POST.get("timeslots", "[]"))
+            timeslots = json.loads(request.POST.get("timeslots", "[]"))
         except json.JSONDecodeError:
-            course_record.timeslots = []
+            timeslots = course_record.timeslots
+
+        course_record.classroom = request.POST.get("classroom", course_record.classroom)
+        course_record.capacity = capacity
+        course_record.reserved_capacity = reserved_capacity
+        course_record.external_capacity = external_capacity
+        course_record.add_rule = request.POST.get("add_rule", course_record.add_rule)
+        course_record.timeslots = timeslots
         course_record.applicable_weeks = request.POST.get("applicable_weeks", "1-18")
         course_record.description = request.POST.get("description", "")
         course_record.contact_email = request.POST.get("contact_email", "")
@@ -138,26 +128,13 @@ class EditCourseView(MobileAwareView):  # UC-18
         course_record.office_hours = request.POST.get("office_hours", "")
         course_record.name = request.POST.get("name", course_record.name)
         course_record.english_name = request.POST.get("english_name", "")
-        course_record.credits = int(request.POST.get("credits", course_record.credits))
+        course_record.credits = credits
 
-        course_record.save(
-            update_fields=[
-                "classroom",
-                "capacity",
-                "reserved_capacity",
-                "external_capacity",
-                "add_rule",
-                "timeslots",
-                "description",
-                "contact_email",
-                "office",
-                "office_hours",
-                "name",
-                "english_name",
-                "credits",
-                "applicable_weeks",
-            ]
-        )
+        course_record.save(update_fields=[
+            "classroom", "capacity", "reserved_capacity", "external_capacity",
+            "add_rule", "timeslots", "description", "contact_email", "office",
+            "office_hours", "name", "english_name", "credits", "applicable_weeks",
+        ])
 
         return HttpResponseRedirect(request.path)
 
@@ -280,25 +257,29 @@ class CreateCourseView(MobileAwareView):  # UC-18
         teacher_record = first_course.teacher
 
         classroom = request.POST.get("classroom", "").strip()
-        capacity = int(request.POST.get("capacity", "0"))
         add_rule = request.POST.get("add_rule", "").strip()
 
-        teacher = DummyTeacher()
-        portal = TeacherPortal(teacher)
-        portal.create_course(
-            code=code,
-            name=name,
-            time_slot="",
-            classroom=classroom,
-            capacity=capacity,
-            add_rule=add_rule,
-        )
+        try:
+            capacity = int(request.POST.get("capacity", "0"))
+            credits = int(request.POST.get("credits", "3"))
+            reserved_capacity = int(request.POST.get("reserved_capacity", "0"))
+            external_capacity = int(request.POST.get("external_capacity", "0"))
+        except (ValueError, TypeError):
+            capacity = 0
+            credits = 3
+            reserved_capacity = 0
+            external_capacity = 0
+
+        if capacity < 0:
+            capacity = 0
+        if credits < 0:
+            credits = 3
 
         CourseRecord.objects.create(
             code=code,
             name=name,
             english_name=request.POST.get("english_name", "").strip(),
-            credits=int(request.POST.get("credits", "3")),
+            credits=credits,
             teacher=teacher_record,
             category=request.POST.get("category", "elective"),
             classroom=classroom,
@@ -307,13 +288,11 @@ class CreateCourseView(MobileAwareView):  # UC-18
             contact_email=request.POST.get("contact_email", "").strip(),
             office=request.POST.get("office", "").strip(),
             office_hours=request.POST.get("office_hours", "").strip(),
-            reserved_capacity=int(request.POST.get("reserved_capacity", "0")),
-            external_capacity=int(request.POST.get("external_capacity", "0")),
+            reserved_capacity=reserved_capacity,
+            external_capacity=external_capacity,
             description=request.POST.get("description", ""),
             timeslots=timeslots,
             applicable_weeks=request.POST.get("applicable_weeks", "1-18"),
-
         )
 
         return HttpResponseRedirect(f"/teacher/courses/{code}/edit/")
-
