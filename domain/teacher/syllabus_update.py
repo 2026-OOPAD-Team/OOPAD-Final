@@ -33,4 +33,16 @@ class SyllabusUpdate(Subject):
         Should call self.notify(SyllabusChangedEvent(...)).
         Owner: 周星瑀
         """
-        raise NotImplementedError("UC-19 待 周星瑀 實作")
+        # raise NotImplementedError("UC-19 待 周星瑀 實作")
+        if not changes:
+            raise ValueError("changes must not be empty")
+
+        if course is None:
+            raise ValueError("course must not be None")
+
+        self.notify(
+            SyllabusChangedEvent(
+                course_code=course.code,
+                changes=changes,
+            )
+        )

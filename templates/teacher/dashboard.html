@@ -14,6 +14,7 @@
   .keyword-neg { background: var(--danger-50); color: var(--danger-700); border: 1px solid rgba(194,65,12,.25); }
   .keyword-neu { background: var(--bg-subtle); color: var(--text-soft); border: 1px solid var(--border); }
   .quote-card { padding: 14px 16px; border-radius: var(--radius); background: var(--bg-elevated); border: 1px solid var(--border); border-left: 3px solid var(--primary-500); }
+  .hidden-review { display: none; }
 </style>
 {% endblock %}
 
@@ -53,8 +54,12 @@
 
       <div class="flex flex-col items-end gap-2" style="flex-shrink: 0;">
         <div class="text-right">
-          <p class="text-[44px] font-bold leading-none" style="font-variant-numeric: tabular-nums">4.6<span class="text-[20px] font-normal" style="color: var(--text-muted)"> / 5</span></p>
-          <p class="text-[11px] mt-1" style="color: var(--text-muted)">綜合評分 · <strong>238</strong> 則評價 · <strong>12</strong> 學期</p>
+          <p class="text-[44px] font-bold leading-none" style="font-variant-numeric: tabular-nums">
+            {{ overall_rating }}<span class="text-[20px] font-normal" style="color: var(--text-muted)"> / 5</span>
+          </p>
+          <p class="text-[11px] mt-1" style="color: var(--text-muted)">
+            評價統計 · 綜合評分 · <strong>{{ review_count }}</strong> 則評價 · <strong>{{ term_count }}</strong> 學期
+          </p>
         </div>
         <div class="flex items-center gap-1 text-[13px]" style="color: var(--accent-600);">
           <span>★★★★★</span>
@@ -71,22 +76,24 @@
   <div class="grid gap-3 mb-5" style="grid-template-columns: repeat(4, 1fr);">
     <div class="stat-block">
       <p class="text-[11px]" style="color: var(--text-muted)">本學期開課</p>
-      <p class="text-[22px] font-bold mt-0.5" style="font-variant-numeric: tabular-nums">2 <span class="text-[12px] font-normal" style="color: var(--text-muted)">門 · 6 學分</span></p>
+      {{ current_course_count }} <span class="text-[12px] font-normal" style="color: var(--text-muted)">門 · {{ total_credits }} 學分</span>
     </div>
     <div class="stat-block">
       <p class="text-[11px]" style="color: var(--text-muted)">教學評鑑</p>
       <div class="flex items-baseline gap-2 mt-0.5">
-        <p class="text-[22px] font-bold" style="font-variant-numeric: tabular-nums; color: var(--success-600)">4.7</p>
+        <p class="text-[22px] font-bold" style="font-variant-numeric: tabular-nums; color: var(--success-600)">{{ review_statistics.clarity }}</p>
         <span class="text-[10px] font-medium" style="color: var(--success-600)">↑ 上升中</span>
       </div>
     </div>
     <div class="stat-block">
       <p class="text-[11px]" style="color: var(--text-muted)">給分 A+ 比例</p>
-      <p class="text-[22px] font-bold mt-0.5" style="font-variant-numeric: tabular-nums; color: var(--accent-700)">32%</p>
+      <p class="text-[22px] font-bold mt-0.5" style="font-variant-numeric: tabular-nums; color: var(--accent-700)">
+        {{ latest_a_plus_percent }}%
+      </p>
     </div>
     <div class="stat-block">
       <p class="text-[11px]" style="color: var(--text-muted)">平均負擔</p>
-      <p class="text-[22px] font-bold mt-0.5" style="font-variant-numeric: tabular-nums">3.2 <span class="text-[12px] font-normal" style="color: var(--text-muted)">/ 5</span></p>
+      <p class="text-[22px] font-bold mt-0.5" style="font-variant-numeric: tabular-nums">{{ review_statistics.workload }} <span class="text-[12px] font-normal" style="color: var(--text-muted)">/ 5</span></p>
     </div>
   </div>
 
@@ -97,22 +104,56 @@
       <section class="app-card p-5">
         <h2 class="text-[15px] font-semibold mb-4">評分分佈</h2>
         <div class="grid gap-x-8 gap-y-3" style="grid-template-columns: 1fr 1fr;">
-          <div>
-            <div class="flex justify-between text-[13px] mb-1.5"><span>教學品質</span><span class="font-semibold" style="font-variant-numeric: tabular-nums">4.7</span></div>
-            <div class="bar-track"><div class="bar-fill" style="width: 94%"></div></div>
+        <div>
+          <div class="flex justify-between text-[13px] mb-1.5">
+            <span>教學品質</span>
+            <span class="font-semibold" style="font-variant-numeric: tabular-nums">
+              {{ review_statistics.teaching_quality }}
+            </span>
           </div>
-          <div>
-            <div class="flex justify-between text-[13px] mb-1.5"><span>內容深度</span><span class="font-semibold" style="font-variant-numeric: tabular-nums">4.5</span></div>
-            <div class="bar-track"><div class="bar-fill" style="width: 90%"></div></div>
+          <div class="bar-track">
+            <div class="bar-fill" style="width: {{ review_statistics_percent.teaching_quality }}%"></div>
           </div>
-          <div>
-            <div class="flex justify-between text-[13px] mb-1.5"><span>學習負擔 <span class="text-[10px]" style="color: var(--text-muted)">(低=輕鬆)</span></span><span class="font-semibold" style="font-variant-numeric: tabular-nums">3.2</span></div>
-            <div class="bar-track"><div class="bar-fill" style="width: 64%; background: var(--accent-500);"></div></div>
+        </div>
+
+        <div>
+          <div class="flex justify-between text-[13px] mb-1.5">
+            <span>內容深度</span>
+            <span class="font-semibold" style="font-variant-numeric: tabular-nums">
+              {{ review_statistics.content_depth }}
+            </span>
           </div>
-          <div>
-            <div class="flex justify-between text-[13px] mb-1.5"><span>給分甜度</span><span class="font-semibold" style="font-variant-numeric: tabular-nums">4.0</span></div>
-            <div class="bar-track"><div class="bar-fill" style="width: 80%; background: var(--success-500);"></div></div>
+          <div class="bar-track">
+            <div class="bar-fill" style="width: {{ review_statistics_percent.content_depth }}%;"></div>
           </div>
+        </div>
+
+        <div>
+          <div class="flex justify-between text-[13px] mb-1.5">
+            <span>
+              學習負擔
+              <span class="text-[10px]" style="color: var(--text-muted)">(低=輕鬆)</span>
+            </span>
+            <span class="font-semibold" style="font-variant-numeric: tabular-nums">
+              {{ review_statistics.workload }}
+            </span>
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill" style="width: {{ review_statistics_percent.workload }}%; background: var(--accent-500);"></div>
+          </div>
+      </div>
+
+      <div>
+        <div class="flex justify-between text-[13px] mb-1.5">
+          <span>給分甜度</span>
+          <span class="font-semibold" style="font-variant-numeric: tabular-nums">
+            {{ review_statistics.grading_sweetness }}
+          </span>
+        </div>
+        <div class="bar-track">
+          <div class="bar-fill" style="width: {{ review_statistics_percent.grading_sweetness }}%; background: var(--success-500);"></div>
+        </div>
+      </div>
         </div>
       </section>
 
@@ -158,40 +199,79 @@
             <button class="btn btn-ghost btn-sm">最低分</button>
           </div>
         </div>
-        <div class="space-y-3" id="reviews-list"></div>
-        <button class="btn btn-secondary w-full mt-4">看全部 238 則評語 →</button>
+        <div class="space-y-3" id="reviews-list">
+          {% for review in review_records %}
+          <div class="quote-card review-item {% if forloop.counter > 3 %}hidden-review{% endif %}">
+              <div class="flex items-center justify-between mb-2">
+                <div class="flex items-center gap-2">
+                  <span style="color: var(--accent-600); font-size: 13px;">★★★★★</span>
+                  <span class="text-[11px]" style="color: var(--text-muted)">
+                    {{ review.semester }} · {{ review.course.code }} {{ review.course.name }}
+                  </span>
+                </div>
+                <span class="text-[11px]" style="color: var(--text-muted)">
+                  {{ review.created_label }}
+                </span>
+              </div>
+
+              <p class="text-[13.5px]" style="line-height: 1.65;">
+                {{ review.body }}
+              </p>
+
+              <div class="flex items-center gap-3 mt-3 text-[11px]" style="color: var(--text-muted);">
+                <button class="hover:underline">👍 有幫助 · {{ review.helpful }}</button>
+                <button class="hover:underline">回應</button>
+                <button class="hover:underline">檢舉</button>
+              </div>
+            </div>
+          {% empty %}
+            <p class="text-[13px]" style="color: var(--text-muted)">尚無評語</p>
+          {% endfor %}
+        </div>
+
+        {% if review_count > 3 %}
+        <button class="btn btn-secondary w-full mt-4" type="button" id="toggle-reviews">
+          看全部 {{ review_count }} 則評語 →
+        </button>
+      {% endif %}
       </section>
     </main>
 
     <!-- RIGHT -->
     <aside style="position: sticky; top: 16px; align-self: flex-start;" class="space-y-3">
       <section class="app-card p-4">
-        <p class="text-xs font-semibold mb-3" style="color: var(--text-muted); letter-spacing: .04em">本學期開課</p>
+        <p class="text-xs font-semibold mb-3" style="color: var(--text-muted); letter-spacing: .04em">
+          成績趨勢 · {{ term_count }} 學期
+        </p>
+
         <div class="space-y-2">
-          <a href="/reviews/CSIE3170/" class="block p-3 rounded-lg" style="border: 1px solid var(--border); background: var(--bg-elevated);">
-            <div class="flex items-baseline gap-2">
-              <span class="text-[10.5px] font-mono" style="color: var(--text-muted)">CSIE3170</span>
-              <span class="badge" style="background: var(--primary-100); color: var(--primary-700)">必修</span>
+          {% for grade in grade_trend %}
+            <div>
+              <div class="flex justify-between text-[12px] mb-1">
+                <span style="color: var(--text-soft)">{{ grade.year }}</span>
+                <span style="font-variant-numeric: tabular-nums">
+                  A+ {% widthratio grade.a_plus_rate 1 100 %}%
+                </span>
+              </div>
+              <div class="bar-track">
+                <div class="bar-fill" style="width: {% widthratio grade.a_plus_rate 1 100 %}%; background: var(--accent-500);"></div>
+              </div>
             </div>
-            <p class="text-[14px] font-semibold mt-1">機器學習</p>
-            <p class="text-[11.5px]" style="color: var(--text-soft)">3 學分 · 週一 3–4、週三 3–4</p>
-            <div class="flex items-center justify-between mt-2 text-[11px]">
-              <span style="color: var(--accent-600)">★ 4.4</span>
-              <span style="color: var(--text-muted)">95 / 80</span>
-            </div>
-          </a>
-          <a href="/reviews/CSIE5043/" class="block p-3 rounded-lg" style="border: 1px solid var(--border); background: var(--bg-elevated);">
-            <div class="flex items-baseline gap-2">
-              <span class="text-[10.5px] font-mono" style="color: var(--text-muted)">CSIE5043</span>
-              <span class="badge">選修</span>
-            </div>
-            <p class="text-[14px] font-semibold mt-1">機器學習實作</p>
-            <p class="text-[11.5px]" style="color: var(--text-soft)">3 學分 · 週四 7–9</p>
-            <div class="flex items-center justify-between mt-2 text-[11px]">
-              <span style="color: var(--accent-600)">★ 4.6</span>
-              <span style="color: var(--text-muted)">42 / 50</span>
-            </div>
-          </a>
+          {% empty %}
+            <p class="text-[12px]" style="color: var(--text-muted)">尚無趨勢資料</p>
+          {% endfor %}
+        </div>
+
+        <div class="flex justify-between text-[12px] mt-3 pt-2" style="border-top: 1px solid var(--border)">
+          <span style="color: var(--text-soft)">起始 A+%</span>
+          <span style="font-variant-numeric: tabular-nums">{{ first_a_plus_percent }}%</span>
+        </div>
+
+        <div class="flex justify-between text-[12px] mt-1">
+          <span style="color: var(--text-soft)">最新 A+%</span>
+          <span style="font-variant-numeric: tabular-nums; color: var(--success-600); font-weight: 600;">
+            {{ latest_a_plus_percent }}%
+          </span>
         </div>
       </section>
 
@@ -259,7 +339,24 @@ document.getElementById('terms-list').innerHTML = terms.map(t => `
     <div class="text-right" style="font-variant-numeric: tabular-nums; color: var(--text-soft);">${t.load.toFixed(1)}</div>
   </div>
 `).join('');
+const toggleReviewsButton = document.getElementById('toggle-reviews');
+const hiddenReviews = document.querySelectorAll('.hidden-review');
+let reviewsExpanded = false;
 
+if (toggleReviewsButton && hiddenReviews.length > 0) {
+  toggleReviewsButton.addEventListener('click', () => {
+    reviewsExpanded = !reviewsExpanded;
+
+    hiddenReviews.forEach((review) => {
+      review.style.display = reviewsExpanded ? 'block' : 'none';
+    });
+
+    toggleReviewsButton.textContent = reviewsExpanded
+      ? '收合評語'
+      : `看全部 ${document.querySelectorAll('.review-item').length} 則評語 →`;
+  });
+}
+/*
 // Recent reviews
 const reviews = [
   { semester: '113-1', course: 'CSIE3170 機器學習', rating: 5, time: '2 天前', body: '林老師的數學推導非常紮實，每次上完課都覺得對 ML 有更深入的理解。投影片做得很用心，課後作業雖然多但都很有幫助。對想念研究所的人來說是必修。', helpful: 28 },
@@ -284,5 +381,6 @@ document.getElementById('reviews-list').innerHTML = reviews.map(r => `
     </div>
   </div>
 `).join('');
+*/
 </script>
 {% endblock %}
