@@ -23,7 +23,7 @@ class TestSearchView:
     def test_search_view_renders_without_courses(self):
         """Test that SearchView renders even with empty DB."""
         client = Client()
-        response = client.get("/courses/search/")
+        response = client.get("/search/")
 
         assert response.status_code == 200
         assert "courses/search.html" in [t.name for t in response.templates]
@@ -33,7 +33,7 @@ class TestSearchView:
     def test_search_view_context_structure(self):
         """Test that context has expected keys."""
         client = Client()
-        response = client.get("/courses/search/")
+        response = client.get("/search/")
 
         assert 'results' in response.context
         assert 'total_count' in response.context
@@ -47,7 +47,7 @@ class TestSearchView:
         Since no filters are in request.GET, all courses should be returned.
         """
         client = Client()
-        response = client.get("/courses/search/")
+        response = client.get("/search/")
 
         assert response.status_code == 200
         # Should return all 2 courses since no filters active
@@ -59,7 +59,7 @@ class TestSearchView:
     def test_search_view_courses_are_domain_objects(self, sample_courses):
         """Verify that results are domain objects (not ORM objects)."""
         client = Client()
-        response = client.get("/courses/search/")
+        response = client.get("/search/")
 
         results = response.context['results']
         assert len(results) == 2
@@ -78,7 +78,7 @@ class TestSearchView:
         When no_conflict filter is active, both should still be returned.
         """
         client = Client()
-        response = client.get("/courses/search/?no_conflict=on")
+        response = client.get("/search/?no_conflict=on")
 
         assert response.status_code == 200
         # ConflictFilter should be in the strategies
@@ -88,7 +88,7 @@ class TestSearchView:
     def test_search_view_counts_match_logic(self, sample_courses):
         """Verify: total_courses, total_count, and filtered_out add up correctly."""
         client = Client()
-        response = client.get("/courses/search/")
+        response = client.get("/search/")
 
         total = response.context['total_courses']
         returned = response.context['total_count']
@@ -104,7 +104,7 @@ class TestSearchView:
         This tests that the RatingFilter strategy is added to the chain.
         """
         client = Client()
-        response = client.get("/courses/search/?min_rating=3.5")
+        response = client.get("/search/?min_rating=3.5")
 
         assert response.status_code == 200
         # RatingFilter should filter out courses with rating < 3.5
@@ -118,7 +118,7 @@ class TestSearchView:
         Should apply ConflictFilter AND RatingFilter
         """
         client = Client()
-        response = client.get("/courses/search/?no_conflict=on&min_rating=3.5")
+        response = client.get("/search/?no_conflict=on&min_rating=3.5")
 
         assert response.status_code == 200
         # All strategies should be applied in sequence
@@ -132,7 +132,7 @@ class TestSearchView:
         This demonstrates that student data can be used for conflict filtering.
         """
         client = Client()
-        response = client.get("/courses/search/")
+        response = client.get("/search/")
 
         assert response.status_code == 200
         # View should work even without authentication
@@ -149,7 +149,7 @@ class TestSearchView:
         # Login with credentials from sample_student fixture
         client.login(username="s001", password="testpass123")
 
-        response = client.get("/courses/search/")
+        response = client.get("/search/")
 
         assert response.status_code == 200
         # Now student_domain_obj should be populated!
@@ -179,7 +179,7 @@ class TestSearchView:
 
         # Mock the view's student_record_to_domain to return our student with enrollments
         with patch('apps.courses.views.student_record_to_domain', return_value=student_with_enroll):
-            response = client.get("/courses/search/?no_conflict=on")
+            response = client.get("/search/?no_conflict=on")
 
             assert response.status_code == 200
             assert response.context['student'] is not None
