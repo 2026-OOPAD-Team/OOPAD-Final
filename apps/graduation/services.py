@@ -1,13 +1,11 @@
-from apps.core.models import StudentRecord
+from apps.core.models import StudentCourseEnrollmentRecord, StudentRecord
 from apps.graduation.models import (
     CourseOfferingRecord,
     GraduationRequirementRecord,
     RequirementCourseRecord,
     RequirementRuleRecord,
-    StudentCompletedCourseRecord,
     StudentCreditBucketRecord,
     StudentIdentityRecord,
-    StudentPlannedCourseRecord,
 )
 from domain.graduation.feasibility import (
     GraduationPlan,
@@ -109,15 +107,15 @@ def build_graduation_plan(
     ).evaluate(TimetableVersion(version_id="feasibility", course_codes=()))
 
     completed_course_codes = tuple(
-        StudentCompletedCourseRecord.objects
-        .filter(student=student)
+        StudentCourseEnrollmentRecord.objects
+        .filter(student=student, status=StudentCourseEnrollmentRecord.Status.COMPLETED)
         .values_list("course__code", flat=True)
     )
     planned_course_semesters = {
-        record.course.code: record.planned_semester
+        record.course.code: record.semester
         for record in (
-            StudentPlannedCourseRecord.objects
-            .filter(student=student)
+            StudentCourseEnrollmentRecord.objects
+            .filter(student=student, status=StudentCourseEnrollmentRecord.Status.PLANNED)
             .select_related("course")
         )
     }
@@ -144,41 +142,25 @@ def build_graduation_plan(
 
 def build_feasibility_timeline(student: StudentRecord) -> list[dict]:
     timeline: dict[str, dict] = {}
-
     for record in (
-        StudentCompletedCourseRecord.objects
+        StudentCourseEnrollmentRecord.objects
         .filter(student=student)
+        .exclude(status=StudentCourseEnrollmentRecord.Status.DROPPED)
         .select_related("course")
     ):
+        is_done = record.status == StudentCourseEnrollmentRecord.Status.COMPLETED
         term = timeline.setdefault(record.semester, {
             "semester": record.semester,
-            "state": "done",
+            "state": "done" if is_done else "future",
             "courses": [],
         })
-        term["courses"].append({
-            "code": record.course.code,
-            "name": record.course.name,
-            "state": "done",
-        })
-
-    for record in (
-        StudentPlannedCourseRecord.objects
-        .filter(student=student)
-        .select_related("course")
-    ):
-        term = timeline.setdefault(record.planned_semester, {
-            "semester": record.planned_semester,
-            "state": "future",
-            "courses": [],
-        })
-        if term["state"] != "done":
+        if not is_done and term["state"] != "done":
             term["state"] = "future"
         term["courses"].append({
             "code": record.course.code,
             "name": record.course.name,
-            "state": "plan",
+            "state": "done" if is_done else "plan",
         })
-
     return [
         timeline[semester]
         for semester in sorted(timeline, key=semester_key)

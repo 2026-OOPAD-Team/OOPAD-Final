@@ -52,6 +52,59 @@ class StudentRecord(models.Model):
     def __str__(self) -> str:
         return f"{self.student_id} {self.name}"
 
+
+class StudentCourseEnrollmentRecord(models.Model):
+    """Single source of truth for student-course relationships.
+
+    Each row represents one (student, course, semester) tuple with an
+    explicit lifecycle ``status``. Replaces three older sources:
+      - StudentRecord.enrolled_course_ids JSONField (PR #10, not yet merged)
+      - apps.graduation.StudentCompletedCourseRecord (PR #3)
+      - apps.graduation.StudentPlannedCourseRecord (PR #3)
+
+    Status lifecycle::
+
+        planned --(enroll)--> enrolled --(finish term)--> completed
+                                  |
+                                  +--(drop)--> dropped
+
+    A student may take the same course in different semesters (e.g. retake
+    for grade), so the unique constraint is (student, course, semester).
+    """
+
+    class Status(models.TextChoices):
+        PLANNED = "planned", "計畫修課"
+        ENROLLED = "enrolled", "本學期修課中"
+        COMPLETED = "completed", "已完成"
+        DROPPED = "dropped", "已退選"
+
+    student = models.ForeignKey(
+        StudentRecord,
+        on_delete=models.CASCADE,
+        related_name="course_enrollments",
+    )
+    course = models.ForeignKey(
+        CourseRecord,
+        on_delete=models.PROTECT,
+        related_name="enrollments",
+    )
+    semester = models.CharField(max_length=16)
+    status = models.CharField(max_length=16, choices=Status.choices)
+    grade = models.CharField(max_length=4, blank=True)
+    credits_earned = models.PositiveSmallIntegerField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["student", "course", "semester"],
+                name="unique_student_course_semester",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.student} - {self.course.code} ({self.semester}, {self.status})"
+
+
 class SyllabusAnnouncementRecord(models.Model):
     notify_target = models.CharField(max_length=32, default="enrolled")
     course = models.ForeignKey(CourseRecord, on_delete=models.CASCADE)
