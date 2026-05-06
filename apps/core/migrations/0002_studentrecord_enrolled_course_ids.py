@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("core", "0001_initial"),
+        ("core", "0001_initial_squashed_0011_courserecord_applicable_weeks"),
     ]
 
     operations = [
