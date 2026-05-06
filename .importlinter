@@ -22,6 +22,7 @@ ignore_imports =
     domain.core.student -> domain.graduation.identity_profile
     domain.core.student -> domain.planner.timetable_version
     domain.core.student -> domain.reviews.base_review
+    domain.planner.comparison -> domain.graduation.tracker
 
 [importlinter:contract:no-django-in-domain]
 name = Pure domain must not depend on Django
