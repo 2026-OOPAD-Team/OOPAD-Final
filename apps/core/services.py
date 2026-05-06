@@ -29,10 +29,19 @@ def teacher_record_to_domain(record: TeacherRecord) -> Teacher:
 def student_record_to_domain(record: StudentRecord) -> Student:
     """Convert StudentRecord ORM to domain Student object.
 
-    Fetches enrolled courses from database and converts them to domain objects.
+    ``record.enrolled_course_ids`` is expected to be ``list[int]`` of
+    ``CourseRecord.id`` values for the student's CURRENT-TERM enrollment
+    (used by UC-1 conflict filter and UC-3 planner). Past completed courses
+    live in ``apps.graduation.StudentCompletedCourseRecord``.
+
+    Uses ``select_related("teacher")`` to avoid N+1 queries when the caller
+    later iterates ``enrolled_courses`` and reads ``teacher`` on each.
     """
-    # Fetch enrolled course records from DB
-    enrolled_records = CourseRecord.objects.filter(id__in=record.enrolled_course_ids)
+    enrolled_records = (
+        CourseRecord.objects
+        .filter(id__in=record.enrolled_course_ids)
+        .select_related("teacher")
+    )
     enrolled_courses = [course_record_to_domain(c) for c in enrolled_records]
 
     return Student(

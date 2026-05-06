@@ -44,6 +44,16 @@ class CourseRecord(models.Model):
 
 
 class StudentRecord(models.Model):
+    """Persistence shadow of ``domain.core.student.Student``.
+
+    ``enrolled_course_ids`` is a ``list[int]`` of ``CourseRecord.id`` values
+    representing the CURRENT-TERM enrollment (operational state used by UC-1
+    conflict filter and UC-3 planner). Historical completion records (per
+    semester, with credits earned) live in
+    ``apps.graduation.StudentCompletedCourseRecord`` — that's a separate FK
+    table and is the source-of-truth for past terms / credit accounting.
+    """
+
     student_id = models.CharField(max_length=16, unique=True)
     name = models.CharField(max_length=64)
     department = models.CharField(max_length=16)
