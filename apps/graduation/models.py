@@ -86,69 +86,6 @@ class StudentIdentityRecord(models.Model):
         return f"{self.student} - {self.requirement.name}"
 
 
-class StudentCompletedCourseRecord(models.Model):
-    """A course the student has already completed, with semester and credits.
-
-    Used by feasibility check (UC-7) and graduation tracking (UC-6) to
-    determine what credits the student already has.
-    """
-
-    student = models.ForeignKey(
-        StudentRecord,
-        on_delete=models.CASCADE,
-        related_name="completed_courses",
-    )
-    course = models.ForeignKey(
-        CourseRecord,
-        on_delete=models.PROTECT,
-        related_name="completed_by_students",
-    )
-    semester = models.CharField(max_length=16)
-    credits_earned = models.PositiveSmallIntegerField()
-
-    class Meta:
-        constraints = [
-            models.UniqueConstraint(
-                fields=["student", "course"],
-                name="unique_student_completed_course",
-            ),
-        ]
-
-    def __str__(self) -> str:
-        return f"{self.student} completed {self.course.code}"
-
-
-class StudentPlannedCourseRecord(models.Model):
-    """A course the student plans to take in a future semester.
-
-    Used by UC-7 feasibility check to verify the planned schedule clears
-    every required course before the target graduation semester.
-    """
-
-    student = models.ForeignKey(
-        StudentRecord,
-        on_delete=models.CASCADE,
-        related_name="planned_courses",
-    )
-    course = models.ForeignKey(
-        CourseRecord,
-        on_delete=models.PROTECT,
-        related_name="planned_by_students",
-    )
-    planned_semester = models.CharField(max_length=16)
-
-    class Meta:
-        constraints = [
-            models.UniqueConstraint(
-                fields=["student", "course"],
-                name="unique_student_planned_course",
-            ),
-        ]
-
-    def __str__(self) -> str:
-        return f"{self.student} plans {self.course.code} in {self.planned_semester}"
-
-
 class CourseOfferingRecord(models.Model):
     """Historical record of which semesters a course was offered.
 
