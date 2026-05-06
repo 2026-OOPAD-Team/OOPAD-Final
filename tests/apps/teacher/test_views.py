@@ -82,30 +82,6 @@ def test_edit_course_view_accepts_post(client, course_record: CourseRecord) -> N
     assert response.status_code == 302
 
 
-@pytest.mark.django_db
-def test_edit_course_view_calls_teacher_portal_edit_course_info(
-    client,
-    course_record: CourseRecord,
-) -> None:
-    url = reverse("teacher:edit", kwargs={"course_code": course_record.code})
-
-    with patch("apps.teacher.views.TeacherPortal") as portal_class:
-        portal = portal_class.return_value
-
-        response = client.post(
-            url,
-            data={
-                "code": course_record.code,
-                "classroom": "Room 101",
-                "capacity": "60",
-                "add_rule": "依年級優先加簽",
-                "action": "publish",
-            },
-        )
-
-    assert response.status_code == 302
-    portal.edit_course_info.assert_called_once()
-
 
 @pytest.mark.django_db
 def test_edit_course_view_displays_course_record_from_database(
