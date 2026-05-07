@@ -142,6 +142,7 @@ class SearchView(MobileAwareView):
         if self.request.user.is_authenticated:
             try:
                 student_record = StudentRecord.objects.get(student_id=self.request.user.username)
+                print(student_record)
 
                 # Fetch currently enrolled/planned courses via StudentCourseEnrollmentRecord
                 enrollments = (
@@ -150,8 +151,9 @@ class SearchView(MobileAwareView):
                         status__in=['planned', 'enrolled']
                     ).select_related("course__teacher")
                 )
+                # print(enrollments)
                 enrolled_courses = [course_record_to_domain(e.course) for e in enrollments]
-
+                # print(enrolled_courses)
 
                 # Create domain Student object with new enrolled_courses
                 student_domain_obj = Student(
@@ -161,6 +163,7 @@ class SearchView(MobileAwareView):
                     grade=student_record.grade,
                     enrolled_courses=enrolled_courses,
                 )
+
             except StudentRecord.DoesNotExist:
                 student_domain_obj = None
 
@@ -180,8 +183,9 @@ class SearchView(MobileAwareView):
             for slot_pair in selected_slots_str.split(','):
                 if slot_pair:
                     day, period = map(int, slot_pair.split('_'))
-                    selected_slots.append(TimeSlot(day=day, period=period))
-
+                    selected_slots.append(TimeSlot(day=day+1, period=period))
+        
+        # print(selected_slots)
         # STEP 4: Build strategies based on requested filters
         strategies = []
 

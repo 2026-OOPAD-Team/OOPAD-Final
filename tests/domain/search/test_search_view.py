@@ -7,6 +7,9 @@ They test that SearchView correctly:
 3. Applies search strategies
 4. Returns context with results
 """
+
+#uv run pytest tests/domain/search/test_search_view.py::TestSearchView::test_search_view_authenticated_with_enrollments -v -s
+
 from unittest.mock import patch
 
 import pytest
