@@ -1,4 +1,5 @@
-"""BaseCourse hierarchy — Inheritance Pattern (Ch.1 §9 Polymorphism).
+"""
+BaseCourse hierarchy — Inheritance Pattern (Ch.1 §9 Polymorphism).
 
   BaseCourse (abstract)
     ├ RequiredCourse
@@ -7,6 +8,14 @@
 
 Each concrete subclass may override hooks for credit calculation, conflict
 detection, and rating retrieval. Default behavior is shared in BaseCourse.
+
+    BaseCourse (abstract)
+        ├ RequiredCourse
+        ├ ElectiveCourse
+        └ GeneralEduCourse
+
+    Each concrete subclass may override hooks for credit calculation, conflict
+    detection, and rating retrieval. Default behavior is shared in BaseCourse.
 """
 from __future__ import annotations
 
@@ -80,26 +89,35 @@ class BaseCourse(ABC):
     def category_label(self) -> str:
         """Human-readable category (Required / Elective / GenEd)."""
 
+    @abstractmethod
+    def get_workload(self) -> float:
+        """Calculate the estimated workload for this course."""
+        pass
+
 
 @dataclass(frozen=True)
 class RequiredCourse(BaseCourse):
-    """必修課程。"""
+        def get_workload(self) -> float:
+            return float(self.credits)
 
-    def category_label(self) -> str:
-        return "必修"
+        def category_label(self) -> str:
+            return "必修"
 
 
 @dataclass(frozen=True)
 class ElectiveCourse(BaseCourse):
-    """選修課程。"""
+        def get_workload(self) -> float:
+            return float(self.credits)
 
-    def category_label(self) -> str:
-        return "選修"
+        def category_label(self) -> str:
+            return "選修"
 
 
 @dataclass(frozen=True)
 class GeneralEduCourse(BaseCourse):
-    """通識課程。"""
+        def get_workload(self) -> float:
+            return float(self.credits)
 
-    def category_label(self) -> str:
-        return "通識"
+
+        def category_label(self) -> str:
+            return "通識"
