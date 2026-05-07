@@ -9,6 +9,9 @@
   <input type="hidden" name="min_a_plus_pct" id="min_a_plus_pct_input">
   <input type="hidden" name="selected_slots" id="selected_slots_input">
   <input type="hidden" name="no_conflict" id="no_conflict_input">
+  <input type="hidden" name="department" id="department_input">
+  <input type="hidden" name="credits" id="credits_input">
+  <input type="hidden" name="max_workload" id="max_workload_input">
 
   <div class="max-w-[1280px] mx-auto px-6 py-6">
     <!-- breadcrumb / title -->
@@ -61,18 +64,11 @@
         </div>
 
         <!-- filter chips -->
-        <!-- TODO: Replace hardcoded chips with dynamic Django template -->
-        <!-- TODO: Implement chip interaction to populate filter hidden inputs -->
         <div class="flex flex-wrap items-center gap-2 hot" data-hot="filter-chips">
           <span class="text-xs font-semibold mr-1" style="color: var(--text-muted)">篩選：</span>
-          <span class="chip" data-selected="true">資工系</span>
-          <span class="chip">通識</span>
-          <span class="chip">數學系</span>
-          <span class="chip" data-selected="true">3 學分</span>
-          <span class="chip">2 學分</span>
-          <span class="chip" data-selected="true">評分 ≥ 4.0</span>
-          <span class="chip">A+ 率 ≥ 30%</span>
-          <span class="chip">負擔 ≤ 3.5</span>
+          {% for chip in filter_chips %}
+            <span class="chip" {% if chip.selected %}data-selected="true"{% endif %} data-filter-type="{{ chip.type }}" data-filter-value="{{ chip.value|default:'' }}">{{ chip.label }}</span>
+          {% endfor %}
         </div>
 
         <!-- results header -->
@@ -86,9 +82,62 @@
         </div>
 
         <!-- results -->
-        <!-- TODO: Replace MOCK.courses rendering with Django template loop -->
-        <!-- TODO: {# for course in results %} ... {% endfor %} #}  -->
-        <div id="results" class="grid grid-cols-2 gap-3"></div>
+        <div class="grid grid-cols-2 gap-3">
+          {% for course in results_cards %}
+            <a href="/reviews/{{ course.code }}/" class="app-card app-card-hover p-4 hot block" data-hot="course-{{ course.code }}">
+              <div class="flex items-start justify-between mb-1 gap-2">
+                <span class="text-xs font-mono" style="color:var(--text-muted)">{{ course.code }}</span>
+                <div class="flex gap-1 flex-wrap justify-end">
+                  {% if course.show_aplus_badge %}
+                    <span class="badge badge-aplus">A+ {{ course.a_plus_pct }}%</span>
+                  {% endif %}
+                </div>
+              </div>
+              <p class="font-semibold text-[15px]">{{ course.name }}</p>
+              <p class="text-xs mt-0.5" style="color:var(--text-muted)">{{ course.teacher_name }} · {{ course.credits }} 學分 · {{ course.category }}</p>
+              <p class="text-xs mt-2" style="color: var(--text-muted)">{{ course.timeslots_display }}</p>
+              <div class="flex items-center gap-3 mt-3">
+                <!-- Rating dots (Teach) -->
+                <div class="flex flex-col gap-1">
+                  <span class="text-[10px]" style="color:var(--text-soft)">授課</span>
+                  <div class="flex items-center gap-1">
+                    <div class="rating-bar w-[32px] h-[3px] rounded-full overflow-hidden" style="background:var(--bg-subtle)" data-pct="{{ course.rating_teach_pct|default:'0' }}" data-color="{{ course.rating_teach_color|default:'var(--danger-500)' }}">
+                      <div class="rating-fill h-full"></div>
+                    </div>
+                    <span class="text-[11px] font-semibold w-[20px] text-right">{{ course.rating_teach|default:"-"|floatformat:1 }}</span>
+                  </div>
+                </div>
+                <!-- Rating dots (Content) -->
+                <div class="flex flex-col gap-1">
+                  <span class="text-[10px]" style="color:var(--text-soft)">內容</span>
+                  <div class="flex items-center gap-1">
+                    <div class="rating-bar w-[32px] h-[3px] rounded-full overflow-hidden" style="background:var(--bg-subtle)" data-pct="{{ course.rating_content_pct|default:'0' }}" data-color="{{ course.rating_content_color|default:'var(--danger-500)' }}">
+                      <div class="rating-fill h-full"></div>
+                    </div>
+                    <span class="text-[11px] font-semibold w-[20px] text-right">{{ course.rating_content|default:"-"|floatformat:1 }}</span>
+                  </div>
+                </div>
+                <!-- Rating dots (Grade) -->
+                <div class="flex flex-col gap-1">
+                  <span class="text-[10px]" style="color:var(--text-soft)">給分</span>
+                  <div class="flex items-center gap-1">
+                    <div class="rating-bar w-[32px] h-[3px] rounded-full overflow-hidden" style="background:var(--bg-subtle)" data-pct="{{ course.rating_grade_pct|default:'0' }}" data-color="{{ course.rating_grade_color|default:'var(--danger-500)' }}">
+                      <div class="rating-fill h-full"></div>
+                    </div>
+                    <span class="text-[11px] font-semibold w-[20px] text-right">{{ course.rating_grade|default:"-"|floatformat:1 }}</span>
+                  </div>
+                </div>
+                <div class="flex-1"></div>
+                <span class="text-[11px] text-right" style="color:var(--text-muted); min-width:fit-content">{{ course.enrolled|default:"0" }}/{{ course.capacity|default:"0" }}</span>
+              </div>
+            </a>
+          {% empty %}
+            <div class="col-span-2 app-card p-5 text-center">
+              <p class="text-sm font-semibold">無符合條件的課程</p>
+              <p class="text-xs mt-2" style="color: var(--text-muted)">嘗試調整篩選條件或時段</p>
+            </div>
+          {% endfor %}
+        </div>
 
         <!-- empty state alt (after some courses, hint at end) -->
         <div class="app-card p-5 flex items-center gap-4">
@@ -108,87 +157,111 @@
 {% endblock %}
 
 {% block extra_scripts %}
-<script src="{% static 'js/mock-data.js' %}"></script>
 <script src="{% static 'js/timeslot-grid.js' %}"></script>
 <script>
 document.getElementById('search-icon').innerHTML = window.icon('search','w-4 h-4');
 document.getElementById('search-sparkle').innerHTML = window.icon('sparkle','w-4 h-4');
 
-// existing courses overlay on grid
-const enrolledCourses = MOCK.enrolled.map(MOCK_HELPERS.byId);
-const existingSlots = enrolledCourses.flatMap(c =>
-  c.slots.map(s => ({ d: s.d, p: s.p, label: c.name }))
+// Initialize TimeSlotGrid with enrolled courses
+let enrolledCoursesData = [];
+try {
+  const jsonStr = '{{ enrolled_courses_json|default:"[]"|escapejs }}';
+  enrolledCoursesData = JSON.parse(jsonStr);
+} catch (e) {
+  console.warn('Failed to parse enrolled courses data:', e);
+  enrolledCoursesData = [];
+}
+
+const existingSlots = (enrolledCoursesData || []).flatMap(c =>
+  (c.slots || []).map(s => ({ d: s.d, p: s.p, label: c.name }))
 );
 
 const tsg = window.TimeSlotGrid({
   mount: document.getElementById('search-tsg'),
-  selected: [{d:2, p:[2,3,4]},{d:4, p:[6,7]}],
+  selected: [],
   existing: existingSlots,
   cellH: 28,
 });
 document.getElementById('clear-tsg-btn').onclick = () => { tsg.setSelected([]); };
 
-// Render results
-function ratingDot(label, val, max=5) {
-  const pct = Math.min(100, val/max*100);
-  const color = val >= 4 ? 'var(--success-500)' : val >= 3 ? 'var(--accent-500)' : 'var(--danger-500)';
-  return `<div class="flex flex-col gap-0.5">
-    <span class="text-[10px]" style="color:var(--text-soft)">${label}</span>
-    <div class="flex items-center gap-1">
-      <span style="width:30px; height:3px; background:var(--bg-subtle); border-radius:999px; overflow:hidden;">
-        <span style="display:block; width:${pct}%; height:100%; background:${color}"></span>
-      </span>
-      <span class="text-[11px] font-semibold" style="font-variant-numeric: tabular-nums">${val.toFixed(1)}</span>
-    </div>
-  </div>`;
+// ========================================================================
+// Initialize Rating Bars - Apply data attributes to actual styles
+// ========================================================================
+function initializeRatingBars() {
+  document.querySelectorAll('.rating-bar').forEach(bar => {
+    const pct = bar.dataset.pct || '0';
+    const color = bar.dataset.color || 'var(--danger-500)';
+    const fill = bar.querySelector('.rating-fill');
+    if (fill) {
+      fill.style.width = pct + '%';
+      fill.style.background = color;
+    }
+  });
 }
 
-function courseCard(c, status='default') {
-  const isConflict = status === 'conflict';
-  const isSaved = status === 'saved';
-  const slots = MOCK_HELPERS.fmtSlots(c);
-  const aplus = c.aplus >= 30 ? `<span class="badge badge-aplus">A+ ${c.aplus}%</span>` : '';
-  const conflictBadge = isConflict ? `<span class="badge badge-conflict">衝堂</span>` : '';
-  const savedBadge = isSaved ? `<span class="badge" style="background:var(--primary-700); color:#fff">已加入</span>` : '';
-  const cardStyle = isConflict ? 'border-color: var(--danger-400); background: var(--danger-50)' :
-                    isSaved ? 'border-color: var(--primary-700); box-shadow: 0 0 0 3px rgba(58,97,144,.18);' : '';
-  const idColor = isConflict ? 'color: var(--danger-700)' : isSaved ? 'color: var(--primary-700)' : '';
-  return `<a href="/reviews/${c.id}/" class="app-card app-card-hover p-4 hot block" data-hot="course-${c.id}" style="${cardStyle}">
-    <div class="flex items-start justify-between mb-1 gap-2">
-      <span class="text-xs font-mono" style="color:var(--text-muted); ${idColor}">${c.id}</span>
-      <div class="flex gap-1 flex-wrap justify-end">${aplus}${conflictBadge}${savedBadge}</div>
-    </div>
-    <p class="font-semibold text-[15px]">${c.name}</p>
-    <p class="text-xs mt-0.5" style="color:var(--text-muted)">${c.teacher} · ${c.credits} 學分 · ${c.cat}</p>
-    <p class="text-xs mt-2" style="color: ${isConflict ? 'var(--danger-600)' : 'var(--text-muted)'}">${isConflict ? '與「資料結構」週二 3 節衝堂' : slots}</p>
-    <div class="flex items-center gap-2 mt-3">
-      ${ratingDot('授課', c.rating.teach)}
-      ${ratingDot('內容', c.rating.content)}
-      ${ratingDot('給分', c.rating.grade)}
-      <div class="flex-1"></div>
-      <span class="text-[11px]" style="color:var(--text-muted)">${c.enrolled}/${c.cap}</span>
-    </div>
-  </a>`;
-}
-
-const visible = MOCK.courses.filter(c => !MOCK.enrolled.includes(c.id)).slice(0, 12);
-const html = visible.map((c, i) => {
-  if (i === 4) return courseCard(c, 'conflict');
-  if (i === 7) return courseCard(c, 'conflict');
-  if (i === 1) return courseCard(c, 'saved');
-  return courseCard(c);
-}).join('');
-document.getElementById('results').innerHTML = html;
+// Initialize on page load
+document.addEventListener('DOMContentLoaded', initializeRatingBars);
+// Also initialize immediately in case DOM is already loaded
+initializeRatingBars();
 
 // ========================================================================
-// Form Submission Handler - Capture filter values and populate hidden inputs
+// Filter State Tracking - Track all chip selections
 // ========================================================================
-// TODO: Complete filter value capture for:
-//   - min_rating: from rating filter chip interactions
-//   - min_a_plus_pct: from A+ rate filter chip interactions
-//   - no_conflict: from checkbox or toggle
-// TODO: Implement chip click handlers to update hidden input values
-// TODO: Consider persisting selected filters to URL after submission
+const filterState = {
+  min_rating: null,
+  min_a_plus_pct: null,
+  no_conflict: false,
+  department: null,
+  credits: null,
+  max_workload: null,
+};
+
+// ========================================================================
+// Chip Click Handler - Update filter state from chip interactions
+// ========================================================================
+document.querySelectorAll('.chip').forEach(chip => {
+  chip.addEventListener('click', function(e) {
+    e.preventDefault();
+    
+    const text = this.textContent.trim();
+    const filterType = this.dataset.filterType || '';
+    const filterValue = this.dataset.filterValue || '';
+    
+    // Toggle visual state
+    if (this.hasAttribute('data-selected')) {
+      this.removeAttribute('data-selected');
+    } else {
+      this.setAttribute('data-selected', 'true');
+    }
+    
+    // Track filter values based on filter type
+    const isSelected = this.hasAttribute('data-selected');
+    
+    switch(filterType) {
+      case 'rating':
+        filterState.min_rating = isSelected ? parseFloat(filterValue) : null;
+        break;
+      case 'aplus':
+        filterState.min_a_plus_pct = isSelected ? parseInt(filterValue) : null;
+        break;
+      case 'workload':
+        filterState.max_workload = isSelected ? parseFloat(filterValue) : null;
+        break;
+      case 'department':
+        filterState.department = isSelected ? filterValue : null;
+        break;
+      case 'credits':
+        filterState.credits = isSelected ? filterValue : null;
+        break;
+    }
+    
+    console.log('Filter state updated:', filterState);
+  });
+});
+
+// ========================================================================
+// Form Submission Handler - Capture and submit all filter values
+// ========================================================================
 document.getElementById('search-form').addEventListener('submit', function(e) {
   // Capture selected time slots from TimeSlotGrid
   const selectedSlots = tsg.getSelected ? tsg.getSelected() : [];
@@ -199,10 +272,24 @@ document.getElementById('search-form').addEventListener('submit', function(e) {
     })
     .join(',');
 
+  // Populate all hidden inputs with current filter state
   document.getElementById('selected_slots_input').value = slotsStr;
+  document.getElementById('min_rating_input').value = filterState.min_rating || '';
+  document.getElementById('min_a_plus_pct_input').value = filterState.min_a_plus_pct || '';
+  document.getElementById('no_conflict_input').value = filterState.no_conflict ? 'on' : '';
+  document.getElementById('department_input').value = filterState.department || '';
+  document.getElementById('credits_input').value = filterState.credits || '';
+  document.getElementById('max_workload_input').value = filterState.max_workload || '';
 
-  // TODO: Capture other filter values (min_rating, min_a_plus_pct, no_conflict)
-  // For now, these can be populated from form inputs or chips as needed
+  console.log('Form submitted with filters:', {
+    selected_slots: slotsStr,
+    min_rating: filterState.min_rating,
+    min_a_plus_pct: filterState.min_a_plus_pct,
+    no_conflict: filterState.no_conflict,
+    department: filterState.department,
+    credits: filterState.credits,
+    max_workload: filterState.max_workload
+  });
 
   // Form will submit with all hidden inputs populated
 });

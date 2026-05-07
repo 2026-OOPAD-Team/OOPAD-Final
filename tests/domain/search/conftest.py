@@ -14,10 +14,16 @@ This module provides two types of fixtures:
 
 All fixtures are auto-discovered by pytest and available in any test method.
 """
+
 import pytest
 from django.contrib.auth.models import User
 
-from apps.core.models import CourseRecord, StudentRecord, TeacherRecord
+from apps.core.models import (
+    CourseRecord,
+    StudentCourseEnrollmentRecord,
+    StudentRecord,
+    TeacherRecord,
+)
 from domain.core.course import ElectiveCourse, RequiredCourse
 from domain.core.student import Student
 from domain.core.teacher import Teacher
@@ -64,12 +70,13 @@ def sample_courses():
 
 
 @pytest.fixture
-def sample_student():
-    """Create a test user and student in the database.
+def sample_student(sample_courses):
+    """Create a test user and student in the database with course enrollments.
 
     Used for: Integration tests that need authentication (request.user).
-    Creates: Both Django User and StudentRecord with matching IDs.
+    Creates: Both Django User, StudentRecord, and StudentCourseEnrollmentRecord.
     Returns: StudentRecord object.
+    Enrollments: Student is enrolled in sample_courses[0] (now uses StudentCourseEnrollmentRecord).
     Note: Django User is created with username="s001", password="testpass123"
           to allow client.login(username="s001", password="testpass123").
     """
@@ -78,12 +85,28 @@ def sample_student():
         password="testpass123"
     )
 
-    return StudentRecord.objects.create(
+    student_record = StudentRecord.objects.create(
         student_id="s001",  # Must match User.username
         name="呂益鈞",
         department="CSIE",
         grade=2
     )
+
+    # Create enrollment for BOTH courses (for testing purposes)
+    StudentCourseEnrollmentRecord.objects.create(
+        student=student_record,
+        course=sample_courses[0],
+        semester="2025-1",
+        status=StudentCourseEnrollmentRecord.Status.PLANNED,
+    )
+    StudentCourseEnrollmentRecord.objects.create(
+        student=student_record,
+        course=sample_courses[1],
+        semester="2025-1",
+        status=StudentCourseEnrollmentRecord.Status.PLANNED,
+    )
+
+    return student_record
 
 
 # ============================================================================
@@ -168,3 +191,4 @@ def student_enrolled_mon3(course_mon3) -> Student:
     s = Student(student_id="s001", name="呂益鈞", department="CSIE", grade=2)
     s.enroll(course_mon3)
     return s
+

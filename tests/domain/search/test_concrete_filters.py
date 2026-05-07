@@ -1,4 +1,5 @@
 """Tests for concrete FilterStrategy implementations (UC-1)."""
+from unittest.mock import MagicMock
 
 from domain.core.timeslot import TimeSlot
 from domain.search.filter_strategy import (
@@ -104,13 +105,33 @@ class TestRatingFilter:
 
     def test_keeps_courses_at_threshold(self):
         """Course with rating >= threshold should pass."""
-        # TODO: Create fixture with rating set, skip for now
-        pass
+        # Create mock course with high rating
+        course_mock = MagicMock()
+        course_mock.get_avg_rating.return_value = 4.5
+
+        f = RatingFilter()
+        context = SearchContext(
+            student=None,
+            extras={"min_rating": 4.0}
+        )
+
+        result = f.apply([course_mock], context)
+        assert len(result) == 1  # High rating course passes threshold
 
     def test_removes_courses_below_threshold(self):
         """Course with rating < threshold should be filtered."""
-        # TODO: Create fixture with rating set, skip for now
-        pass
+        # Create mock course with low rating
+        course_mock = MagicMock()
+        course_mock.get_avg_rating.return_value = 2.5
+
+        f = RatingFilter()
+        context = SearchContext(
+            student=None,
+            extras={"min_rating": 4.0}
+        )
+
+        result = f.apply([course_mock], context)
+        assert len(result) == 0  # Low rating course filtered out
 
     def test_missing_key_returns_all(self, course_mon3):
         """Missing min_rating returns all."""
@@ -136,14 +157,34 @@ class TestGradeDistFilter:
     """Test A+ rate filtering."""
 
     def test_keeps_courses_at_threshold(self):
-        """Course with A+ rate >= threshold should pass from fixture."""
-        # TODO: Create fixture with grade_dist set, skip for now
-        pass
+        """Course with A+ rate >= threshold should pass."""
+        # Create mock course with high A+ rate
+        course_mock = MagicMock()
+        course_mock.get_grade_dist.return_value = {"A+": 40, "A": 30}
+
+        f = GradeDistFilter()
+        context = SearchContext(
+            student=None,
+            extras={"min_a_plus_pct": 30}
+        )
+
+        result = f.apply([course_mock], context)
+        assert len(result) == 1  # High A+ rate course passes threshold
 
     def test_removes_courses_below_threshold(self):
         """Course with A+ rate < threshold should be filtered out."""
-        # TODO: Create fixture with grade_dist set, skip for now
-        pass
+        # Create mock course with low A+ rate
+        course_mock = MagicMock()
+        course_mock.get_grade_dist.return_value = {"A+": 10, "A": 40}
+
+        f = GradeDistFilter()
+        context = SearchContext(
+            student=None,
+            extras={"min_a_plus_pct": 30}
+        )
+
+        result = f.apply([course_mock], context)
+        assert len(result) == 0  # Low A+ rate course filtered out
 
     def test_missing_key_returns_all(self, course_mon3):
         """Missing min_a_plus_pct returns all."""

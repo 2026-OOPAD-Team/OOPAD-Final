@@ -8,12 +8,15 @@ import json
 from django.core.serializers.json import DjangoJSONEncoder
 from django.views.generic import TemplateView
 
-from apps.core.models import CourseRecord, StudentRecord
+from apps.core.models import CourseRecord, StudentCourseEnrollmentRecord, StudentRecord
 from apps.core.services import course_record_to_domain, student_record_to_domain
 from apps.core.views import MobileAwareView
+from domain.core.student import Student
 from domain.core.timeslot import TimeSlot
 from domain.search.filter_strategy import (
     ConflictFilter,
+    CreditsFilter,
+    DepartmentFilter,
     GradeDistFilter,
     RatingFilter,
     SearchContext,
@@ -33,6 +36,73 @@ def course_to_dict(course):
             {'d': slot.day, 'p': slot.period}
             for slot in course.timeslots
         ]
+    }
+
+
+def course_to_card_dict(course, course_record=None):
+    """Convert domain Course to card display format for search results.
+    
+    Args:
+        course: Domain course object
+        course_record: Optional ORM CourseRecord for additional data
+    
+    Returns:
+        Dictionary with all fields needed for template rendering
+    """
+    # Format timeslots for display
+    slots_display = ', '.join([
+        f"週{dict({1:'一', 2:'二', 3:'三', 4:'四', 5:'五', 6:'六', 7:'日'}).get(slot.day, slot.day)} {slot.period}節"
+        for slot in course.timeslots
+    ])
+    
+    # Get grade distribution info (default empty)
+    grade_dist = course.get_grade_dist()
+    a_plus_pct = int(grade_dist.a_plus_pct) if grade_dist else 0
+    
+    # Calculate rating scores
+    rating_teach = course.get_avg_rating()
+    rating_content = course.get_avg_rating()
+    rating_grade = course.get_avg_rating()
+    
+    # Helper function to get rating color
+    def get_rating_color(rating):
+        if rating >= 4:
+            return 'var(--success-500)'
+        elif rating >= 3:
+            return 'var(--accent-500)'
+        else:
+            return 'var(--danger-500)'
+    
+    # Calculate percentages for progress bar display (0-100%)
+    rating_teach_pct = int((rating_teach / 5) * 100) if rating_teach else 0
+    rating_content_pct = int((rating_content / 5) * 100) if rating_content else 0
+    rating_grade_pct = int((rating_grade / 5) * 100) if rating_grade else 0
+    
+    return {
+        'code': course.code,
+        'name': course.name,
+        'teacher_name': course.teacher.name,
+        'credits': course.credits,
+        'category': course.category_label(),
+        'timeslots_display': slots_display,
+        'rating': course.get_avg_rating(),
+        'a_plus_pct': a_plus_pct,
+        'show_aplus_badge': a_plus_pct >= 30,
+        # Placeholder for enrollment (would need additional data source)
+        'enrolled': 45,
+        'capacity': 60,
+        # Rating breakdown scores
+        'rating_teach': rating_teach,
+        'rating_content': rating_content,
+        'rating_grade': rating_grade,
+        # Rating percentages for progress bar width (0-100)
+        'rating_teach_pct': rating_teach_pct,
+        'rating_content_pct': rating_content_pct,
+        'rating_grade_pct': rating_grade_pct,
+        # Rating colors (pre-computed, no template logic needed)
+        'rating_teach_color': get_rating_color(rating_teach),
+        'rating_content_color': get_rating_color(rating_content),
+        'rating_grade_color': get_rating_color(rating_grade),
     }
 
 
@@ -63,24 +133,45 @@ class SearchView(MobileAwareView):
         all_course_records = CourseRecord.objects.all()
         all_courses = [course_record_to_domain(r) for r in all_course_records]
 
+        # print(all_courses)
         # STEP 2: Get the logged-in student (if exists)
         # Convert StudentRecord to domain Student object
+
         student_domain_obj = None
         if self.request.user.is_authenticated:
             try:
                 student_record = StudentRecord.objects.get(student_id=self.request.user.username)
-                student_domain_obj = student_record_to_domain(student_record)
+
+                # Fetch currently enrolled/planned courses via StudentCourseEnrollmentRecord
+                enrollments = (
+                    StudentCourseEnrollmentRecord.objects.filter(
+                        student=student_record,
+                        status__in=['planned', 'enrolled']
+                    ).select_related("course__teacher")
+                )
+                enrolled_courses = [course_record_to_domain(e.course) for e in enrollments]
+
+
+                # Create domain Student object with new enrolled_courses
+                student_domain_obj = Student(
+                    student_id=student_record.student_id,
+                    name=student_record.name,
+                    department=student_record.department,
+                    grade=student_record.grade,
+                    enrolled_courses=enrolled_courses,
+                )
             except StudentRecord.DoesNotExist:
                 student_domain_obj = None
-
-        # TODO: Remove debug prints after verification
-        # print(f"DEBUG: student_domain_obj = {student_domain_obj}")
-        # if student_domain_obj:
-        #     print(f"DEBUG: enrolled_courses count = {len(student_domain_obj.enrolled_courses)}")
 
         # STEP 3: Extract filter params from request.GET
         min_rating = self.request.GET.get('min_rating')
         min_a_plus_pct = self.request.GET.get('min_a_plus_pct')
+        no_conflict = self.request.GET.get('no_conflict')
+        
+        # Extract department filters if provided
+        selected_department = self.request.GET.get('department')
+        selected_credits = self.request.GET.get('credits')
+        max_workload = self.request.GET.get('max_workload')
 
         # Parse time slot grid selection from request (format: "1_3,2_5")
         selected_slots_str = self.request.GET.get('selected_slots', '')
@@ -105,12 +196,20 @@ class SearchView(MobileAwareView):
 
         if min_a_plus_pct:
             strategies.append(GradeDistFilter())
+        
+        if selected_department:
+            strategies.append(DepartmentFilter())
+        
+        if selected_credits:
+            strategies.append(CreditsFilter())
 
         # STEP 5: Build extras dict for SearchContext
         extras = {
             'selected_slots': selected_slots,
             'min_rating': float(min_rating) if min_rating else None,
             'min_a_plus_pct': float(min_a_plus_pct) if min_a_plus_pct else None,
+            'department': selected_department,
+            'credits': selected_credits,
         }
 
         # STEP 6: Create SearchContext
@@ -124,7 +223,12 @@ class SearchView(MobileAwareView):
         results = facade.search(all_courses, search_context)
 
         # STEP 8: Pass results to template context
-        context['results'] = results
+        # Convert domain courses to card display format
+        results_cards = [course_to_card_dict(course) for course in results]
+        
+        # Return BOTH domain objects (for tests) and card dicts (for template)
+        context['results'] = results  # Domain objects for test assertions
+        context['results_cards'] = results_cards  # Card dicts for template rendering
         context['total_count'] = len(results)
         context['total_courses'] = len(all_courses)
         context['filtered_out'] = len(all_courses) - len(results)
@@ -137,6 +241,24 @@ class SearchView(MobileAwareView):
             [course_to_dict(c) for c in enrolled_list],
             cls=DjangoJSONEncoder
         )
+
+        # Pass filter chips to template (for dynamic rendering)
+        context['filter_chips'] = [
+            # Department filters
+            {'label': '資工系', 'type': 'department', 'value': 'cs', 'selected': selected_department == 'cs'},
+            {'label': '通識', 'type': 'department', 'value': 'general', 'selected': selected_department == 'general'},
+            {'label': '數學系', 'type': 'department', 'value': 'math', 'selected': selected_department == 'math'},
+            # Credit filters
+            {'label': '3 學分', 'type': 'credits', 'value': 3, 'selected': selected_credits == '3'},
+            {'label': '2 學分', 'type': 'credits', 'value': 2, 'selected': selected_credits == '2'},
+            # Rating filters
+            {'label': '評分 ≥ 4.0', 'type': 'rating', 'value': 4.0, 'selected': min_rating and float(min_rating) >= 4.0},
+            # A+ rate filters
+            {'label': 'A+ 率 ≥ 30%', 'type': 'aplus', 'value': 30, 'selected': min_a_plus_pct and float(min_a_plus_pct) >= 30},
+            # Other filters
+            {'label': '負擔 ≤ 3.5', 'type': 'workload', 'value': 3.5, 'selected': max_workload and float(max_workload) <= 3.5},
+        ]
+
         return context
 
 

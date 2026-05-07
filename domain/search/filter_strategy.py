@@ -118,9 +118,74 @@ class GradeDistFilter(FilterStrategy):
 
         result = []
         for c in courses:
-            # Get A+ percentage from grade_dist
-            a_plus_pct = c.grade_dist.get("A+", 0)
-            if a_plus_pct >= min_a_plus_pct:
+            # Get A+ percentage from grade distribution
+            grade_dist = c.get_grade_dist()
+            
+            # Try to get a_plus_pct as a numeric value
+            try:
+                if hasattr(grade_dist, 'a_plus_pct'):
+                    # GradeDist dataclass
+                    a_plus_pct = float(grade_dist.a_plus_pct) if grade_dist.a_plus_pct is not None else 0
+                elif isinstance(grade_dist, dict) and "A+" in grade_dist:
+                    # Legacy dict format (for tests)
+                    a_plus_pct = float(grade_dist["A+"])
+                else:
+                    a_plus_pct = 0
+                
+                if a_plus_pct >= min_a_plus_pct:
+                    result.append(c)
+            except (TypeError, ValueError):
+                # If comparison fails, skip this course
+                pass
+            
+        return result
+
+
+class DepartmentFilter(FilterStrategy):
+    """Filter courses by department."""
+
+    def apply(
+        self, courses: list[BaseCourse], context: SearchContext
+    ) -> list[BaseCourse]:
+        """Filter by department code (cs, math, general)."""
+        department = context.extras.get("department")
+        if department is None:
+            return courses
+
+        result = []
+        dept_map = {
+            'cs': 'CSIE',      # Computer Science
+            'math': 'MATH',    # Mathematics
+            'general': 'GEN'   # General Education
+        }
+        prefix = dept_map.get(department, '')
+        
+        for c in courses:
+            # Match based on course code prefix
+            if prefix and c.code.upper().startswith(prefix):
+                result.append(c)
+            # Fallback: match based on category type for general ed
+            elif department == 'general' and c.category_label() == '通識':
+                result.append(c)
+        
+        return result
+
+
+class CreditsFilter(FilterStrategy):
+    """Filter courses by credit hours."""
+
+    def apply(
+        self, courses: list[BaseCourse], context: SearchContext
+    ) -> list[BaseCourse]:
+        """Filter by exact credit count."""
+        credits = context.extras.get("credits")
+        if credits is None:
+            return courses
+
+        target_credits = int(credits) if isinstance(credits, str) else credits
+        result = []
+        for c in courses:
+            if c.get_credits() == target_credits:
                 result.append(c)
         return result
 

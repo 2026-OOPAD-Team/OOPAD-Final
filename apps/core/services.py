@@ -26,24 +26,6 @@ def teacher_record_to_domain(record: TeacherRecord) -> Teacher:
     )
 
 
-def student_record_to_domain(record: StudentRecord) -> Student:
-    """Convert StudentRecord ORM to domain Student object.
-
-    Fetches enrolled courses from database and converts them to domain objects.
-    """
-    # Fetch enrolled course records from DB
-    enrolled_records = CourseRecord.objects.filter(id__in=record.enrolled_course_ids)
-    enrolled_courses = [course_record_to_domain(c) for c in enrolled_records]
-
-    return Student(
-        student_id=record.student_id,
-        name=record.name,
-        department=record.department,
-        grade=record.grade,
-        enrolled_courses=enrolled_courses,
-    )
-
-
 def _timeslot_from_dict(d: dict) -> TimeSlot:
     parity = WeekParity(d.get("parity", "both"))
     return TimeSlot(day=d["day"], period=d["period"], week_parity=parity)
