@@ -41,29 +41,30 @@ def course_to_dict(course):
 
 def course_to_card_dict(course, course_record=None):
     """Convert domain Course to card display format for search results.
-    
+
     Args:
         course: Domain course object
         course_record: Optional ORM CourseRecord for additional data
-    
+
     Returns:
         Dictionary with all fields needed for template rendering
     """
     # Format timeslots for display
+    day_map = {1: '一', 2: '二', 3: '三', 4: '四', 5: '五', 6: '六', 7: '日'}
     slots_display = ', '.join([
-        f"週{dict({1:'一', 2:'二', 3:'三', 4:'四', 5:'五', 6:'六', 7:'日'}).get(slot.day, slot.day)} {slot.period}節"
+        f"週{day_map.get(slot.day, slot.day)} {slot.period}節"
         for slot in course.timeslots
     ])
-    
+
     # Get grade distribution info (default empty)
     grade_dist = course.get_grade_dist()
     a_plus_pct = int(grade_dist.a_plus_pct) if grade_dist else 0
-    
+
     # Calculate rating scores
     rating_teach = course.get_avg_rating()
     rating_content = course.get_avg_rating()
     rating_grade = course.get_avg_rating()
-    
+
     # Helper function to get rating color
     def get_rating_color(rating):
         if rating >= 4:
@@ -72,12 +73,12 @@ def course_to_card_dict(course, course_record=None):
             return 'var(--accent-500)'
         else:
             return 'var(--danger-500)'
-    
+
     # Calculate percentages for progress bar display (0-100%)
     rating_teach_pct = int((rating_teach / 5) * 100) if rating_teach else 0
     rating_content_pct = int((rating_content / 5) * 100) if rating_content else 0
     rating_grade_pct = int((rating_grade / 5) * 100) if rating_grade else 0
-    
+
     return {
         'code': course.code,
         'name': course.name,
@@ -166,8 +167,7 @@ class SearchView(MobileAwareView):
         # STEP 3: Extract filter params from request.GET
         min_rating = self.request.GET.get('min_rating')
         min_a_plus_pct = self.request.GET.get('min_a_plus_pct')
-        no_conflict = self.request.GET.get('no_conflict')
-        
+
         # Extract department filters if provided
         selected_department = self.request.GET.get('department')
         selected_credits = self.request.GET.get('credits')
@@ -196,10 +196,10 @@ class SearchView(MobileAwareView):
 
         if min_a_plus_pct:
             strategies.append(GradeDistFilter())
-        
+
         if selected_department:
             strategies.append(DepartmentFilter())
-        
+
         if selected_credits:
             strategies.append(CreditsFilter())
 
@@ -225,7 +225,7 @@ class SearchView(MobileAwareView):
         # STEP 8: Pass results to template context
         # Convert domain courses to card display format
         results_cards = [course_to_card_dict(course) for course in results]
-        
+
         # Return BOTH domain objects (for tests) and card dicts (for template)
         context['results'] = results  # Domain objects for test assertions
         context['results_cards'] = results_cards  # Card dicts for template rendering
@@ -243,20 +243,64 @@ class SearchView(MobileAwareView):
         )
 
         # Pass filter chips to template (for dynamic rendering)
+        min_rating_check = min_rating and float(min_rating) >= 4.0
+        min_aplus_check = min_a_plus_pct and float(min_a_plus_pct) >= 30
+        max_workload_check = max_workload and float(max_workload) <= 3.5
+
         context['filter_chips'] = [
             # Department filters
-            {'label': '資工系', 'type': 'department', 'value': 'cs', 'selected': selected_department == 'cs'},
-            {'label': '通識', 'type': 'department', 'value': 'general', 'selected': selected_department == 'general'},
-            {'label': '數學系', 'type': 'department', 'value': 'math', 'selected': selected_department == 'math'},
+            {
+                'label': '資工系',
+                'type': 'department',
+                'value': 'cs',
+                'selected': selected_department == 'cs',
+            },
+            {
+                'label': '通識',
+                'type': 'department',
+                'value': 'general',
+                'selected': selected_department == 'general',
+            },
+            {
+                'label': '數學系',
+                'type': 'department',
+                'value': 'math',
+                'selected': selected_department == 'math',
+            },
             # Credit filters
-            {'label': '3 學分', 'type': 'credits', 'value': 3, 'selected': selected_credits == '3'},
-            {'label': '2 學分', 'type': 'credits', 'value': 2, 'selected': selected_credits == '2'},
+            {
+                'label': '3 學分',
+                'type': 'credits',
+                'value': 3,
+                'selected': selected_credits == '3',
+            },
+            {
+                'label': '2 學分',
+                'type': 'credits',
+                'value': 2,
+                'selected': selected_credits == '2',
+            },
             # Rating filters
-            {'label': '評分 ≥ 4.0', 'type': 'rating', 'value': 4.0, 'selected': min_rating and float(min_rating) >= 4.0},
+            {
+                'label': '評分 ≥ 4.0',
+                'type': 'rating',
+                'value': 4.0,
+                'selected': min_rating_check,
+            },
             # A+ rate filters
-            {'label': 'A+ 率 ≥ 30%', 'type': 'aplus', 'value': 30, 'selected': min_a_plus_pct and float(min_a_plus_pct) >= 30},
+            {
+                'label': 'A+ 率 ≥ 30%',
+                'type': 'aplus',
+                'value': 30,
+                'selected': min_aplus_check,
+            },
             # Other filters
-            {'label': '負擔 ≤ 3.5', 'type': 'workload', 'value': 3.5, 'selected': max_workload and float(max_workload) <= 3.5},
+            {
+                'label': '負擔 ≤ 3.5',
+                'type': 'workload',
+                'value': 3.5,
+                'selected': max_workload_check,
+            },
         ]
 
         return context
