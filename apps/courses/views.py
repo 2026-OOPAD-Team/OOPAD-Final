@@ -184,7 +184,7 @@ class SearchView(MobileAwareView):
                 if slot_pair:
                     day, period = map(int, slot_pair.split('_'))
                     selected_slots.append(TimeSlot(day=day+1, period=period))
-        
+
         # print(selected_slots)
         # STEP 4: Build strategies based on requested filters
         strategies = []
