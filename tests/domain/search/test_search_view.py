@@ -7,6 +7,9 @@ They test that SearchView correctly:
 3. Applies search strategies
 4. Returns context with results
 """
+
+
+
 from unittest.mock import patch
 
 import pytest
