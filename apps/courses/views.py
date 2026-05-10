@@ -1,15 +1,14 @@
-"""Group A views — UC-1, UC-2.
+"""Group A views — UC-1 course search, UC-2 natural-language search.
 
 Owner: 呂益鈞
-Stub views — to be filled.
 """
 import json
 
 from django.core.serializers.json import DjangoJSONEncoder
-from django.views.generic import TemplateView
+from django.db.models import Count, Q
 
 from apps.core.models import CourseRecord, StudentCourseEnrollmentRecord, StudentRecord
-from apps.core.services import course_record_to_domain, student_record_to_domain
+from apps.core.services import course_record_to_domain
 from apps.core.views import MobileAwareView
 from domain.core.student import Student
 from domain.core.timeslot import TimeSlot
@@ -39,42 +38,41 @@ def course_to_dict(course):
     }
 
 
-def course_to_card_dict(course, course_record=None):
+def _rating_color(rating: float) -> str:
+    if rating >= 4:
+        return 'var(--success-500)'
+    if rating >= 3:
+        return 'var(--accent-500)'
+    return 'var(--danger-500)'
+
+
+def course_to_card_dict(course, *, capacity: int = 0, enrolled: int = 0) -> dict:
     """Convert domain Course to card display format for search results.
 
     Args:
-        course: Domain course object
-        course_record: Optional ORM CourseRecord for additional data
+        course: Domain course object.
+        capacity: Course capacity from CourseRecord. 0 means unknown.
+        enrolled: Live enrollment count (PLANNED + ENROLLED rows). 0 means
+            no current registrations.
 
     Returns:
-        Dictionary with all fields needed for template rendering
+        Dictionary with all fields needed for template rendering.
     """
-    # Format timeslots for display
     day_map = {1: '一', 2: '二', 3: '三', 4: '四', 5: '五', 6: '六', 7: '日'}
-    slots_display = ', '.join([
+    slots_display = ', '.join(
         f"週{day_map.get(slot.day, slot.day)} {slot.period}節"
         for slot in course.timeslots
-    ])
+    )
 
-    # Get grade distribution info (default empty)
     grade_dist = course.get_grade_dist()
     a_plus_pct = int(grade_dist.a_plus_pct) if grade_dist else 0
 
-    # Calculate rating scores
+    # NOTE: get_avg_rating() returns 0.0 until Group E wires in a real rating
+    # service; the three breakdown columns will show identical values for now.
     rating_teach = course.get_avg_rating()
     rating_content = course.get_avg_rating()
     rating_grade = course.get_avg_rating()
 
-    # Helper function to get rating color
-    def get_rating_color(rating):
-        if rating >= 4:
-            return 'var(--success-500)'
-        elif rating >= 3:
-            return 'var(--accent-500)'
-        else:
-            return 'var(--danger-500)'
-
-    # Calculate percentages for progress bar display (0-100%)
     rating_teach_pct = int((rating_teach / 5) * 100) if rating_teach else 0
     rating_content_pct = int((rating_content / 5) * 100) if rating_content else 0
     rating_grade_pct = int((rating_grade / 5) * 100) if rating_grade else 0
@@ -89,21 +87,17 @@ def course_to_card_dict(course, course_record=None):
         'rating': course.get_avg_rating(),
         'a_plus_pct': a_plus_pct,
         'show_aplus_badge': a_plus_pct >= 30,
-        # Placeholder for enrollment (would need additional data source)
-        'enrolled': 45,
-        'capacity': 60,
-        # Rating breakdown scores
+        'enrolled': enrolled,
+        'capacity': capacity,
         'rating_teach': rating_teach,
         'rating_content': rating_content,
         'rating_grade': rating_grade,
-        # Rating percentages for progress bar width (0-100)
         'rating_teach_pct': rating_teach_pct,
         'rating_content_pct': rating_content_pct,
         'rating_grade_pct': rating_grade_pct,
-        # Rating colors (pre-computed, no template logic needed)
-        'rating_teach_color': get_rating_color(rating_teach),
-        'rating_content_color': get_rating_color(rating_content),
-        'rating_grade_color': get_rating_color(rating_grade),
+        'rating_teach_color': _rating_color(rating_teach),
+        'rating_content_color': _rating_color(rating_content),
+        'rating_grade_color': _rating_color(rating_grade),
     }
 
 
@@ -130,32 +124,56 @@ class SearchView(MobileAwareView):
         """
         context = super().get_context_data(**kwargs)
 
-        # STEP 1: Fetch all courses from DB and convert to domain objects
-        all_course_records = CourseRecord.objects.all()
+        # STEP 1: Fetch all courses from DB and convert to domain objects.
+        # Annotate with live enrollment count (PLANNED + ENROLLED rows) so
+        # the cards can show real "enrolled / capacity" instead of placeholders.
+        all_course_records = (
+            CourseRecord.objects
+            .select_related("teacher")
+            .annotate(
+                live_enrolled=Count(
+                    "enrollments",
+                    filter=Q(enrollments__status__in=[
+                        StudentCourseEnrollmentRecord.Status.PLANNED,
+                        StudentCourseEnrollmentRecord.Status.ENROLLED,
+                    ]),
+                ),
+            )
+        )
         all_courses = [course_record_to_domain(r) for r in all_course_records]
+        course_stats = {
+            r.code: {"capacity": r.capacity, "enrolled": r.live_enrolled}
+            for r in all_course_records
+        }
 
-        # print(all_courses)
-        # STEP 2: Get the logged-in student (if exists)
-        # Convert StudentRecord to domain Student object
-
+        # STEP 2: Resolve the logged-in student (if any).
+        # We pull both PLANNED and ENROLLED rows so conflict checking covers
+        # courses the student already plans to take this semester, not just
+        # the ones they're actively attending.
         student_domain_obj = None
         if self.request.user.is_authenticated:
             try:
-                student_record = StudentRecord.objects.get(student_id=self.request.user.username)
-                print(student_record)
-
-                # Fetch currently enrolled/planned courses via StudentCourseEnrollmentRecord
-                enrollments = (
-                    StudentCourseEnrollmentRecord.objects.filter(
-                        student=student_record,
-                        status__in=['planned', 'enrolled']
-                    ).select_related("course__teacher")
+                student_record = StudentRecord.objects.get(
+                    student_id=self.request.user.username
                 )
-                # print(enrollments)
-                enrolled_courses = [course_record_to_domain(e.course) for e in enrollments]
-                # print(enrolled_courses)
+            except StudentRecord.DoesNotExist:
+                student_record = None
 
-                # Create domain Student object with new enrolled_courses
+            if student_record is not None:
+                enrollments = (
+                    StudentCourseEnrollmentRecord.objects
+                    .filter(
+                        student=student_record,
+                        status__in=[
+                            StudentCourseEnrollmentRecord.Status.PLANNED,
+                            StudentCourseEnrollmentRecord.Status.ENROLLED,
+                        ],
+                    )
+                    .select_related("course__teacher")
+                )
+                enrolled_courses = [
+                    course_record_to_domain(e.course) for e in enrollments
+                ]
                 student_domain_obj = Student(
                     student_id=student_record.student_id,
                     name=student_record.name,
@@ -163,9 +181,6 @@ class SearchView(MobileAwareView):
                     grade=student_record.grade,
                     enrolled_courses=enrolled_courses,
                 )
-
-            except StudentRecord.DoesNotExist:
-                student_domain_obj = None
 
         # STEP 3: Extract filter params from request.GET
         min_rating = self.request.GET.get('min_rating')
@@ -176,16 +191,17 @@ class SearchView(MobileAwareView):
         selected_credits = self.request.GET.get('credits')
         max_workload = self.request.GET.get('max_workload')
 
-        # Parse time slot grid selection from request (format: "1_3,2_5")
+        # Parse time slot grid selection from request (format: "1_3,2_5").
+        # Front-end grid sends 0-indexed day, back-end TimeSlot uses 1-indexed
+        # (Mon=1..Fri=5) → adjust here.
         selected_slots_str = self.request.GET.get('selected_slots', '')
         selected_slots = []
         if selected_slots_str:
             for slot_pair in selected_slots_str.split(','):
                 if slot_pair:
                     day, period = map(int, slot_pair.split('_'))
-                    selected_slots.append(TimeSlot(day=day+1, period=period))
+                    selected_slots.append(TimeSlot(day=day + 1, period=period))
 
-        # print(selected_slots)
         # STEP 4: Build strategies based on requested filters
         strategies = []
 
@@ -226,9 +242,11 @@ class SearchView(MobileAwareView):
         facade = SearchFacade(strategies=strategies)
         results = facade.search(all_courses, search_context)
 
-        # STEP 8: Pass results to template context
-        # Convert domain courses to card display format
-        results_cards = [course_to_card_dict(course) for course in results]
+        # STEP 8: Pass results to template context.
+        results_cards = [
+            course_to_card_dict(course, **course_stats.get(course.code, {}))
+            for course in results
+        ]
 
         # Return BOTH domain objects (for tests) and card dicts (for template)
         context['results'] = results  # Domain objects for test assertions
