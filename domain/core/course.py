@@ -76,6 +76,15 @@ class BaseCourse(ABC):
         HistoryAnalyzer (Group B+D+F)."""
         return GradeDist()
 
+    def get_workload(self) -> float:
+        """Estimated workload for this course (used by UC-1 max_workload filter).
+
+        Default == credits. Concrete subclasses may override to account for
+        category-specific load (e.g. lab courses heavier than lecture courses).
+        Real workload data will be wired in once HistoryAnalyzer reports it.
+        """
+        return float(self.credits)
+
     @abstractmethod
     def category_label(self) -> str:
         """Human-readable category (Required / Elective / GenEd)."""
