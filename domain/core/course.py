@@ -1,5 +1,4 @@
-"""
-BaseCourse hierarchy — Inheritance Pattern (Ch.1 §9 Polymorphism).
+"""BaseCourse hierarchy — Inheritance Pattern (Ch.1 §9 Polymorphism).
 
   BaseCourse (abstract)
     ├ RequiredCourse
@@ -8,14 +7,6 @@ BaseCourse hierarchy — Inheritance Pattern (Ch.1 §9 Polymorphism).
 
 Each concrete subclass may override hooks for credit calculation, conflict
 detection, and rating retrieval. Default behavior is shared in BaseCourse.
-
-    BaseCourse (abstract)
-        ├ RequiredCourse
-        ├ ElectiveCourse
-        └ GeneralEduCourse
-
-    Each concrete subclass may override hooks for credit calculation, conflict
-    detection, and rating retrieval. Default behavior is shared in BaseCourse.
 """
 from __future__ import annotations
 
@@ -85,39 +76,39 @@ class BaseCourse(ABC):
         HistoryAnalyzer (Group B+D+F)."""
         return GradeDist()
 
+    def get_workload(self) -> float:
+        """Estimated workload for this course (used by UC-1 max_workload filter).
+
+        Default == credits. Concrete subclasses may override to account for
+        category-specific load (e.g. lab courses heavier than lecture courses).
+        Real workload data will be wired in once HistoryAnalyzer reports it.
+        """
+        return float(self.credits)
+
     @abstractmethod
     def category_label(self) -> str:
         """Human-readable category (Required / Elective / GenEd)."""
 
-    @abstractmethod
-    def get_workload(self) -> float:
-        """Calculate the estimated workload for this course."""
-        pass
-
 
 @dataclass(frozen=True)
 class RequiredCourse(BaseCourse):
-        def get_workload(self) -> float:
-            return float(self.credits)
+    """必修課程。"""
 
-        def category_label(self) -> str:
-            return "必修"
+    def category_label(self) -> str:
+        return "必修"
 
 
 @dataclass(frozen=True)
 class ElectiveCourse(BaseCourse):
-        def get_workload(self) -> float:
-            return float(self.credits)
+    """選修課程。"""
 
-        def category_label(self) -> str:
-            return "選修"
+    def category_label(self) -> str:
+        return "選修"
 
 
 @dataclass(frozen=True)
 class GeneralEduCourse(BaseCourse):
-        def get_workload(self) -> float:
-            return float(self.credits)
+    """通識課程。"""
 
-
-        def category_label(self) -> str:
-            return "通識"
+    def category_label(self) -> str:
+        return "通識"
