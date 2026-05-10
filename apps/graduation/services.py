@@ -19,6 +19,12 @@ from domain.graduation.identity_profile import (
     Minor,
     Program,
 )
+from domain.graduation.program_recommender import (
+    ProgramCourseRequirement,
+    ProgramRecommendation,
+    ProgramRecommender,
+    ProgramRequirement,
+)
 from domain.graduation.rule_node import CreditRule, RuleGroup
 from domain.graduation.tracker import SimpleGraduationTracker
 from domain.planner.timetable_version import TimetableVersion
@@ -165,3 +171,96 @@ def build_feasibility_timeline(student: StudentRecord) -> list[dict]:
         timeline[semester]
         for semester in sorted(timeline, key=semester_key)
     ]
+
+
+def load_program_requirements(student: StudentRecord) -> tuple[ProgramRequirement, ...]:
+    joined_requirement_ids = set(
+        StudentIdentityRecord.objects
+        .filter(
+            student=student,
+            requirement__identity_type=GraduationRequirementRecord.IdentityType.PROGRAM,
+        )
+        .values_list("requirement_id", flat=True)
+    )
+    program_records = (
+        GraduationRequirementRecord.objects
+        .filter(identity_type=GraduationRequirementRecord.IdentityType.PROGRAM)
+        .prefetch_related(
+            "rules__course_requirements__course",
+            "rules__course_requirements__course__graduation_offerings",
+        )
+        .order_by("name", "code")
+    )
+
+    return tuple(
+        ProgramRequirement(
+            code=program.code,
+            name=program.name,
+            required_credits=program.total_required_credits,
+            required_courses=tuple(
+                ProgramCourseRequirement(
+                    code=link.course.code,
+                    name=link.course.name,
+                    credits=link.course.credits,
+                    offering_semesters=tuple(
+                        sorted(
+                            offering.semester
+                            for offering in link.course.graduation_offerings.all()
+                        )
+                    ),
+                )
+                for rule in program.rules.all()
+                for link in rule.course_requirements.all()
+                if link.is_required
+            ),
+            is_joined=program.id in joined_requirement_ids,
+        )
+        for program in program_records
+    )
+
+
+def load_student_completed_and_planned_course_codes(
+    student: StudentRecord,
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    enrollments = (
+        StudentCourseEnrollmentRecord.objects
+        .filter(
+            student=student,
+            status__in=(
+                StudentCourseEnrollmentRecord.Status.COMPLETED,
+                StudentCourseEnrollmentRecord.Status.PLANNED,
+                StudentCourseEnrollmentRecord.Status.ENROLLED,
+            ),
+        )
+        .select_related("course")
+    )
+
+    completed_course_codes = []
+    planned_course_codes = []
+    for enrollment in enrollments:
+        if enrollment.status == StudentCourseEnrollmentRecord.Status.COMPLETED:
+            completed_course_codes.append(enrollment.course.code)
+        else:
+            planned_course_codes.append(enrollment.course.code)
+
+    return tuple(completed_course_codes), tuple(planned_course_codes)
+
+
+def recommend_programs_for_student(
+    student: StudentRecord,
+    *,
+    min_missing_courses: int = 1,
+    max_missing_courses: int = 3,
+) -> tuple[ProgramRecommendation, ...]:
+    (
+        completed_course_codes,
+        planned_course_codes,
+    ) = load_student_completed_and_planned_course_codes(student)
+    return ProgramRecommender(
+        min_missing_courses=min_missing_courses,
+        max_missing_courses=max_missing_courses,
+    ).recommend(
+        programs=load_program_requirements(student),
+        completed_course_codes=completed_course_codes,
+        planned_course_codes=planned_course_codes,
+    )
