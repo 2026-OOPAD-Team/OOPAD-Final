@@ -1,24 +1,347 @@
-"""Group A views — UC-1, UC-2.
+"""Group A views — UC-1 course search, UC-2 natural-language search.
 
 Owner: 呂益鈞
-Stub views — to be filled.
 """
+import json
+
+from django.core.serializers.json import DjangoJSONEncoder
+from django.db.models import Count, Q
+
+from apps.core.models import CourseRecord, StudentCourseEnrollmentRecord, StudentRecord
+from apps.core.services import course_record_to_domain
 from apps.core.views import MobileAwareView
+from domain.core.student import Student
+from domain.core.timeslot import TimeSlot
+from domain.search.filter_strategy import (
+    ConflictFilter,
+    CreditsFilter,
+    DepartmentFilter,
+    GradeDistFilter,
+    RatingFilter,
+    SearchContext,
+    TimeSlotGridFilter,
+)
+from domain.search.search_facade import SearchFacade
+
+
+def course_to_dict(course):
+    """Convert domain Course object to dictionary for JSON serialization."""
+    return {
+        'id': course.code,
+        'name': course.name,
+        'teacher': course.teacher.name,
+        'credits': course.credits,
+        'slots': [
+            {'d': slot.day, 'p': slot.period}
+            for slot in course.timeslots
+        ]
+    }
+
+
+def _rating_color(rating: float) -> str:
+    if rating >= 4:
+        return 'var(--success-500)'
+    if rating >= 3:
+        return 'var(--accent-500)'
+    return 'var(--danger-500)'
+
+
+def course_to_card_dict(course, *, capacity: int = 0, enrolled: int = 0) -> dict:
+    """Convert domain Course to card display format for search results.
+
+    Args:
+        course: Domain course object.
+        capacity: Course capacity from CourseRecord. 0 means unknown.
+        enrolled: Live enrollment count (PLANNED + ENROLLED rows). 0 means
+            no current registrations.
+
+    Returns:
+        Dictionary with all fields needed for template rendering.
+    """
+    day_map = {1: '一', 2: '二', 3: '三', 4: '四', 5: '五', 6: '六', 7: '日'}
+    slots_display = ', '.join(
+        f"週{day_map.get(slot.day, slot.day)} {slot.period}節"
+        for slot in course.timeslots
+    )
+
+    grade_dist = course.get_grade_dist()
+    a_plus_pct = int(grade_dist.a_plus_pct) if grade_dist else 0
+
+    # NOTE: get_avg_rating() returns 0.0 until Group E wires in a real rating
+    # service; the three breakdown columns will show identical values for now.
+    rating_teach = course.get_avg_rating()
+    rating_content = course.get_avg_rating()
+    rating_grade = course.get_avg_rating()
+
+    rating_teach_pct = int((rating_teach / 5) * 100) if rating_teach else 0
+    rating_content_pct = int((rating_content / 5) * 100) if rating_content else 0
+    rating_grade_pct = int((rating_grade / 5) * 100) if rating_grade else 0
+
+    return {
+        'code': course.code,
+        'name': course.name,
+        'teacher_name': course.teacher.name,
+        'credits': course.credits,
+        'category': course.category_label(),
+        'timeslots_display': slots_display,
+        'rating': course.get_avg_rating(),
+        'a_plus_pct': a_plus_pct,
+        'show_aplus_badge': a_plus_pct >= 30,
+        'enrolled': enrolled,
+        'capacity': capacity,
+        'rating_teach': rating_teach,
+        'rating_content': rating_content,
+        'rating_grade': rating_grade,
+        'rating_teach_pct': rating_teach_pct,
+        'rating_content_pct': rating_content_pct,
+        'rating_grade_pct': rating_grade_pct,
+        'rating_teach_color': _rating_color(rating_teach),
+        'rating_content_color': _rating_color(rating_content),
+        'rating_grade_color': _rating_color(rating_grade),
+    }
 
 
 class HomeView(MobileAwareView):
     """P0 home / dashboard."""
-
     template_name = "courses/home.html"
 
 
 class SearchView(MobileAwareView):
     """UC-1: course search with TimeSlot Grid + filters."""
-
     template_name = "courses/search.html"
+
+    def get_context_data(self, **kwargs):
+        """Build search results context.
+
+        Flow:
+        1. Fetch all courses from DB
+        2. Convert ORM → domain objects
+        3. Extract filter params from request.GET
+        4. Build strategies list based on params
+        5. Create SearchContext
+        6. Run SearchFacade to filter courses
+        7. Return context with results
+        """
+        context = super().get_context_data(**kwargs)
+
+        # STEP 1: Fetch all courses from DB and convert to domain objects.
+        # Annotate with live enrollment count (PLANNED + ENROLLED rows) so
+        # the cards can show real "enrolled / capacity" instead of placeholders.
+        all_course_records = (
+            CourseRecord.objects
+            .select_related("teacher")
+            .annotate(
+                live_enrolled=Count(
+                    "enrollments",
+                    filter=Q(enrollments__status__in=[
+                        StudentCourseEnrollmentRecord.Status.PLANNED,
+                        StudentCourseEnrollmentRecord.Status.ENROLLED,
+                    ]),
+                ),
+            )
+        )
+        all_courses = [course_record_to_domain(r) for r in all_course_records]
+        course_stats = {
+            r.code: {"capacity": r.capacity, "enrolled": r.live_enrolled}
+            for r in all_course_records
+        }
+
+        # STEP 2: Resolve the logged-in student (if any).
+        # We pull both PLANNED and ENROLLED rows so conflict checking covers
+        # courses the student already plans to take this semester, not just
+        # the ones they're actively attending.
+        student_domain_obj = None
+        if self.request.user.is_authenticated:
+            try:
+                student_record = StudentRecord.objects.get(
+                    student_id=self.request.user.username
+                )
+            except StudentRecord.DoesNotExist:
+                student_record = None
+
+            if student_record is not None:
+                enrollments = (
+                    StudentCourseEnrollmentRecord.objects
+                    .filter(
+                        student=student_record,
+                        status__in=[
+                            StudentCourseEnrollmentRecord.Status.PLANNED,
+                            StudentCourseEnrollmentRecord.Status.ENROLLED,
+                        ],
+                    )
+                    .select_related("course__teacher")
+                )
+                enrolled_courses = [
+                    course_record_to_domain(e.course) for e in enrollments
+                ]
+                student_domain_obj = Student(
+                    student_id=student_record.student_id,
+                    name=student_record.name,
+                    department=student_record.department,
+                    grade=student_record.grade,
+                    enrolled_courses=enrolled_courses,
+                )
+
+        # STEP 3: Extract filter params from request.GET
+        min_rating = self.request.GET.get('min_rating')
+        min_a_plus_pct = self.request.GET.get('min_a_plus_pct')
+
+        # Extract department filters if provided
+        selected_department = self.request.GET.get('department')
+        selected_credits = self.request.GET.get('credits')
+        max_workload = self.request.GET.get('max_workload')
+
+        # Parse time slot grid selection from request (format: "1_3,2_5").
+        # Front-end grid sends 0-indexed day, back-end TimeSlot uses 1-indexed
+        # (Mon=1..Fri=5) → adjust here.
+        selected_slots_str = self.request.GET.get('selected_slots', '')
+        selected_slots = []
+        if selected_slots_str:
+            for slot_pair in selected_slots_str.split(','):
+                if slot_pair:
+                    day, period = map(int, slot_pair.split('_'))
+                    selected_slots.append(TimeSlot(day=day + 1, period=period))
+
+        # STEP 4: Build strategies based on requested filters
+        strategies = []
+
+        if self.request.GET.get('no_conflict'):
+            strategies.append(ConflictFilter())
+
+        if selected_slots:
+            strategies.append(TimeSlotGridFilter())
+
+        if min_rating:
+            strategies.append(RatingFilter())
+
+        if min_a_plus_pct:
+            strategies.append(GradeDistFilter())
+
+        if selected_department:
+            strategies.append(DepartmentFilter())
+
+        if selected_credits:
+            strategies.append(CreditsFilter())
+
+        # STEP 5: Build extras dict for SearchContext
+        extras = {
+            'selected_slots': selected_slots,
+            'min_rating': float(min_rating) if min_rating else None,
+            'min_a_plus_pct': float(min_a_plus_pct) if min_a_plus_pct else None,
+            'department': selected_department,
+            'credits': selected_credits,
+        }
+
+        # STEP 6: Create SearchContext
+        search_context = SearchContext(
+            student=student_domain_obj,
+            extras=extras
+        )
+
+        # STEP 7: Run the search using SearchFacade
+        facade = SearchFacade(strategies=strategies)
+        results = facade.search(all_courses, search_context)
+
+        # STEP 8: Pass results to template context.
+        results_cards = [
+            course_to_card_dict(course, **course_stats.get(course.code, {}))
+            for course in results
+        ]
+
+        # Return BOTH domain objects (for tests) and card dicts (for template)
+        context['results'] = results  # Domain objects for test assertions
+        context['results_cards'] = results_cards  # Card dicts for template rendering
+        context['total_count'] = len(results)
+        context['total_courses'] = len(all_courses)
+        context['filtered_out'] = len(all_courses) - len(results)
+        context['student'] = student_domain_obj  # The logged-in student
+
+        # Pass enrolled courses to template (both domain objects and JSON)
+        enrolled_list = student_domain_obj.enrolled_courses if student_domain_obj else []
+        context['enrolled_courses'] = enrolled_list
+        context['enrolled_courses_json'] = json.dumps(
+            [course_to_dict(c) for c in enrolled_list],
+            cls=DjangoJSONEncoder
+        )
+
+        # Pass filter chips to template (for dynamic rendering)
+        min_rating_check = min_rating and float(min_rating) >= 4.0
+        min_aplus_check = min_a_plus_pct and float(min_a_plus_pct) >= 30
+        max_workload_check = max_workload and float(max_workload) <= 3.5
+
+        context['filter_chips'] = [
+            # Department filters
+            {
+                'label': '資工系',
+                'type': 'department',
+                'value': 'cs',
+                'selected': selected_department == 'cs',
+            },
+            {
+                'label': '通識',
+                'type': 'department',
+                'value': 'general',
+                'selected': selected_department == 'general',
+            },
+            {
+                'label': '數學系',
+                'type': 'department',
+                'value': 'math',
+                'selected': selected_department == 'math',
+            },
+            # Credit filters
+            {
+                'label': '3 學分',
+                'type': 'credits',
+                'value': 3,
+                'selected': selected_credits == '3',
+            },
+            {
+                'label': '2 學分',
+                'type': 'credits',
+                'value': 2,
+                'selected': selected_credits == '2',
+            },
+            # Rating filters
+            {
+                'label': '評分 ≥ 4.0',
+                'type': 'rating',
+                'value': 4.0,
+                'selected': min_rating_check,
+            },
+            # A+ rate filters
+            {
+                'label': 'A+ 率 ≥ 30%',
+                'type': 'aplus',
+                'value': 30,
+                'selected': min_aplus_check,
+            },
+            # Other filters
+            {
+                'label': '負擔 ≤ 3.5',
+                'type': 'workload',
+                'value': 3.5,
+                'selected': max_workload_check,
+            },
+        ]
+
+        return context
 
 
 class NLSearchView(MobileAwareView):
     """UC-2: natural-language search."""
 
     template_name = "courses/search_nl.html"
+
+    def get_context_data(self, **kwargs):
+        """Natural language search — to be implemented.
+
+        TODO: UC-2 Implementation
+        - Parse natural language query from request.GET.get('q')
+        - Use NLQueryFilter to extract filter parameters
+        - Run SearchView logic with extracted filters
+        - Return context with results and original query
+        """
+        context = super().get_context_data(**kwargs)
+        # TODO: Implement UC-2 NL search
+        return context
