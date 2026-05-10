@@ -5,9 +5,11 @@ from apps.graduation.services import (
     build_feasibility_timeline,
     build_graduation_plan,
     load_student_taken_credits,
+    recommend_programs_for_student,
     requirement_record_to_identity,
 )
 from domain.graduation.feasibility import GraduationFeasibilityChecker
+from domain.graduation.program_recommender import ProgramRecommendation
 from domain.graduation.tracker import SimpleGraduationTracker
 from domain.planner.timetable_version import TimetableVersion
 
@@ -17,6 +19,13 @@ _IDENTITY_ORDER = {
     "minor": 2,
     "program": 3,
 }
+
+_TARGET_SEMESTER_OPTIONS = (
+    ("112-2", "大三下 (112-2)"),
+    ("113-1", "大四上 (113-1)"),
+    ("113-2", "大四下 (113-2)"),
+    ("114-1", "延畢一學期 (114-1)"),
+)
 
 
 # 計算進度條 已修學分 / 需求學分 * 100
@@ -150,6 +159,11 @@ class FeasibilityView(MobileAwareView):  # UC-7
             context["target_semester"] = target_semester
             context["report"] = None
             context["risks"] = []
+            context["credit_deficits"] = []
+            context["identity_progress"] = []
+            context["timeline_terms"] = []
+            context["target_options"] = _build_target_options(target_semester)
+            context["feasibility_summary"] = _empty_feasibility_summary(target_semester)
             return context
 
         plan = build_graduation_plan(student, target_semester=target_semester)
@@ -163,7 +177,8 @@ class FeasibilityView(MobileAwareView):  # UC-7
         context["report"] = report
         context["risks"] = report.risks
         context["credit_deficits"] = credit_deficits
-        context["identity_progress"] = _build_identity_progress(student)[0]
+        identity_progress = _build_identity_progress(student)[0]
+        context["identity_progress"] = identity_progress
         timeline_terms = build_feasibility_timeline(student)
         _mark_risky_timeline_courses(timeline_terms, report.risks)
 
@@ -173,12 +188,41 @@ class FeasibilityView(MobileAwareView):  # UC-7
         context["planned_course_count"] = len(plan.planned_course_semesters)
         context["has_course_requirements"] = len(plan.required_courses) > 0
         context["has_any_blocker"] = bool(credit_deficits or report.risks)
+        context["target_options"] = _build_target_options(target_semester)
+        context["feasibility_summary"] = _build_feasibility_summary(
+            target_semester=target_semester,
+            report=report,
+            risks=report.risks,
+            credit_deficits=credit_deficits,
+            identity_progress=identity_progress,
+        )
 
         return context
 
 
 class ProgramsView(MobileAwareView):  # UC-8
     template_name = "graduation/programs.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        student = StudentRecord.objects.first()
+
+        if student is None:
+            context["student_summary"] = None
+            context["program_recommendations"] = []
+            context["recommendation_count"] = 0
+            return context
+
+        identity_progress, _ = _build_identity_progress(student)
+        recommendations = recommend_programs_for_student(student)
+
+        context["student_summary"] = _build_student_summary(student, identity_progress)
+        context["program_recommendations"] = [
+            _program_recommendation_context(recommendation, index)
+            for index, recommendation in enumerate(recommendations)
+        ]
+        context["recommendation_count"] = len(recommendations)
+        return context
 
 
 class CreditTransferView(MobileAwareView):  # supporting
@@ -195,3 +239,150 @@ def _mark_risky_timeline_courses(timeline_terms: list[dict], risks) -> None:
                 has_risky_course = True
         if has_risky_course:
             term["state"] = "risk"
+
+
+def _build_target_options(target_semester: str) -> list[dict]:
+    return [
+        {
+            "semester": semester,
+            "label": label,
+            "active": semester == target_semester,
+        }
+        for semester, label in _TARGET_SEMESTER_OPTIONS
+    ]
+
+
+def _empty_feasibility_summary(target_semester: str) -> dict:
+    return {
+        "target_semester": target_semester,
+        "feasible": False,
+        "status_title": "尚無學生資料",
+        "status_detail": "建立學生、畢業規則與修課紀錄後即可檢查畢業可行性。",
+        "blocker_count": 0,
+        "total_earned_credits": 0,
+        "total_required_credits": 0,
+        "total_deficit_credits": 0,
+        "completion_percent": 0.0,
+        "mobile_ring_offset": "251.3",
+        "suggested_semester": target_semester,
+    }
+
+
+def _build_feasibility_summary(
+    *,
+    target_semester: str,
+    report,
+    risks,
+    credit_deficits: list[dict],
+    identity_progress: list[dict],
+) -> dict:
+    total_earned = sum(item["earned_credits"] for item in identity_progress)
+    total_required = sum(item["required_credits"] for item in identity_progress)
+    total_deficit = sum(item["deficit"] for item in identity_progress)
+    blocker_count = len(risks) + len(credit_deficits)
+    completion_percent = _progress_percent(total_earned, total_required)
+
+    if report.feasible:
+        status_title = f"{target_semester} 畢業可行"
+        status_detail = "必修、計畫課程、先修順序與各身份別學分目前皆符合目標。"
+    else:
+        status_title = f"{target_semester} 畢業不可行"
+        status_detail = (
+            f"偵測到 {len(risks)} 個課程風險與 "
+            f"{len(credit_deficits)} 個身份別學分缺額。"
+        )
+
+    return {
+        "target_semester": target_semester,
+        "feasible": report.feasible,
+        "status_title": status_title,
+        "status_detail": status_detail,
+        "blocker_count": blocker_count,
+        "total_earned_credits": total_earned,
+        "total_required_credits": total_required,
+        "total_deficit_credits": total_deficit,
+        "completion_percent": round(completion_percent, 1),
+        "mobile_ring_offset": _mobile_ring_offset(completion_percent),
+        "suggested_semester": report.earliest_graduation_semester or target_semester,
+    }
+
+
+def _mobile_ring_offset(percent: float) -> str:
+    circumference = 251.3
+    return f"{circumference * (1 - percent / 100):.1f}"
+
+
+def _build_student_summary(student: StudentRecord, identity_progress: list[dict]) -> dict:
+    earned_credits = sum(item["earned_credits"] for item in identity_progress)
+    required_credits = sum(item["required_credits"] for item in identity_progress)
+    joined_programs = [
+        item["name"]
+        for item in identity_progress
+        if item["is_program"]
+    ]
+
+    return {
+        "department": student.department,
+        "grade": student.grade,
+        "earned_credits": earned_credits,
+        "required_credits": required_credits,
+        "joined_programs": joined_programs,
+        "joined_program_label": (
+            "、".join(joined_programs) if joined_programs else "尚未加入學程"
+        ),
+    }
+
+
+def _program_recommendation_context(
+    recommendation: ProgramRecommendation,
+    index: int,
+) -> dict:
+    missing_credits = sum(course.credits for course in recommendation.missing_courses)
+    return {
+        "code": recommendation.code,
+        "name": recommendation.name,
+        "required_credits": recommendation.required_credits,
+        "earned_credits": recommendation.earned_credits,
+        "missing_credits": max(
+            0,
+            recommendation.required_credits - recommendation.earned_credits,
+        ),
+        "missing_course_credits": missing_credits,
+        "missing_course_count": len(recommendation.missing_courses),
+        "matched_course_count": recommendation.matched_course_count,
+        "total_course_count": recommendation.total_course_count,
+        "completion_percent": recommendation.completion_percent,
+        "is_joined": recommendation.is_joined,
+        "is_top": index == 0,
+        "ring_dash": _ring_dash(recommendation.completion_percent),
+        "ring_color": _program_ring_color(recommendation.completion_percent),
+        "missing_courses": [
+            {
+                "code": course.code,
+                "name": course.name,
+                "credits": course.credits,
+                "offering_label": _offering_label(course.offering_semesters),
+            }
+            for course in recommendation.missing_courses
+        ],
+    }
+
+
+def _ring_dash(percent: float) -> str:
+    circumference = 226.2
+    filled = circumference * percent / 100
+    return f"{filled:.1f} {circumference:.1f}"
+
+
+def _program_ring_color(percent: float) -> str:
+    if percent >= 80:
+        return "var(--success-500)"
+    if percent >= 60:
+        return "var(--accent-500)"
+    return "var(--primary-500)"
+
+
+def _offering_label(offering_semesters: tuple[str, ...]) -> str:
+    if not offering_semesters:
+        return "尚無開課紀錄"
+    return "、".join(offering_semesters[-2:])

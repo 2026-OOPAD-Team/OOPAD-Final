@@ -5,9 +5,10 @@
 {% block extra_head %}
 <style>
   .seg { display:flex; gap:4px; padding:3px; background:var(--bg-subtle); border-radius:8px; }
-  .seg button { flex:1; padding:6px 4px; border-radius:6px; font-size:11.5px; color:var(--text-muted); }
-  .seg button[data-on="true"] { background:var(--bg-elevated); color:var(--text); box-shadow:var(--shadow-1); font-weight:600; }
+  .seg a { flex:1; padding:6px 4px; border-radius:6px; font-size:11.5px; color:var(--text-muted); text-align:center; }
+  .seg a[data-on="true"] { background:var(--bg-elevated); color:var(--text); box-shadow:var(--shadow-1); font-weight:600; }
   .verdict-ok { background:var(--success-50); border:1px solid var(--success-100); color:var(--success-700); }
+  .verdict-risk { background:var(--danger-50); border:1px solid rgba(194,65,12,.3); color:var(--danger-700); }
   [data-theme="dark"] .verdict-ok { background:rgba(46,160,67,.12); border-color:rgba(46,160,67,.25); color:#7ee2a8; }
   .ring { position:relative; width:96px; height:96px; }
   .ring svg { transform:rotate(-90deg); }
@@ -18,10 +19,9 @@
 <div class="p-3">
   <p class="text-[12px] mb-2" style="color:var(--text-muted)">挑一個目標，看是否可行</p>
   <div class="seg mb-3">
-    <button data-on="false">3.5 年</button>
-    <button data-on="true">4 年</button>
-    <button data-on="false">4.5 年</button>
-    <button data-on="false">5 年</button>
+    {% for option in target_options %}
+      <a href="?target={{ option.semester }}" data-on="{% if option.active %}true{% else %}false{% endif %}">{{ option.semester }}</a>
+    {% endfor %}
   </div>
 
   <div class="app-card p-4 mb-3" style="background:var(--primary-50); border-color:rgba(58,97,144,.25)">
@@ -30,75 +30,75 @@
         <svg width="96" height="96" viewBox="0 0 96 96">
           <circle cx="48" cy="48" r="40" stroke="var(--bg-subtle)" stroke-width="8" fill="none"/>
           <circle cx="48" cy="48" r="40" stroke="var(--primary-700)" stroke-width="8" fill="none"
-            stroke-dasharray="251.3" stroke-dashoffset="60" stroke-linecap="round"/>
+            stroke-dasharray="251.3" stroke-dashoffset="{{ feasibility_summary.mobile_ring_offset }}" stroke-linecap="round"/>
         </svg>
         <div class="ring-num">
-          <span class="text-[20px] font-bold">76%</span>
+          <span class="text-[20px] font-bold">{{ feasibility_summary.completion_percent }}%</span>
           <span class="text-[10px]" style="color:var(--text-muted)">已修</span>
         </div>
       </div>
       <div class="flex-1">
-        <p class="text-[13px] font-semibold">目標：113 學年畢業</p>
-        <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">距離畢業還剩 <strong>32 學分</strong></p>
-        <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">尚需 <strong>3 學期</strong></p>
+        <p class="text-[13px] font-semibold">目標：{{ target_semester }} 畢業</p>
+        <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">距離畢業還剩 <strong>{{ feasibility_summary.total_deficit_credits }} 學分</strong></p>
+        <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">已規劃 <strong>{{ planned_course_count|default:0 }} 門</strong>、必修要求 <strong>{{ required_course_count|default:0 }} 門</strong></p>
       </div>
     </div>
   </div>
 
-  <div class="rounded-[8px] p-3 mb-3 verdict-ok">
-    <p class="text-[12.5px] font-semibold">✓ 可行 · 建議路徑</p>
-    <p class="text-[11px] mt-1">大三下 16 學分 · 大四上 11 學分 · 大四下 5 學分</p>
+  <div class="rounded-[8px] p-3 mb-3 {% if feasibility_summary.feasible %}verdict-ok{% else %}verdict-risk{% endif %}">
+    <p class="text-[12.5px] font-semibold">{% if feasibility_summary.feasible %}可行{% else %}不可行{% endif %} · {{ feasibility_summary.status_title }}</p>
+    <p class="text-[11px] mt-1">{{ feasibility_summary.status_detail }}</p>
   </div>
 
-  <p class="text-[12px] font-semibold mb-2 px-1">每學期負擔</p>
+  <p class="text-[12px] font-semibold mb-2 px-1">修課時程</p>
   <div class="space-y-2 mb-3">
-    <div class="app-card p-2.5 flex items-center justify-between">
-      <span class="text-[12.5px] font-medium">大三下</span>
-      <div class="flex items-center gap-2">
-        <span class="font-mono font-bold">16</span>
-        <span style="background:var(--success-100); color:var(--success-700); padding:1px 6px; border-radius:3px; font-size:10px">適中</span>
+    {% for term in timeline_terms %}
+      <div class="app-card p-2.5">
+        <div class="flex items-center justify-between">
+          <span class="text-[12.5px] font-medium">{{ term.semester }}{% if term.semester == target_semester %} · 目標{% endif %}</span>
+          <div class="flex items-center gap-2">
+            <span class="font-mono font-bold">{{ term.courses|length }}</span>
+            <span style="background:{% if term.state == 'risk' %}var(--danger-100){% elif term.state == 'done' %}var(--success-100){% else %}var(--primary-100){% endif %}; color:{% if term.state == 'risk' %}var(--danger-700){% elif term.state == 'done' %}var(--success-700){% else %}var(--primary-700){% endif %}; padding:1px 6px; border-radius:3px; font-size:10px">{{ term.state }}</span>
+          </div>
+        </div>
+        <p class="text-[11px] mt-1" style="color:var(--text-muted)">
+          {% for course in term.courses %}
+            {{ course.name }}{% if not forloop.last %}、{% endif %}
+          {% empty %}
+            尚無課程
+          {% endfor %}
+        </p>
       </div>
-    </div>
-    <div class="app-card p-2.5 flex items-center justify-between">
-      <span class="text-[12.5px] font-medium">大四上</span>
-      <div class="flex items-center gap-2">
-        <span class="font-mono font-bold">11</span>
-        <span style="background:var(--success-100); color:var(--success-700); padding:1px 6px; border-radius:3px; font-size:10px">輕</span>
+    {% empty %}
+      <div class="app-card p-3">
+        <p class="text-[12.5px] font-semibold">尚無修課時程資料</p>
+        <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">建立已修或計畫課程後即可顯示。</p>
       </div>
-    </div>
-    <div class="app-card p-2.5 flex items-center justify-between">
-      <span class="text-[12.5px] font-medium">大四下</span>
-      <div class="flex items-center gap-2">
-        <span class="font-mono font-bold">5</span>
-        <span style="background:var(--success-100); color:var(--success-700); padding:1px 6px; border-radius:3px; font-size:10px">極輕</span>
-      </div>
-    </div>
+    {% endfor %}
   </div>
 
-  <p class="text-[12px] font-semibold mb-2 px-1">關鍵未修</p>
+  <p class="text-[12px] font-semibold mb-2 px-1">關鍵風險</p>
   <div class="space-y-2 mb-3">
-    <div class="app-card p-3">
-      <p class="text-[12.5px] font-semibold">必修：作業系統</p>
-      <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">大三下開課 · 衝堂風險低</p>
-    </div>
-    <div class="app-card p-3">
-      <p class="text-[12.5px] font-semibold">必修：編譯器</p>
-      <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">大四上開課 · 必須通過</p>
-    </div>
-    <div class="app-card p-3">
-      <p class="text-[12.5px] font-semibold">通識：第二外語</p>
-      <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">尚缺 4 學分</p>
-    </div>
+    {% for risk in risks %}
+      <div class="app-card p-3">
+        <p class="text-[12.5px] font-semibold">{{ risk.course_name }}</p>
+        <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">{{ risk.course_code }} · {{ risk.reason }}</p>
+      </div>
+    {% endfor %}
+    {% for deficit in credit_deficits %}
+      <div class="app-card p-3">
+        <p class="text-[12.5px] font-semibold">{{ deficit.identity_name }}</p>
+        <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">尚缺 {{ deficit.deficit }} 學分</p>
+      </div>
+    {% endfor %}
+    {% if not risks and not credit_deficits %}
+      <div class="app-card p-3">
+        <p class="text-[12.5px] font-semibold">目前沒有阻擋風險</p>
+        <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">以目前資料判斷可達成目標。</p>
+      </div>
+    {% endif %}
   </div>
 
-  <button class="btn btn-primary w-full">→ 套用此路徑到課表</button>
+  <a href="{% url 'planner:planner' %}" class="btn btn-primary w-full">套用此路徑到課表</a>
 </div>
-{% endblock %}
-{% block extra_scripts %}
-<script>
-document.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
-  document.querySelectorAll('.seg button').forEach(x => x.dataset.on='false');
-  b.dataset.on='true';
-});
-</script>
 {% endblock %}

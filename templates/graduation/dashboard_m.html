@@ -3,90 +3,101 @@
 {% block title %}畢業規劃 · NTNU CourseHub{% endblock %}
 {% block mobile_title %}畢業規劃{% endblock %}
 
+{% block extra_head %}
+<style>
+  .mini-ring { transform: rotate(-90deg); margin: 0 auto; }
+  .mini-ring-fill { stroke: var(--primary-700); }
+  .mini-ring-fill[data-program="true"] { stroke: var(--accent-500); }
+  .dashboard-cta { background: var(--primary-700); color: #fff; border-color: var(--primary-700); }
+</style>
+{% endblock %}
+
 {% block content %}
 <div class="tabs mb-4 overflow-x-auto" style="scrollbar-width:none">
-  <div class="tabs-tab" data-active="true" style="padding:8px 10px; font-size:13px; flex-shrink:0">全部</div>
-  <div class="tabs-tab" style="padding:8px 10px; font-size:13px; flex-shrink:0">資工 主修</div>
-  <div class="tabs-tab" style="padding:8px 10px; font-size:13px; flex-shrink:0">數學 雙</div>
-  <div class="tabs-tab" style="padding:8px 10px; font-size:13px; flex-shrink:0">AI 學程</div>
+  <div class="tabs-tab" data-active="true" data-identity-filter="__all__" style="padding:8px 10px; font-size:13px; flex-shrink:0">全部</div>
+  {% for item in identity_progress %}
+    <div class="tabs-tab" data-identity-filter="{{ item.name }}" style="padding:8px 10px; font-size:13px; flex-shrink:0">{{ item.name }}</div>
+  {% endfor %}
 </div>
 
 <div class="grid grid-cols-3 gap-2 mb-4">
-  <div class="app-card p-3 text-center">
-    <svg width="48" height="48" viewBox="0 0 80 80" style="transform:rotate(-90deg); margin:0 auto;">
-      <circle cx="40" cy="40" r="34" fill="none" stroke="var(--bg-subtle)" stroke-width="8"/>
-      <circle cx="40" cy="40" r="34" fill="none" stroke="var(--primary-700)" stroke-width="8" stroke-linecap="round" stroke-dasharray="213.6" stroke-dashoffset="64"/>
-    </svg>
-    <p class="text-[10px] mt-1.5" style="color:var(--text-muted)">主修</p>
-    <p class="text-[14px] font-bold" style="font-variant-numeric:tabular-nums">90<span style="color:var(--text-soft); font-weight:500;">/128</span></p>
-  </div>
-  <div class="app-card p-3 text-center">
-    <svg width="48" height="48" viewBox="0 0 80 80" style="transform:rotate(-90deg); margin:0 auto;">
-      <circle cx="40" cy="40" r="34" fill="none" stroke="var(--bg-subtle)" stroke-width="8"/>
-      <circle cx="40" cy="40" r="34" fill="none" stroke="var(--primary-700)" stroke-width="8" stroke-linecap="round" stroke-dasharray="213.6" stroke-dashoffset="66.2"/>
-    </svg>
-    <p class="text-[10px] mt-1.5" style="color:var(--text-muted)">雙主修</p>
-    <p class="text-[14px] font-bold" style="font-variant-numeric:tabular-nums">50<span style="color:var(--text-soft); font-weight:500;">/72</span></p>
-  </div>
-  <div class="app-card p-3 text-center">
-    <svg width="48" height="48" viewBox="0 0 80 80" style="transform:rotate(-90deg); margin:0 auto;">
-      <circle cx="40" cy="40" r="34" fill="none" stroke="var(--bg-subtle)" stroke-width="8"/>
-      <circle cx="40" cy="40" r="34" fill="none" stroke="var(--accent-500)" stroke-width="8" stroke-linecap="round" stroke-dasharray="213.6" stroke-dashoffset="71.2"/>
-    </svg>
-    <p class="text-[10px] mt-1.5" style="color:var(--text-muted)">AI 學程</p>
-    <p class="text-[14px] font-bold" style="font-variant-numeric:tabular-nums">12<span style="color:var(--text-soft); font-weight:500;">/18</span></p>
-  </div>
+  {% for item in identity_progress %}
+    <div class="app-card p-3 text-center" data-identity-card data-identity="{{ item.name }}">
+      <svg width="48" height="48" viewBox="0 0 80 80" class="mini-ring">
+        <circle cx="40" cy="40" r="34" fill="none" stroke="var(--bg-subtle)" stroke-width="8"/>
+        <circle cx="40" cy="40" r="34" fill="none" class="mini-ring-fill" data-program="{% if item.is_program %}true{% else %}false{% endif %}" stroke-width="8" stroke-linecap="round" stroke-dasharray="213.6" stroke-dashoffset="{{ item.ring_offset }}"/>
+      </svg>
+      <p class="text-[10px] mt-1.5" style="color:var(--text-muted)">{{ item.identity_type_label }}</p>
+      <p class="text-[14px] font-bold" style="font-variant-numeric:tabular-nums">{{ item.earned_credits }}<span style="color:var(--text-soft); font-weight:500;">/{{ item.required_credits }}</span></p>
+    </div>
+  {% empty %}
+    <div class="app-card p-3 text-center col-span-3">
+      <p class="text-[12px]" style="color:var(--text-muted)">尚未設定身份別畢業規則。</p>
+    </div>
+  {% endfor %}
 </div>
 
-<a class="app-card block p-4 mb-4" style="background:var(--primary-700); color:#fff; border-color:var(--primary-700);">
+<a class="app-card block p-4 mb-4 dashboard-cta" href="{% url 'planner:planner' %}">
   <p class="text-[11px] opacity-80 font-semibold tracking-wide">建議下一步</p>
-  <p class="text-[15px] font-semibold mt-1.5">規劃下學期 · 補齊 7 門必修</p>
-  <p class="text-[11px] opacity-80 mt-1">大四上 2026 春</p>
+  {% if can_graduate %}
+    <p class="text-[15px] font-semibold mt-1.5">目前所有身份別皆已達標</p>
+    <p class="text-[11px] opacity-80 mt-1">可檢查畢業學期可行性或儲存方案</p>
+  {% else %}
+    <p class="text-[15px] font-semibold mt-1.5">規劃下學期 · 補齊 {{ deficit_items|length }} 項缺額</p>
+    <p class="text-[11px] opacity-80 mt-1">系統依身份別學分缺額協助排課</p>
+  {% endif %}
 </a>
 
-<div class="app-card p-4 mb-4">
-  <p class="text-[14px] font-semibold mb-3">主修 · 學分分類</p>
-  <div class="space-y-3">
-    <div>
-      <div class="flex justify-between text-[12.5px] mb-1"><span class="font-medium">必修</span><span style="color:var(--text-muted)">42/48</span></div>
-      <div class="progress-track"><div class="progress-fill" style="width:87%"></div></div>
+{% for item in identity_progress %}
+  <div class="app-card p-4 mb-4" data-identity-section data-identity="{{ item.name }}">
+    <div class="flex items-baseline justify-between mb-3">
+      <p class="text-[14px] font-semibold">{{ item.name }} · 學分分類</p>
+      <span class="text-[10px]" style="color:var(--text-muted)">{{ item.academic_year }} 學年度</span>
     </div>
-    <div>
-      <div class="flex justify-between text-[12.5px] mb-1"><span class="font-medium">必選</span><span style="color:var(--text-muted)">18/24</span></div>
-      <div class="progress-track"><div class="progress-fill" style="width:75%"></div></div>
-    </div>
-    <div>
-      <div class="flex justify-between text-[12.5px] mb-1"><span class="font-medium">選修</span><span style="color:var(--text-muted)">24/30</span></div>
-      <div class="progress-track"><div class="progress-fill" style="width:80%"></div></div>
-    </div>
-    <div>
-      <div class="flex justify-between text-[12.5px] mb-1"><span class="font-medium">通識</span><span style="color:var(--text-muted)">6/18 · <span style="color:var(--accent-600)">抵 2</span></span></div>
-      <div class="progress-track"><div class="progress-fill" style="width:33%"></div><div class="progress-fill-overlay" style="left:22%; width:11%"></div></div>
+    <div class="space-y-3">
+      {% for category in item.categories %}
+        <div>
+          <div class="flex justify-between text-[12.5px] mb-1">
+            <span class="font-medium">{{ category.name }}</span>
+            <span style="color:var(--text-muted)">
+              {{ category.earned_credits }}/{{ category.required_credits }}
+              {% if category.deficit > 0 %}
+                · <span style="color:var(--danger-700)">缺 {{ category.deficit }}</span>
+              {% endif %}
+            </span>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" data-progress-width="{{ category.percent }}" data-progress-color="{{ category.fill_color }}"></div>
+          </div>
+        </div>
+      {% empty %}
+        <p class="text-[12px]" style="color:var(--text-muted)">尚未建立分類規則。</p>
+      {% endfor %}
     </div>
   </div>
-</div>
+{% endfor %}
 
 <div class="app-card p-4">
   <div class="flex items-baseline justify-between mb-2">
     <p class="text-[14px] font-semibold">尚需補足</p>
-    <span class="badge">10 門</span>
+    <span class="badge" id="deficit-count">{{ deficit_items|length }} 項</span>
   </div>
   <ul class="divide-y" style="border-color: var(--border)">
-    <li class="flex items-center justify-between py-2.5 first:pt-0">
-      <div><p class="text-[13px] font-medium">作業系統</p><p class="text-[10.5px]" style="color:var(--text-muted)">資工 必修 · 3 學分</p></div>
-      <span class="badge" style="background:var(--danger-100); color:var(--danger-600)">急</span>
-    </li>
-    <li class="flex items-center justify-between py-2.5">
-      <div><p class="text-[13px] font-medium">計算機網路</p><p class="text-[10.5px]" style="color:var(--text-muted)">資工 必選 · 3 學分</p></div>
-      <span class="badge" style="background:var(--danger-100); color:var(--danger-600)">急</span>
-    </li>
-    <li class="flex items-center justify-between py-2.5">
-      <div><p class="text-[13px] font-medium">機率論</p><p class="text-[10.5px]" style="color:var(--text-muted)">數學 必修 · 3 學分 · 可抵</p></div>
-      <span style="color:var(--text-soft)">→</span>
-    </li>
-    <li class="flex items-center justify-between py-2.5 last:pb-0">
-      <div><p class="text-[13px] font-medium">人工智慧</p><p class="text-[10.5px]" style="color:var(--text-muted)">AI 進階 · 3 學分</p></div>
-      <span class="badge" style="background:var(--danger-100); color:var(--danger-600)">急</span>
+    {% for deficit in deficit_items %}
+      <li class="flex items-center justify-between py-2.5 first:pt-0 last:pb-0" data-deficit-item data-identity="{{ deficit.identity_name }}">
+        <div>
+          <p class="text-[13px] font-medium">{{ deficit.name }}</p>
+          <p class="text-[10.5px]" style="color:var(--text-muted)">{{ deficit.identity_name }} · {{ deficit.code_prefix }} · 缺 {{ deficit.credits }} 學分</p>
+        </div>
+        <span class="badge" style="background:var(--danger-100); color:var(--danger-600)">缺</span>
+      </li>
+    {% empty %}
+      <li class="py-2.5" data-empty-all-deficits>
+        <p class="text-[12px]" style="color:var(--success-700)">目前所有身份別皆已滿足學分門檻。</p>
+      </li>
+    {% endfor %}
+    <li class="py-2.5" data-empty-filtered-deficits hidden>
+      <p class="text-[12px]" style="color:var(--success-700)">此身分目前沒有缺額。</p>
     </li>
   </ul>
 </div>
@@ -94,9 +105,46 @@
 
 {% block extra_scripts %}
 <script>
-document.querySelectorAll('.tabs-tab').forEach(t => t.addEventListener('click', () => {
-  document.querySelectorAll('.tabs-tab').forEach(x => x.dataset.active = 'false');
-  t.dataset.active = 'true';
-}));
+document.querySelectorAll('[data-progress-width]').forEach((bar) => {
+  bar.style.width = `${bar.dataset.progressWidth}%`;
+  bar.style.background = bar.dataset.progressColor;
+});
+
+const identityTabs = document.querySelectorAll('[data-identity-filter]');
+const identityCards = document.querySelectorAll('[data-identity-card]');
+const identitySections = document.querySelectorAll('[data-identity-section]');
+const deficitItems = document.querySelectorAll('[data-deficit-item]');
+const deficitCount = document.getElementById('deficit-count');
+const emptyAllDeficits = document.querySelector('[data-empty-all-deficits]');
+const emptyFilteredDeficits = document.querySelector('[data-empty-filtered-deficits]');
+
+function setIdentityFilter(filter) {
+  const showAll = filter === '__all__';
+
+  identityTabs.forEach((tab) => {
+    tab.dataset.active = tab.dataset.identityFilter === filter ? 'true' : 'false';
+  });
+
+  [...identityCards, ...identitySections].forEach((element) => {
+    element.hidden = !showAll && element.dataset.identity !== filter;
+  });
+
+  let visibleDeficits = 0;
+  deficitItems.forEach((item) => {
+    const isVisible = showAll || item.dataset.identity === filter;
+    item.hidden = !isVisible;
+    if (isVisible) visibleDeficits += 1;
+  });
+
+  if (deficitCount) deficitCount.textContent = `${visibleDeficits} 項`;
+  if (emptyAllDeficits) emptyAllDeficits.hidden = !showAll || deficitItems.length > 0;
+  if (emptyFilteredDeficits) emptyFilteredDeficits.hidden = showAll || visibleDeficits > 0;
+}
+
+identityTabs.forEach((tab) => {
+  tab.addEventListener('click', () => setIdentityFilter(tab.dataset.identityFilter));
+});
+
+setIdentityFilter('__all__');
 </script>
 {% endblock %}
