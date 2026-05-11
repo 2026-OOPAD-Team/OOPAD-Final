@@ -1,0 +1,137 @@
+"""ORM ↔ domain wiring for Group B+D+F views.
+
+Owner: 黃以謙
+
+Each helper builds a fresh domain object graph from the current ORM rows.
+Views call these and pass the resulting domain objects into the matching
+use-case logic (TimetablePlanner / SlotRecommender / EnrollmentSimulator).
+The planner state itself (candidates / versions / undo stack) is *not*
+persisted across requests in this prototype — each page load recomputes
+from scratch. That's enough for the demo; live session-backed planner
+state is a future engineering task.
+"""
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from apps.core.models import CourseRecord, StudentCourseEnrollmentRecord, StudentRecord
+from apps.core.services import course_record_to_domain
+from apps.graduation.services import (
+    load_student_identities,
+    load_student_taken_credits,
+)
+from domain.core.student import Student
+from domain.core.timeslot import TimeSlot
+from domain.graduation.tracker import SimpleGraduationTracker
+from domain.planner.timetable_planner import TimetablePlanner
+from domain.tools.enrollment_simulator import EnrollmentSimulator
+from domain.tools.slot_recommender import SlotRecommender
+
+if TYPE_CHECKING:
+    from domain.core.course import BaseCourse
+
+
+# Period range used by all empty-slot calculations. NTNU's standard timetable
+# is 7 periods/day, Mon–Fri (day=1..5).
+_DAYS = range(1, 6)
+_PERIODS = range(1, 8)
+
+
+def _student_with_enrollments(student_record: StudentRecord) -> Student:
+    """Hydrate a domain Student with currently-on-schedule courses.
+
+    PLANNED + ENROLLED rows are treated as "on schedule" so conflict checks
+    cover both this term's confirmed courses and the student's draft picks.
+    """
+    enrollments = (
+        StudentCourseEnrollmentRecord.objects
+        .filter(
+            student=student_record,
+            status__in=[
+                StudentCourseEnrollmentRecord.Status.PLANNED,
+                StudentCourseEnrollmentRecord.Status.ENROLLED,
+            ],
+        )
+        .select_related("course__teacher")
+    )
+    enrolled_courses = [course_record_to_domain(e.course) for e in enrollments]
+    return Student(
+        student_id=student_record.student_id,
+        name=student_record.name,
+        department=student_record.department,
+        grade=student_record.grade,
+        enrolled_courses=enrolled_courses,
+    )
+
+
+def build_planner_for_student(student_record: StudentRecord) -> TimetablePlanner:
+    """Build a TimetablePlanner pre-loaded with the student's identities.
+
+    The planner has an empty candidate pool — caller is expected to populate
+    it via add_candidate() based on whatever the user has clicked on.
+    """
+    student = _student_with_enrollments(student_record)
+    tracker = SimpleGraduationTracker(
+        identities=load_student_identities(student_record),
+        taken_credits=load_student_taken_credits(student_record),
+    )
+    return TimetablePlanner(student=student, tracker=tracker)
+
+
+def list_all_courses() -> list[BaseCourse]:
+    """Return all CourseRecord rows as domain BaseCourse objects."""
+    return [
+        course_record_to_domain(record)
+        for record in CourseRecord.objects.select_related("teacher").all()
+    ]
+
+
+def empty_slots_for_student(student: Student) -> list[TimeSlot]:
+    """Compute the timetable slots the student does *not* currently occupy.
+
+    Uses the student's ``enrolled_courses`` (set by ``_student_with_enrollments``)
+    as the "occupied" set. Returns slots in (day, period) row-major order.
+    """
+    occupied = {
+        (slot.day, slot.period)
+        for course in student.enrolled_courses
+        for slot in course.timeslots
+    }
+    return [
+        TimeSlot(day=day, period=period)
+        for day in _DAYS
+        for period in _PERIODS
+        if (day, period) not in occupied
+    ]
+
+
+def slot_recommender_for_student(student: Student) -> SlotRecommender:
+    """Construct a SlotRecommender with the full course catalog."""
+    return SlotRecommender(course_catalog=list_all_courses())
+
+
+def enrollment_simulator() -> EnrollmentSimulator:
+    """Construct an EnrollmentSimulator over historical course offerings.
+
+    Until the team has real enrollment lottery data, this seeds the simulator
+    from CourseRecord.capacity vs current PLANNED + ENROLLED counts as a
+    rough approximation of historical demand. Replace with a real history
+    table when one becomes available.
+    """
+    historical: dict[str, dict[str, int]] = {}
+    for record in CourseRecord.objects.all():
+        applicants = StudentCourseEnrollmentRecord.objects.filter(
+            course=record,
+            status__in=[
+                StudentCourseEnrollmentRecord.Status.PLANNED,
+                StudentCourseEnrollmentRecord.Status.ENROLLED,
+            ],
+        ).count()
+        capacity = record.capacity or 0
+        if applicants == 0:
+            continue
+        historical[record.code] = {
+            "total_applicants": applicants,
+            "got_in_count": min(applicants, capacity) if capacity else applicants,
+        }
+    return EnrollmentSimulator(historical_data=historical)

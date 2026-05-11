@@ -4,7 +4,7 @@ UC-3: build candidate buckets and enumerate conflict-free combinations.
 UC-4: side-by-side compare (uses save_version + caller picks 2-3).
 UC-5: undo / redo via Memento stack.
 
-Owner: 黃以謙 + 張呈義 (Group B+D+F)
+Owner: 黃以謙 (Group B+D+F)
 Depends on: domain.graduation.tracker.GraduationTracker (cross-group, see contract)
 """
 from __future__ import annotations
@@ -19,6 +19,13 @@ if TYPE_CHECKING:
     from domain.core.course import BaseCourse
     from domain.core.student import Student
     from domain.graduation.tracker import GraduationTracker
+
+
+# NFR-3: cap candidates per slot to keep itertools.product manageable.
+# 5^N grows fast; with N=10 slot buckets, 5^10 ≈ 9.7M which is the upper
+# bound generate_combinations needs to iterate through (before conflict
+# filtering). Higher caps blow past the 2 s SLA.
+MAX_CANDIDATES_PER_SLOT = 5
 
 
 class TimetablePlanner:
@@ -38,15 +45,56 @@ class TimetablePlanner:
         self._redo_stack: list[TimetableMemento] = []
         self._active_version_id: str | None = None
 
-    def add_candidate(self, slot_key: str, course: BaseCourse) -> None:
-        """UC-3 step 1: add a candidate course to a slot bucket.
+    # ---------------------------------------------------------------------------
+    # UC-3: candidate management
+    # ---------------------------------------------------------------------------
 
-        Each slot may hold up to 5 candidates (NFR — combination explosion guard).
-        NOTE: call self._undo_stack.append(self._capture_memento()) BEFORE
-        mutating state so undo() can restore the pre-add snapshot.
-        Owner: 張呈義
+    def add_candidate(self, slot_key: str, course: BaseCourse) -> None:
+        """Add a candidate course to a slot bucket.
+
+        Each slot may hold up to ``MAX_CANDIDATES_PER_SLOT`` candidates
+        (NFR-3 — combination explosion guard).
+
+        Idempotent: re-adding an existing course is a no-op (no state change,
+        no memento push), so UI double-clicks don't pollute the undo history.
+
+        Args:
+            slot_key: Bucket identifier (e.g. ``"mon3"``, ``"tue7"``).
+            course: Candidate course to add.
+
+        Raises:
+            ValueError: if the bucket would exceed MAX_CANDIDATES_PER_SLOT.
         """
-        raise NotImplementedError("UC-3 待 張呈義 實作")
+        bucket = self._candidates.get(slot_key, [])
+        if course in bucket:
+            return
+        if len(bucket) >= MAX_CANDIDATES_PER_SLOT:
+            raise ValueError(
+                f"slot {slot_key!r} already has {len(bucket)} candidates "
+                f"(NFR-3 max = {MAX_CANDIDATES_PER_SLOT})"
+            )
+        # Memento before mutation; any new mutation invalidates redo history.
+        self._undo_stack.append(self._capture_memento())
+        self._redo_stack.clear()
+        self._candidates[slot_key] = [*bucket, course]
+
+    def remove_candidate(self, slot_key: str, course: BaseCourse) -> None:
+        """Remove a candidate course from a slot bucket.
+
+        Idempotent: removing a course that's not in the bucket is a no-op.
+        Empty buckets are pruned from ``_candidates`` so generate_combinations
+        doesn't waste a product axis on them.
+        """
+        bucket = self._candidates.get(slot_key, [])
+        if course not in bucket:
+            return
+        self._undo_stack.append(self._capture_memento())
+        self._redo_stack.clear()
+        new_bucket = [c for c in bucket if c != course]
+        if new_bucket:
+            self._candidates[slot_key] = new_bucket
+        else:
+            self._candidates.pop(slot_key, None)
 
     def generate_combinations(self) -> list[TimetableVersion]:
         """UC-3 step 2: enumerate all conflict-free combinations of candidates.
@@ -89,13 +137,27 @@ class TimetablePlanner:
         return all(not a.conflicts(b) for a, b in itertools.combinations(courses, 2))
 
     def save_version(self, version: TimetableVersion) -> None:
-        """Persist a version.
+        """Persist a TimetableVersion to ``_versions`` and mark it active.
 
-        NOTE: call self._undo_stack.append(self._capture_memento()) BEFORE
-        mutating _versions so undo() can restore the pre-save snapshot.
-        Owner: 張呈義
+        Pushes the current state to the undo stack so undo() can restore the
+        pre-save snapshot, and clears the redo stack (any new mutation
+        invalidates redo history).
+
+        If a version with the same ``version_id`` is already saved, the old
+        entry is replaced rather than duplicated. This makes the operation
+        idempotent on identity and matches the intuition of "save again with
+        the same name overwrites".
+
+        Args:
+            version: The TimetableVersion to save.
         """
-        raise NotImplementedError("UC-3 待 張呈義 實作")
+        self._undo_stack.append(self._capture_memento())
+        self._redo_stack.clear()
+        self._versions = [
+            v for v in self._versions if v.version_id != version.version_id
+        ]
+        self._versions.append(version)
+        self._active_version_id = version.version_id
 
     # ---------------------------------------------------------------------------
     # UC-5 Memento helpers (黃以謙)
