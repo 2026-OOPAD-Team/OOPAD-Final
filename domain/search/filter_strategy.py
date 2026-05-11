@@ -1,12 +1,17 @@
 """FilterStrategy — Strategy Pattern for course filtering.
 
 Owner: 呂益鈞 (Group A, UC-1, UC-2)
-Concrete subclasses to be added by owner:
+
+Concrete strategies in this module:
   - ConflictFilter        (UC-1: 不衝堂篩選)
   - TimeSlotGridFilter    (UC-1: 時段格子點選)
   - RatingFilter          (filter by avg rating >= N)
   - GradeDistFilter       (filter by A+ rate >= N%)
-  - NLQueryCommand        (UC-2: 自然語言 -> strategy chain)
+  - DepartmentFilter      (filter by department code prefix)
+  - CreditsFilter         (filter by exact credit hours)
+
+UC-2 自然語言搜尋 (NL query → strategy chain) lives in a separate module
+once UC-2 is implemented.
 """
 from __future__ import annotations
 

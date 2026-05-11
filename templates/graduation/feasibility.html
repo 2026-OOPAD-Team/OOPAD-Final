@@ -10,8 +10,19 @@
   .course-pill { padding: 6px 8px; border-radius: 6px; background: var(--bg-subtle); font-size: 11.5px; line-height: 1.3; }
   .course-pill[data-risk="true"] { background: var(--danger-50); border: 1px solid rgba(194,65,12,.3); color: var(--danger-700); }
   .course-pill[data-done="true"] { background: var(--success-50); color: var(--success-700); }
-  .seg button { padding: 8px 14px; border-radius: 8px; font-size: 13px; }
-  .seg button[data-active="true"] { background: var(--primary-500); color: #fff; }
+  .seg a { padding: 8px 14px; border-radius: 8px; font-size: 13px; }
+  .seg a[data-active="true"] { background: var(--primary-500); color: #fff; }
+  .seg a[data-active="false"] { color: var(--text-muted); }
+  .status-card[data-status="ok"] { background: var(--success-50); border-color: rgba(46,160,67,.25); }
+  .status-card[data-status="risk"] { background: var(--danger-50); border-color: rgba(194,65,12,.3); }
+  .status-icon { width: 40px; height: 40px; border-radius: 50%; color:#fff; display:flex; align-items:center; justify-content:center; font-weight: 700; }
+  .status-icon[data-status="ok"] { background: var(--success-500); }
+  .status-icon[data-status="risk"] { background: var(--danger-500); }
+  .status-title[data-status="ok"] { color: var(--success-700); }
+  .status-title[data-status="risk"] { color: var(--danger-700); }
+  .timeline-grid { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+  .summary-status[data-status="ok"] { color: var(--success-700); }
+  .summary-status[data-status="risk"] { color: var(--danger-700); }
 </style>
 {% endblock %}
 {% block content %}
@@ -26,10 +37,9 @@
     <div class="flex items-center gap-4 flex-wrap">
       <p class="text-[13px] font-semibold mr-2">目標畢業學期</p>
       <div class="seg flex gap-1.5">
-        <button>大三下 (112-2)</button>
-        <button data-active="true">大四上 (113-1)</button>
-        <button>大四下 (113-2)</button>
-        <button>延畢一學期</button>
+        {% for option in target_options %}
+          <a href="?target={{ option.semester }}" data-active="{% if option.active %}true{% else %}false{% endif %}">{{ option.label }}</a>
+        {% endfor %}
       </div>
       <div class="ml-auto flex items-center gap-3 text-[12px]">
         <span class="inline-flex items-center gap-1"><span style="width:10px; height:10px; background: var(--success-500); border-radius:2px"></span>已完成</span>
@@ -39,72 +49,83 @@
     </div>
   </div>
 
-  <div class="app-card p-4 mb-4" style="background: var(--danger-50); border-color: rgba(194,65,12,.3);">
+  <div class="app-card p-4 mb-4 status-card" data-status="{% if feasibility_summary.feasible %}ok{% else %}risk{% endif %}">
     <div class="flex items-start gap-3">
-      <div style="width: 40px; height: 40px; border-radius: 50%; background: var(--danger-500); color:#fff; display:flex; align-items:center; justify-content:center; font-weight: 700;">!</div>
+      <div class="status-icon" data-status="{% if feasibility_summary.feasible %}ok{% else %}risk{% endif %}">{% if feasibility_summary.feasible %}✓{% else %}!{% endif %}</div>
       <div class="flex-1">
-        <p class="text-[15px] font-semibold" style="color: var(--danger-700)">大四上畢業不可行 — 偵測到 2 個阻擋風險</p>
-        <p class="text-[12.5px] mt-0.5" style="color: var(--text-muted)">即使全數修課通過，仍有 1 門必修無法在期限前完成、1 門先修課程未排入。</p>
+        <p class="text-[15px] font-semibold status-title" data-status="{% if feasibility_summary.feasible %}ok{% else %}risk{% endif %}">{{ feasibility_summary.status_title }}{% if feasibility_summary.blocker_count %} — 偵測到 {{ feasibility_summary.blocker_count }} 個阻擋風險{% endif %}</p>
+        <p class="text-[12.5px] mt-0.5" style="color: var(--text-muted)">{{ feasibility_summary.status_detail }}</p>
       </div>
-      <button class="btn btn-secondary btn-sm">改選大四下</button>
-      <button class="btn btn-primary btn-sm">套用建議排課</button>
+      {% if not feasibility_summary.feasible %}
+        <a class="btn btn-secondary btn-sm" href="?target={{ feasibility_summary.suggested_semester }}">改選 {{ feasibility_summary.suggested_semester }}</a>
+      {% endif %}
+      <a class="btn btn-primary btn-sm" href="{% url 'planner:planner' %}">套用建議排課</a>
     </div>
   </div>
 
-  <div class="grid gap-3" style="grid-template-columns: repeat(7, 1fr);" id="timeline"></div>
+  {% if timeline_terms %}
+    <div class="grid gap-3 timeline-grid">
+      {% for term in timeline_terms %}
+        <div class="term-col" data-state="{{ term.state }}">
+          <div class="flex items-baseline justify-between mb-1">
+            <p class="text-[12px] font-bold">{{ term.semester }}{% if term.semester == target_semester %} ★{% endif %}</p>
+            <span class="text-[10px] font-mono" style="color: var(--text-muted)">{{ term.courses|length }} 門</span>
+          </div>
+          {% for course in term.courses %}
+            <div class="course-pill" {% if course.state == "risk" %}data-risk="true"{% elif course.state == "done" %}data-done="true"{% endif %}>{{ course.name }} <span style="color: var(--text-muted)">({{ course.code }})</span></div>
+          {% empty %}
+            <div class="course-pill">此學期尚無課程</div>
+          {% endfor %}
+        </div>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="app-card p-5 text-center">
+      <p class="text-[14px] font-semibold">尚無修課時程資料</p>
+      <p class="text-sm mt-1" style="color: var(--text-muted)">建立已修或計畫課程後，這裡會顯示畢業時程與風險標記。</p>
+    </div>
+  {% endif %}
 
   <div class="grid gap-3 mt-4" style="grid-template-columns: 1fr 1fr;">
-    <div class="app-card p-4">
-      <p class="text-[13px] font-semibold mb-2" style="color: var(--danger-700)">⚠ 風險 1：機器學習只開下學期</p>
-      <p class="text-[12.5px]" style="color: var(--text-muted); line-height: 1.6">「機器學習」(CSIE3170) 為 AI 學程必選，過去 6 學期皆於春季開課。若大四上畢業，將無法修到此門課，學程無法完成。</p>
-      <div class="mt-3 pt-3 flex items-center justify-between" style="border-top: 1px solid var(--border)">
-        <p class="text-[12px]"><strong>建議：</strong>本學期 (大三下) 加修，或延至大四下畢業。</p>
-        <button class="btn btn-secondary btn-sm">查看選項</button>
+    {% for risk in risks %}
+      <div class="app-card p-4">
+        <p class="text-[13px] font-semibold mb-2" style="color: var(--danger-700)">風險 {{ forloop.counter }}：{{ risk.course_name }}</p>
+        <p class="text-[12.5px]" style="color: var(--text-muted); line-height: 1.6">{{ risk.identity_name }} · {{ risk.course_code }} · {{ risk.reason }}</p>
+        <div class="mt-3 pt-3 flex items-center justify-between" style="border-top: 1px solid var(--border)">
+          <p class="text-[12px]"><strong>建議：</strong>{{ risk.suggestion }}</p>
+          <a class="btn btn-secondary btn-sm" href="{% url 'courses:search' %}?q={{ risk.course_code }}">查看課程</a>
+        </div>
       </div>
-    </div>
-    <div class="app-card p-4">
-      <p class="text-[13px] font-semibold mb-2" style="color: var(--danger-700)">⚠ 風險 2：畢業專題未排</p>
-      <p class="text-[12.5px]" style="color: var(--text-muted); line-height: 1.6">「畢業專題 (一)」與「畢業專題 (二)」需連續兩學期且需指導教授；目前未在任一學期排入，且尚未確認指導教授。</p>
-      <div class="mt-3 pt-3 flex items-center justify-between" style="border-top: 1px solid var(--border)">
-        <p class="text-[12px]"><strong>建議：</strong>立即聯繫教授；最遲於大三下排入專題 (一)。</p>
-        <button class="btn btn-secondary btn-sm">尋找教授</button>
+    {% endfor %}
+    {% for deficit in credit_deficits %}
+      <div class="app-card p-4">
+        <p class="text-[13px] font-semibold mb-2" style="color: var(--danger-700)">學分缺額：{{ deficit.identity_name }}</p>
+        <p class="text-[12.5px]" style="color: var(--text-muted); line-height: 1.6">此身份別尚缺 {{ deficit.deficit }} 學分，仍未滿足目標畢業條件。</p>
+        <div class="mt-3 pt-3 flex items-center justify-between" style="border-top: 1px solid var(--border)">
+          <p class="text-[12px]"><strong>建議：</strong>優先加入符合此身份別規則的課程。</p>
+          <a class="btn btn-secondary btn-sm" href="{% url 'courses:search' %}">找課程</a>
+        </div>
       </div>
-    </div>
+    {% endfor %}
+    {% if not risks and not credit_deficits %}
+      <div class="app-card p-4" style="grid-column: 1 / -1;">
+        <p class="text-[13px] font-semibold mb-2" style="color: var(--success-700)">目前沒有阻擋風險</p>
+        <p class="text-[12.5px]" style="color: var(--text-muted); line-height: 1.6">以目前已修與計畫課程判斷，目標學期前可完成所有已建檔的必修與身份別學分要求。</p>
+      </div>
+    {% endif %}
   </div>
 
   <div class="app-card p-4 mt-4" style="background: var(--primary-50); border-color: rgba(58,97,144,.25);">
     <div class="flex items-baseline justify-between mb-3">
-      <p class="text-[14px] font-semibold">建議方案：延至 大四下 (113-2)</p>
-      <span class="text-[11px]" style="color: var(--success-700)">✓ 完全可行</span>
+      <p class="text-[14px] font-semibold">建議方案：{% if feasibility_summary.feasible %}維持 {{ target_semester }}{% else %}調整至 {{ feasibility_summary.suggested_semester }}{% endif %}</p>
+      <span class="text-[11px] summary-status" data-status="{% if feasibility_summary.feasible %}ok{% else %}risk{% endif %}">{% if feasibility_summary.feasible %}完全可行{% else %}需調整{% endif %}</span>
     </div>
     <div class="grid gap-3 text-[12.5px]" style="grid-template-columns: repeat(4, 1fr);">
-      <div><p style="color: var(--text-muted)">總學分</p><p class="text-[16px] font-bold mt-1">128 / 128 ✓</p></div>
-      <div><p style="color: var(--text-muted)">必修</p><p class="text-[16px] font-bold mt-1">62 / 62 ✓</p></div>
-      <div><p style="color: var(--text-muted)">通識</p><p class="text-[16px] font-bold mt-1">28 / 28 ✓</p></div>
-      <div><p style="color: var(--text-muted)">AI 學程</p><p class="text-[16px] font-bold mt-1">15 / 15 ✓</p></div>
+      <div><p style="color: var(--text-muted)">總學分</p><p class="text-[16px] font-bold mt-1">{{ feasibility_summary.total_earned_credits }} / {{ feasibility_summary.total_required_credits }}</p></div>
+      {% for item in identity_progress %}
+        <div><p style="color: var(--text-muted)">{{ item.name }}</p><p class="text-[16px] font-bold mt-1">{{ item.earned_credits }} / {{ item.required_credits }}{% if item.satisfied %} ✓{% endif %}</p></div>
+      {% endfor %}
     </div>
   </div>
 </div>
-{% endblock %}
-{% block extra_scripts %}
-<script>
-const terms = [
-  { l:'大一上 (110-1)', s:'done',    courses:[['微積分(一)','done'],['程式設計(一)','done'],['普物','done'],['英文','done'],['通識×2','done']]},
-  { l:'大一下 (110-2)', s:'done',    courses:[['微積分(二)','done'],['程式設計(二)','done'],['離散數學','done'],['通識×2','done']]},
-  { l:'大二上 (111-1)', s:'done',    courses:[['資料結構','done'],['線性代數','done'],['機率','done'],['電子學','done']]},
-  { l:'大二下 (111-2)', s:'done',    courses:[['演算法','done'],['作業系統','done'],['數位邏輯','done']]},
-  { l:'大三上 (112-1)', s:'current', courses:[['計算機網路','plan'],['軟體工程','plan'],['通識×2','plan'],['體育','plan']]},
-  { l:'大三下 (112-2)', s:'risk',    courses:[['畢業專題(一) 未排','risk'],['機器學習 (僅春季開) 衝堂','risk'],['資料庫系統','plan']]},
-  { l:'大四上 (113-1) ★', s:'future', courses:[['畢業專題(二)','plan'],['編譯器','plan'],['通識','plan']]},
-];
-document.getElementById('timeline').innerHTML = terms.map(t => `
-  <div class="term-col" data-state="${t.s}">
-    <div class="flex items-baseline justify-between mb-1">
-      <p class="text-[12px] font-bold">${t.l}</p>
-      <span class="text-[10px] font-mono" style="color: var(--text-muted)">${t.courses.length}門</span>
-    </div>
-    ${t.courses.map(([n,k]) => `<div class="course-pill" ${k==='risk'?'data-risk="true"':k==='done'?'data-done="true"':''}>${n}</div>`).join('')}
-  </div>
-`).join('');
-</script>
 {% endblock %}

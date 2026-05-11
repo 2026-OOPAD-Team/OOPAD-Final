@@ -1,7 +1,6 @@
-"""Group A views — UC-1, UC-2.
+"""Group A views — UC-1 course search, UC-2 natural-language search.
 
 Owner: 呂益鈞
-Stub views — to be filled.
 """
 import json
 

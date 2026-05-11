@@ -1,14 +1,21 @@
-"""Behavior tests for TimetablePlanner — generate_combinations / undo / redo.
+"""Behavior tests for TimetablePlanner.
 
-UC-3: generate_combinations  (黃以謙)
-UC-5: undo / redo            (黃以謙)
+UC-3: add_candidate / remove_candidate / generate_combinations / save_version
+UC-5: undo / redo
+
+Owner: 黃以謙
 """
+import pytest
+
 from domain.core.course import RequiredCourse
 from domain.core.student import Student
 from domain.core.teacher import Teacher
 from domain.core.timeslot import TimeSlot
 from domain.graduation.tracker import DeficitReport, GraduationTracker
-from domain.planner.timetable_planner import TimetablePlanner
+from domain.planner.timetable_planner import (
+    MAX_CANDIDATES_PER_SLOT,
+    TimetablePlanner,
+)
 from domain.planner.timetable_version import TimetableVersion
 
 
@@ -118,9 +125,172 @@ def test_generate_combinations_version_ids_are_sequential(
 
 
 # ---------------------------------------------------------------------------
+# UC-3: add_candidate / remove_candidate
+# ---------------------------------------------------------------------------
+
+
+def test_add_candidate_creates_bucket(
+    teacher: Teacher, slot_mon_3: TimeSlot,
+) -> None:
+    planner = _make_planner()
+    a = _make_course("A", (slot_mon_3,), teacher)
+    planner.add_candidate("mon3", a)
+    assert planner._candidates == {"mon3": [a]}
+
+
+def test_add_candidate_appends_to_existing_bucket(
+    teacher: Teacher, slot_mon_3: TimeSlot, slot_mon_4: TimeSlot,
+) -> None:
+    planner = _make_planner()
+    a = _make_course("A", (slot_mon_3,), teacher)
+    b = _make_course("B", (slot_mon_4,), teacher)
+    planner.add_candidate("mon3", a)
+    planner.add_candidate("mon3", b)
+    assert planner._candidates["mon3"] == [a, b]
+
+
+def test_add_candidate_is_idempotent(
+    teacher: Teacher, slot_mon_3: TimeSlot,
+) -> None:
+    planner = _make_planner()
+    a = _make_course("A", (slot_mon_3,), teacher)
+    planner.add_candidate("mon3", a)
+    planner.add_candidate("mon3", a)  # Same course again — no-op.
+    assert planner._candidates["mon3"] == [a]
+    # And no extra memento got pushed for the duplicate add.
+    assert len(planner._undo_stack) == 1
+
+
+def test_add_candidate_enforces_nfr3_cap(
+    teacher: Teacher, slot_mon_3: TimeSlot,
+) -> None:
+    planner = _make_planner()
+    for i in range(MAX_CANDIDATES_PER_SLOT):
+        planner.add_candidate(
+            "mon3", _make_course(f"C{i}", (slot_mon_3,), teacher),
+        )
+    overflow = _make_course("OVERFLOW", (slot_mon_3,), teacher)
+    with pytest.raises(ValueError, match="NFR-3"):
+        planner.add_candidate("mon3", overflow)
+
+
+def test_add_candidate_pushes_memento_for_undo(
+    teacher: Teacher, slot_mon_3: TimeSlot,
+) -> None:
+    planner = _make_planner()
+    a = _make_course("A", (slot_mon_3,), teacher)
+    planner.add_candidate("mon3", a)
+    # The pre-add snapshot should have empty _versions on the undo stack.
+    assert len(planner._undo_stack) == 1
+    assert planner._undo_stack[0].versions == ()
+
+
+def test_add_candidate_clears_redo_stack(
+    teacher: Teacher, slot_mon_3: TimeSlot, slot_mon_4: TimeSlot,
+) -> None:
+    """A new mutation must invalidate any pending redo history."""
+    planner = _make_planner()
+    a = _make_course("A", (slot_mon_3,), teacher)
+    b = _make_course("B", (slot_mon_4,), teacher)
+    # Stage a fake redo entry to verify it gets cleared.
+    planner._redo_stack.append(planner._capture_memento())
+    planner.add_candidate("mon3", a)
+    assert planner._redo_stack == []
+    planner.add_candidate("mon4", b)
+    assert planner._redo_stack == []
+
+
+def test_remove_candidate_drops_course(
+    teacher: Teacher, slot_mon_3: TimeSlot,
+) -> None:
+    planner = _make_planner()
+    a = _make_course("A", (slot_mon_3,), teacher)
+    b = _make_course("B", (slot_mon_3,), teacher)
+    planner._candidates = {"mon3": [a, b]}
+    planner.remove_candidate("mon3", a)
+    assert planner._candidates == {"mon3": [b]}
+
+
+def test_remove_candidate_prunes_empty_bucket(
+    teacher: Teacher, slot_mon_3: TimeSlot,
+) -> None:
+    planner = _make_planner()
+    a = _make_course("A", (slot_mon_3,), teacher)
+    planner._candidates = {"mon3": [a]}
+    planner.remove_candidate("mon3", a)
+    # Empty buckets should be pruned so generate_combinations doesn't waste
+    # a product axis on them.
+    assert "mon3" not in planner._candidates
+
+
+def test_remove_candidate_idempotent_when_missing(
+    teacher: Teacher, slot_mon_3: TimeSlot,
+) -> None:
+    planner = _make_planner()
+    a = _make_course("A", (slot_mon_3,), teacher)
+    planner.remove_candidate("mon3", a)  # Bucket doesn't exist.
+    assert planner._candidates == {}
+    assert planner._undo_stack == []  # No memento for no-op.
+
+
+# ---------------------------------------------------------------------------
+# UC-3: save_version
+# ---------------------------------------------------------------------------
+
+
+def test_save_version_appends_and_marks_active() -> None:
+    planner = _make_planner()
+    v = TimetableVersion(version_id="v1", course_codes=("A",))
+    planner.save_version(v)
+    assert planner._versions == [v]
+    assert planner._active_version_id == "v1"
+
+
+def test_save_version_replaces_existing_id() -> None:
+    """Re-saving with the same id overwrites instead of duplicating."""
+    planner = _make_planner()
+    v1_old = TimetableVersion(version_id="v1", course_codes=("A",))
+    v1_new = TimetableVersion(version_id="v1", course_codes=("A", "B"))
+    planner.save_version(v1_old)
+    planner.save_version(v1_new)
+    assert planner._versions == [v1_new]
+    assert planner._active_version_id == "v1"
+
+
+def test_save_version_pushes_memento_for_undo() -> None:
+    planner = _make_planner()
+    v = TimetableVersion(version_id="v1", course_codes=())
+    planner.save_version(v)
+    # Pre-save snapshot is on the undo stack and has no versions.
+    assert len(planner._undo_stack) == 1
+    assert planner._undo_stack[0].versions == ()
+
+
+def test_save_version_clears_redo_stack() -> None:
+    planner = _make_planner()
+    planner._redo_stack.append(planner._capture_memento())
+    planner.save_version(
+        TimetableVersion(version_id="v1", course_codes=()),
+    )
+    assert planner._redo_stack == []
+
+
+def test_undo_after_two_saves_restores_first_version() -> None:
+    """End-to-end: save v1 -> save v2 -> undo() -> back to v1 active."""
+    planner = _make_planner()
+    v1 = TimetableVersion(version_id="v1", course_codes=("A",))
+    v2 = TimetableVersion(version_id="v2", course_codes=("A", "B"))
+    planner.save_version(v1)
+    planner.save_version(v2)
+    restored = planner.undo()
+    assert restored.version_id == "v1"
+    assert planner._versions == [v1]
+    assert planner._active_version_id == "v1"
+
+
+# ---------------------------------------------------------------------------
 # UC-5: undo / redo
 # ---------------------------------------------------------------------------
-import pytest  # noqa: E402
 
 
 def test_undo_empty_stack_raises() -> None:
