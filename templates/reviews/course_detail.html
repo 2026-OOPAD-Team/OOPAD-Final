@@ -17,15 +17,17 @@
     <div class="flex items-start justify-between gap-6 flex-wrap">
       <div class="flex-1 min-w-0">
         <div class="flex items-center gap-2 mb-1">
-          <span class="text-xs font-mono" style="color: var(--text-muted)">CSIE2110</span>
-          <span class="badge">必修</span>
-          <span class="badge badge-aplus">A+ 42%</span>
+          <span class="text-xs font-mono" style="color: var(--text-muted)">{{ course.code }}</span>
+          <span class="badge">{{ course.category_label }}</span>
+          {% if course.get_grade_dist %}
+          <span class="badge badge-aplus">A+ {{ course.get_grade_dist.a_plus_pct|floatformat:0 }}%</span>
+          {% endif %}
         </div>
-        <h1 class="text-[26px] font-bold tracking-tight">資料結構</h1>
-        <p class="text-sm mt-1" style="color: var(--text-muted)">張文宏 教授 · 3 學分 · 公館校區 S101</p>
+        <h1 class="text-[26px] font-bold tracking-tight">{{ course.name }}</h1>
+        <p class="text-sm mt-1" style="color: var(--text-muted)">{{ course.teacher.full_label }} · {{ course.credits }} 學分 · {{ course.location|default:"公館校區" }}</p>
         <div class="flex items-center gap-4 mt-3 text-sm">
-          <span class="inline-flex items-center gap-1.5"><span style="color: var(--accent-500)" id="cal-icon"></span>週二 3–4 節、週四 3–4 節</span>
-          <span class="inline-flex items-center gap-1.5"><span style="color: var(--text-muted)" id="user-icon"></span>78 / 80 人</span>
+          <span class="inline-flex items-center gap-1.5"><span style="color: var(--accent-500)" id="cal-icon"></span>{{ course.timeslots_display }}</span>
+          <span class="inline-flex items-center gap-1.5"><span style="color: var(--text-muted)" id="user-icon"></span>{{ course.enrolled_count|default:"0" }} / {{ course.capacity|default:"--" }} 人</span>
         </div>
       </div>
 
@@ -36,6 +38,9 @@
         </div>
         <div class="flex items-center gap-2">
           <button class="btn btn-secondary btn-sm">加入候選</button>
+          {% if course.requires_signature %}
+          <button type="button" id="open-petition-btn" class="btn btn-secondary btn-sm">生成加簽信</button>
+          {% endif %}
           <button class="btn btn-primary btn-sm hot" data-hot="add-review">
             <span id="plus-icon"></span>我要評分
           </button>
@@ -95,10 +100,35 @@
     </aside>
   </div>
 </div>
+{% if course.requires_signature %}
+  {% include "reviews/components/petition_modal.html" %}
+{% endif %}
 {% endblock %}
 {% block extra_scripts %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="{% static 'js/mock-data.js' %}"></script>
+<script src="{% static 'js/petition.js' %}"></script>
+<script id="petition-config" type="application/json">
+{
+    "modalId": "petitionModal",
+    "openBtnId": "open-petition-btn",
+    "editorId": "email-body-editor",
+    "charCountId": "char-count",
+    "copyBtnId": "copy-petition-btn",
+    "sendBtnId": "send-petition-btn",
+    "tabClass": ".template-tab",
+    "maxChars": {{ max_chars|default:500 }},
+    "data": {
+        "teacherEmail": "{{ course.teacher.email|escapejs }}",
+        "teacherName": "{{ course.teacher.name|escapejs }}",
+        "courseName": "{{ course.name|escapejs }}",
+        "courseCode": "{{ course.code|escapejs }}",
+        "studentName": "{{ student.name|default:'[您的姓名]'|escapejs }}",
+        "studentId": "{{ student.student_id|default:'[您的學號]'|escapejs }}",
+        "studentDept": "{{ student.department|default:'[您的系所]'|escapejs }}"
+    }
+}
+</script>
 <script>
 document.getElementById('back-icon').innerHTML = window.icon('chevLeft','w-3.5 h-3.5');
 document.getElementById('cal-icon').innerHTML = window.icon('cal','w-4 h-4');
