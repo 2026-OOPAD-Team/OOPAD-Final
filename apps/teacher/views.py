@@ -9,7 +9,7 @@ import re
 from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404
 
-from apps.core.models import CourseRecord, SyllabusAnnouncementRecord
+from apps.core.models import CourseRecord, SyllabusAnnouncementRecord, TeacherRecord
 from apps.core.views import MobileAwareView
 from apps.reviews.models import GradeDistributionRecord, ReviewRecord
 from domain.teacher.syllabus_update import SyllabusUpdate
@@ -26,7 +26,11 @@ class TeacherDashboardView(MobileAwareView):  # UC-20
 
         review_records = ReviewRecord.objects.select_related("course").order_by("-id")
         reviews = list(review_records)
-
+        teacher_record = (
+            TeacherRecord.objects.filter(email="htlin@csie.ntu.edu.tw").first()
+            or TeacherRecord.objects.first()
+        )
+        context["teacher_record"] = teacher_record
         grade_records = list(GradeDistributionRecord.objects.order_by("year"))
 
         review_statistics = portal.get_course_review_statistics(reviews)
@@ -63,9 +67,50 @@ class TeacherDashboardView(MobileAwareView):  # UC-20
             / 3,
             1,
         )
+        context["overall_rating_int"] = round(context["overall_rating"])
+        context["is_following_teacher"] = False
         context["current_course_count"] = 2
         context["total_credits"] = 6
 
+        term_records = []
+
+        for grade_record in GradeDistributionRecord.objects.select_related("course").order_by(
+            "-year",
+            "course__code",
+        ):
+            course = grade_record.course
+            course_reviews = ReviewRecord.objects.filter(course=course)
+
+            review_count = course_reviews.count()
+            average_rating = (
+                round(sum(review.rating for review in course_reviews) / review_count, 1)
+                if review_count
+                else 0
+            )
+            average_workload = (
+                round(sum(review.workload for review in course_reviews) / review_count, 1)
+                if review_count
+                else 0
+            )
+            enrolled_count = course.reserved_capacity + course.external_capacity
+            term_records.append(
+                {
+                    "term": grade_record.year,
+                    "name": course.name,
+                    "code": course.code,
+                    "students": f"{enrolled_count}/{course.capacity}",
+                    "rating": average_rating,
+                    "aplus": int(grade_record.a_plus_rate * 100),
+                    "load": average_workload,
+                    "current": grade_record.year == "113-1",
+                }
+            )
+
+        context["term_records"] = term_records
+        context["opened_course_count"] = len(term_records)
+        context["current_opened_course_count"] = sum(
+            1 for term in term_records if term["current"]
+        )
         return context
 
 class TeacherProfileView(MobileAwareView):  # supporting
@@ -88,6 +133,7 @@ class EditCourseView(MobileAwareView):  # UC-18
         return context
 
     def post(self, request, *args, **kwargs):
+        action = request.POST.get("action", "draft")
         course_record = get_object_or_404(
             CourseRecord,
             code=self.kwargs["course_code"],
@@ -135,6 +181,9 @@ class EditCourseView(MobileAwareView):  # UC-18
             "add_rule", "timeslots", "description", "contact_email", "office",
             "office_hours", "name", "english_name", "credits", "applicable_weeks",
         ])
+
+        if action == "draft":
+            return HttpResponseRedirect(request.path)
 
         return HttpResponseRedirect(request.path)
 
@@ -198,6 +247,7 @@ class SyllabusView(MobileAwareView):  # UC-19
 class DeptCatalogView(MobileAwareView):  # supporting
     template_name = "teacher/dept_catalog.html"
 
+
 def render_syllabus_preview(markdown: str) -> str:
     """Render a small safe subset of syllabus markdown for announcement cards."""
     escaped = html.escape(markdown)
@@ -228,6 +278,7 @@ def render_syllabus_preview(markdown: str) -> str:
     preview = " ".join(lines)
     return preview[:160]
 
+
 class CreateCourseView(MobileAwareView):  # UC-18
     template_name = "teacher/edit.html"
 
@@ -240,6 +291,7 @@ class CreateCourseView(MobileAwareView):  # UC-18
         return context
 
     def post(self, request, *args, **kwargs):
+        action = request.POST.get("action", "draft")
         try:
             timeslots = json.loads(request.POST.get("timeslots", "[]"))
         except json.JSONDecodeError:
@@ -275,24 +327,29 @@ class CreateCourseView(MobileAwareView):  # UC-18
         if credits < 0:
             credits = 3
 
-        CourseRecord.objects.create(
+        CourseRecord.objects.update_or_create(
             code=code,
-            name=name,
-            english_name=request.POST.get("english_name", "").strip(),
-            credits=credits,
-            teacher=teacher_record,
-            category=request.POST.get("category", "elective"),
-            classroom=classroom,
-            capacity=capacity,
-            add_rule=add_rule,
-            contact_email=request.POST.get("contact_email", "").strip(),
-            office=request.POST.get("office", "").strip(),
-            office_hours=request.POST.get("office_hours", "").strip(),
-            reserved_capacity=reserved_capacity,
-            external_capacity=external_capacity,
-            description=request.POST.get("description", ""),
-            timeslots=timeslots,
-            applicable_weeks=request.POST.get("applicable_weeks", "1-18"),
+            defaults={
+                "name": name,
+                "english_name": request.POST.get("english_name", "").strip(),
+                "credits": credits,
+                "teacher": teacher_record,
+                "category": request.POST.get("category", "elective"),
+                "classroom": classroom,
+                "capacity": capacity,
+                "add_rule": add_rule,
+                "contact_email": request.POST.get("contact_email", "").strip(),
+                "office": request.POST.get("office", "").strip(),
+                "office_hours": request.POST.get("office_hours", "").strip(),
+                "reserved_capacity": reserved_capacity,
+                "external_capacity": external_capacity,
+                "description": request.POST.get("description", ""),
+                "timeslots": timeslots,
+                "applicable_weeks": request.POST.get("applicable_weeks", "1-18"),
+            },
         )
+
+        if action == "draft":
+            return HttpResponseRedirect(f"/teacher/courses/{code}/edit/")
 
         return HttpResponseRedirect(f"/teacher/courses/{code}/edit/")

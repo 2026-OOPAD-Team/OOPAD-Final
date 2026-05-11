@@ -36,7 +36,13 @@
       </div>
       <div class="flex items-baseline gap-3">
         <span class="text-xs font-mono" style="color: var(--text-muted)">N12 · UC-18</span>
-        <span class="badge" style="background: var(--success-50); color: var(--success-700)">● 自動儲存於 14:32</span>
+        <span
+          id="autosave-time"
+          class="badge"
+          style="background: var(--success-50); color: var(--success-700)"
+        >
+          ● 尚未儲存
+        </span>
       </div>
     </div>
     <div class="flex gap-2 mt-3 mb-4 text-[13px]" style="border-bottom: 1px solid var(--border)">
@@ -93,17 +99,35 @@
             <div class="space-y-1.5" id="ts-summary"></div>
 
             <label class="field-label mt-3">適用週次</label>
-            <select class="form-input w-full" name="applicable_weeks">
+            <select class="form-input w-full" id="applicable-weeks-select">
             <option value="1-18" {% if course.applicable_weeks == "1-18" or not course %}selected{% endif %}>
               第 1-18 週 (全學期)
             </option>
             <option value="1-9" {% if course.applicable_weeks == "1-9" %}selected{% endif %}>
               第 1-9 週 (上半學期)
             </option>
-            <option value="custom" {% if course.applicable_weeks == "custom" %}selected{% endif %}>
+             <option value="custom" {% if course and course.applicable_weeks != "1-18" and course.applicable_weeks != "1-9" %}selected{% endif %}>
               自訂...
             </option>
           </select>
+            <input
+              type="hidden"
+              name="applicable_weeks"
+              id="applicable-weeks-input"
+              value="{% if course %}{{ course.applicable_weeks }}{% else %}1-18{% endif %}"
+            />
+
+            <div id="custom-weeks-block" class="mt-2" style="display: none;">
+              <label class="field-label">自訂週次</label>
+              <input
+                class="form-input w-full"
+                type="text"
+                id="custom-weeks-input"
+                placeholder="例如：第 3-12 週、單週、雙週、期中後"
+                value="{% if course and course.applicable_weeks != '1-18' and course.applicable_weeks != '1-9' %}{{ course.applicable_weeks }}{% endif %}"
+              />
+              <p class="field-help">選擇「自訂...」時會儲存這裡輸入的週次。</p>
+            </div>
           </div>
         </div>
       </div>
@@ -226,7 +250,10 @@
       </span>
       <div class="ml-auto flex gap-2">
         <button class="btn btn-ghost" type="button">預覽學生視角</button>
-        <button class="btn btn-secondary" type="submit" name="action" value="draft">儲存草稿</button>
+        <button class="btn btn-secondary" type="submit" name="action" value="draft">
+          儲存草稿
+        </button>
+
         <button class="btn btn-primary" type="submit" name="action" value="publish">
           {% if is_create %}建立課程{% else %}儲存並通知學生 (95 人){% endif %}
         </button>
@@ -267,5 +294,53 @@ function refreshSummary() {
 }
 refreshSummary();
 setInterval(refreshSummary, 500);
+
+const applicableWeeksSelect = document.getElementById('applicable-weeks-select');
+const applicableWeeksInput = document.getElementById('applicable-weeks-input');
+const customWeeksBlock = document.getElementById('custom-weeks-block');
+const customWeeksInput = document.getElementById('custom-weeks-input');
+
+function syncApplicableWeeks() {
+  if (!applicableWeeksSelect || !applicableWeeksInput || !customWeeksBlock) {
+    return;
+  }
+
+  if (applicableWeeksSelect.value === 'custom') {
+    customWeeksBlock.style.display = 'block';
+    applicableWeeksInput.value = customWeeksInput.value.trim();
+  } else {
+    customWeeksBlock.style.display = 'none';
+    applicableWeeksInput.value = applicableWeeksSelect.value;
+  }
+}
+
+if (applicableWeeksSelect) {
+  applicableWeeksSelect.addEventListener('change', syncApplicableWeeks);
+}
+
+if (customWeeksInput) {
+  customWeeksInput.addEventListener('input', syncApplicableWeeks);
+}
+
+syncApplicableWeeks();
+function updateAutosaveTime() {
+  const autosaveTime = document.getElementById('autosave-time');
+
+  if (!autosaveTime) {
+    return;
+  }
+
+  const now = new Date();
+  const hour = String(now.getHours()).padStart(2, '0');
+  const minute = String(now.getMinutes()).padStart(2, '0');
+
+  autosaveTime.textContent = `● 自動儲存於 ${hour}:${minute}`;
+}
+
+const editableFields = document.querySelectorAll('input, textarea, select');
+
+editableFields.forEach((field) => {
+  field.addEventListener('change', updateAutosaveTime);
+});
 </script>
 {% endblock %}

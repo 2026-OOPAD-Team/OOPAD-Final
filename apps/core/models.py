@@ -9,8 +9,12 @@ from django.db import models
 class TeacherRecord(models.Model):
     name = models.CharField(max_length=64)
     email = models.EmailField(unique=True)
-    department = models.CharField(max_length=16)
-    title = models.CharField(max_length=32)
+    department = models.CharField(max_length=64, blank=True)
+    title = models.CharField(max_length=32, blank=True)
+    research_fields = models.CharField(max_length=255, blank=True)
+    office = models.CharField(max_length=64, blank=True)
+    office_hours = models.CharField(max_length=64, blank=True)
+    website = models.URLField(blank=True)
 
     def __str__(self) -> str:
         return f"{self.name} {self.title}"
