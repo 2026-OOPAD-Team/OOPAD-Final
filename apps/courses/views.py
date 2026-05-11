@@ -14,10 +14,12 @@ from apps.core.views import MobileAwareView
 from domain.core.student import Student
 from domain.core.timeslot import TimeSlot
 from domain.search.filter_strategy import (
+    CategoryFilter,
     ConflictFilter,
     CreditsFilter,
     DepartmentFilter,
     GradeDistFilter,
+    NLQueryCommand,
     RatingFilter,
     SearchContext,
     TimeSlotGridFilter,
@@ -111,8 +113,40 @@ class HomeView(MobileAwareView):
     """P0 home / dashboard."""
     template_name = "courses/home.html"
 
+# apps/courses/views.py
+class BaseCourseView(MobileAwareView):
+    """Base class to share logic between Search and NLSearch."""
 
-class SearchView(MobileAwareView):
+    def _get_student_domain(self) -> Student | None:
+        """Encapsulates student record retrieval and domain object creation."""
+        if not self.request.user.is_authenticated:
+            return None
+
+        try:
+            student_record = StudentRecord.objects.get(student_id=self.request.user.username)
+
+            # Fetch currently enrolled/planned courses
+            enrollments = (
+                StudentCourseEnrollmentRecord.objects.filter(
+                    student=student_record,
+                    status__in=['planned', 'enrolled']
+                ).select_related("course__teacher")
+            )
+            enrolled_courses = [course_record_to_domain(e.course) for e in enrollments]
+
+            # Return the domain Student object
+            return Student(
+                student_id=student_record.student_id,
+                name=student_record.name,
+                department=student_record.department,
+                grade=student_record.grade,
+                enrolled_courses=enrolled_courses,
+            )
+        except StudentRecord.DoesNotExist:
+            return None
+
+
+class SearchView(BaseCourseView):
     """UC-1: course search with TimeSlot Grid + filters."""
     template_name = "courses/search.html"
 
@@ -133,39 +167,13 @@ class SearchView(MobileAwareView):
         # STEP 1: Fetch all courses from DB and convert to domain objects
         all_course_records = CourseRecord.objects.all()
         all_courses = [course_record_to_domain(r) for r in all_course_records]
+        # for c in all_courses:
+        #     print(c.timeslots)
 
-        # print(all_courses)
         # STEP 2: Get the logged-in student (if exists)
         # Convert StudentRecord to domain Student object
 
-        student_domain_obj = None
-        if self.request.user.is_authenticated:
-            try:
-                student_record = StudentRecord.objects.get(student_id=self.request.user.username)
-                print(student_record)
-
-                # Fetch currently enrolled/planned courses via StudentCourseEnrollmentRecord
-                enrollments = (
-                    StudentCourseEnrollmentRecord.objects.filter(
-                        student=student_record,
-                        status__in=['planned', 'enrolled']
-                    ).select_related("course__teacher")
-                )
-                # print(enrollments)
-                enrolled_courses = [course_record_to_domain(e.course) for e in enrollments]
-                # print(enrolled_courses)
-
-                # Create domain Student object with new enrolled_courses
-                student_domain_obj = Student(
-                    student_id=student_record.student_id,
-                    name=student_record.name,
-                    department=student_record.department,
-                    grade=student_record.grade,
-                    enrolled_courses=enrolled_courses,
-                )
-
-            except StudentRecord.DoesNotExist:
-                student_domain_obj = None
+        student_domain_obj = self._get_student_domain()  # Reused logic
 
         # STEP 3: Extract filter params from request.GET
         min_rating = self.request.GET.get('min_rating')
@@ -178,15 +186,15 @@ class SearchView(MobileAwareView):
 
         # Parse time slot grid selection from request (format: "1_3,2_5")
         selected_slots_str = self.request.GET.get('selected_slots', '')
+
         selected_slots = []
         if selected_slots_str:
             for slot_pair in selected_slots_str.split(','):
                 if slot_pair:
                     day, period = map(int, slot_pair.split('_'))
                     selected_slots.append(TimeSlot(day=day+1, period=period))
-
-        # print(selected_slots)
         # STEP 4: Build strategies based on requested filters
+        print(selected_slots)
         strategies = []
 
         if self.request.GET.get('no_conflict'):
@@ -307,23 +315,67 @@ class SearchView(MobileAwareView):
             },
         ]
 
+        # In views.py
+        results = facade.search(all_courses, search_context)
+        # print(f"DEBUG: All: {len(all_courses)}, Results: {len(results)}, Slots: {selected_slots}")
+
         return context
 
 
-class NLSearchView(MobileAwareView):
-    """UC-2: natural-language search."""
+class NLSearchView(BaseCourseView):
+    """UC-2: natural-language search implementation."""
 
     template_name = "courses/search_nl.html"
 
     def get_context_data(self, **kwargs):
-        """Natural language search — to be implemented.
-
-        TODO: UC-2 Implementation
-        - Parse natural language query from request.GET.get('q')
-        - Use NLQueryFilter to extract filter parameters
-        - Run SearchView logic with extracted filters
-        - Return context with results and original query
+        """
+        Flow:
+        1. Capture raw query 'q'
+        2. Use MLService to adapt raw string into structured filters (Adapter Pattern)
+        3. Build SearchContext with extracted parameters
+        4. Execute search via SearchFacade using a chain of strategies (Strategy Pattern)
         """
         context = super().get_context_data(**kwargs)
-        # TODO: Implement UC-2 NL search
+        query = self.request.GET.get('q', '')
+
+        # STEP 1: Get the domain student (Reused from BaseCourseView)
+        student_domain_obj = self._get_student_domain()
+
+        # STEP 3: Setup SearchContext
+        # We merge the AI-parsed filters into the context extras
+        search_context = SearchContext(
+            student=student_domain_obj,
+            extras={'query_string': query}
+        )
+
+        # STEP 4: Build Strategy Chain
+        # We use a chain of strategies. Even though the ML has 'spotted' the values,
+        # we let the specialized Filter classes handle the actual course matching.
+        strategies = [
+            NLQueryCommand(),
+            ConflictFilter(),     # Always apply conflict check if student is logged in
+            DepartmentFilter(),   # Handles '資工系', '通識'
+            CreditsFilter(),      # Handles '3學分', '兩學分'
+            RatingFilter(),       # Handles '評價4'
+            TimeSlotGridFilter(),
+            CategoryFilter()
+
+        ]
+
+        # STEP 5: Run the search
+        facade = SearchFacade(strategies=strategies)
+        all_course_records = CourseRecord.objects.all()
+        all_courses = [course_record_to_domain(r) for r in all_course_records]
+
+        results = facade.search(all_courses, search_context)
+
+        # STEP 6: Prepare context for template
+        context['query'] = query
+        context['results_cards'] = [course_to_card_dict(c) for c in results]
+        context['total_count'] = len(results)
+        context['parsed_filters'] = search_context.extras
+
+        # Re-include student data for the navbar/personalized UI
+        context['student'] = student_domain_obj
+
         return context

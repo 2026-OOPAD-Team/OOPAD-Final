@@ -14,6 +14,8 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from .mlservice import MLService
+
 if TYPE_CHECKING:
     from domain.core.course import BaseCourse
     from domain.core.student import Student
@@ -67,25 +69,57 @@ class ConflictFilter(FilterStrategy):
                 result.append(c)
         return result
 
-
 class TimeSlotGridFilter(FilterStrategy):
-    """UC-1: Keep only courses matching selected time slots."""
+    """
+    UC-1 & UC-2: Unified Time Filter.
+    Handles manual grid clicks and AI-extracted ranges (e.g., Friday Afternoon).
+    """
+    def apply(self, courses: list[BaseCourse], context: SearchContext) -> list[BaseCourse]:
+        # 1. Safely retrieve parameters from the Adapter (MLService)
+        target_day = context.extras.get("day")
+        target_periods = context.extras.get("periods")
+        # Support UC-1 manual grid selection if present
+        selected_slots = context.extras.get('selected_slots', [])
 
-    def apply(
-        self, courses: list[BaseCourse], context: SearchContext
-    ) -> list[BaseCourse]:
-        """Filter by selected time slots from grid."""
-        selected_slots = context.extras.get("selected_slots", [])
-        if not selected_slots:
+        # If no time filters are provided, return all courses
+        if target_day is None and not selected_slots:
             return courses
 
-        selected_set = {(slot.day, slot.period) for slot in selected_slots}
-        result = []
-        for c in courses:
-            if any((slot.day, slot.period) in selected_set for slot in c.timeslots):
-                result.append(c)
-        return result
+        filtered_results = []
+        for course in courses:
+            # Check for UC-2 AI extracted criteria
+            if target_day is not None:
+                # Normalize periods into a list for consistent 'in' checking
+                if isinstance(target_periods, (list, tuple)):
+                    check_periods = target_periods
+                else:
+                    check_periods = [target_periods]
 
+                # A course matches if ANY of its slots match the requested day and period
+                match = any(
+                    slot.day == target_day and (not target_periods or slot.period in check_periods)
+                    for slot in course.timeslots
+                )
+                if match:
+                    filtered_results.append(course)
+                    continue # Move to next course once a match is found
+
+            # Check for UC-1 Manual Grid selection (e.g., [{'d': 1, 'p': 1}])
+            if selected_slots:
+                course_slots = {(s.day, s.period) for s in course.timeslots}
+
+                # FIX: Handle objects (from SearchView) vs Dicts (from potential API/ML)
+                selected_set = set()
+                for s in selected_slots:
+                    if hasattr(s, 'day'): # It's a TimeSlot object
+                        selected_set.add((s.day, s.period))
+                    elif isinstance(s, dict): # It's a dictionary
+                        selected_set.add((s.get('d'), s.get('p')))
+
+                if course_slots & selected_set:
+                    filtered_results.append(course)
+
+        return filtered_results
 
 class RatingFilter(FilterStrategy):
     """Filter courses by minimum average rating."""
@@ -190,5 +224,47 @@ class CreditsFilter(FilterStrategy):
         return result
 
 
+class CategoryFilter(FilterStrategy):
+    """
+    UC-1 & UC-2 Category Filtering.
+    Filters courses based on whether they are Required, Elective, or General Education.
+    """
+    def apply(self, courses: list[BaseCourse], context: SearchContext) -> list[BaseCourse]:
+        # Safely retrieve the extracted category (required, elective, or general)
+        category = context.extras.get("category")
+
+        # If no category is requested, pass through all courses
+        if not category:
+            return courses
+
+        target = category.lower()
+        result = []
+
+        # Inside CategoryFilter.apply
+        for c in courses:
+        # 1. Extract domain properties into clear variables
+            is_req = c.category_label()=='必修'
+            is_gen_ed = (c.category_label() == '通識')
+
+            # 2. Define match conditions (keeps logic readable and short)
+            match_gen = (target == 'general' and is_gen_ed)
+            match_req = (target == 'required' and is_req)
+            match_elec = (target == 'elective' and not is_req and not is_gen_ed)
+
+            # 3. Apply the simplified check
+            if match_gen or match_req or match_elec:
+                result.append(c)
+
+        return result
+
+
 class NLQueryCommand(FilterStrategy):
-    """Pass"""
+    def apply(self, courses, context):
+        query = context.extras.get('query_string')
+        if query:
+            # Delegate heavy lifting to MLService [cite: 596, 628]
+            extracted = MLService.extract_params(query)
+            context.extras.update(extracted)
+        print(f'After nlq the lenth of course is still {len(courses)}')
+        print(f'Context after NLQ : {context}')
+        return courses
