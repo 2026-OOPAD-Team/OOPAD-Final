@@ -17,15 +17,17 @@
     <div class="flex items-start justify-between gap-6 flex-wrap">
       <div class="flex-1 min-w-0">
         <div class="flex items-center gap-2 mb-1">
-          <span class="text-xs font-mono" style="color: var(--text-muted)">CSIE2110</span>
-          <span class="badge">必修</span>
-          <span class="badge badge-aplus">A+ 42%</span>
+          <span class="text-xs font-mono" style="color: var(--text-muted)">{{ course.code }}</span>
+          <span class="badge">{{ course.category_label }}</span>
+          {% if course.get_grade_dist %}
+          <span class="badge badge-aplus">A+ {{ course.get_grade_dist.a_plus_pct|floatformat:0 }}%</span>
+          {% endif %}
         </div>
-        <h1 class="text-[26px] font-bold tracking-tight">資料結構</h1>
-        <p class="text-sm mt-1" style="color: var(--text-muted)">張文宏 教授 · 3 學分 · 公館校區 S101</p>
+        <h1 class="text-[26px] font-bold tracking-tight">{{ course.name }}</h1>
+        <p class="text-sm mt-1" style="color: var(--text-muted)">{{ course.teacher.name }} {{ course.teacher.title }} · {{ course.credits }} 學分 · {{ course_record.classroom|default:"教室未定" }}</p>
         <div class="flex items-center gap-4 mt-3 text-sm">
-          <span class="inline-flex items-center gap-1.5"><span style="color: var(--accent-500)" id="cal-icon"></span>週二 3–4 節、週四 3–4 節</span>
-          <span class="inline-flex items-center gap-1.5"><span style="color: var(--text-muted)" id="user-icon"></span>78 / 80 人</span>
+          <span class="inline-flex items-center gap-1.5"><span style="color: var(--accent-500)" id="cal-icon"></span>{{ timeslots_display|default:"時段未定" }}</span>
+          <span class="inline-flex items-center gap-1.5"><span style="color: var(--text-muted)" id="user-icon"></span>{{ enrolled_count }} / {{ course_record.capacity|default:"--" }} 人</span>
         </div>
       </div>
 
@@ -36,6 +38,7 @@
         </div>
         <div class="flex items-center gap-2">
           <button class="btn btn-secondary btn-sm">加入候選</button>
+          <button type="button" id="open-petition-btn" class="btn btn-secondary btn-sm">生成加簽信</button>
           <button class="btn btn-primary btn-sm hot" data-hot="add-review">
             <span id="plus-icon"></span>我要評分
           </button>
@@ -95,10 +98,18 @@
     </aside>
   </div>
 </div>
+{% include "reviews/components/petition_modal.html" %}
 {% endblock %}
 {% block extra_scripts %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="{% static 'js/mock-data.js' %}"></script>
+<script src="{% static 'js/petition.js' %}"></script>
+{# Petition config rendered via Django's ``json_script`` filter — it
+   HTML-escapes the JSON safely for ``<script type="application/json">``.
+   The previous ``escapejs`` implementation was wrong: ``escapejs`` is
+   for JS-string contexts, not JSON, and could produce invalid JSON for
+   strings containing backslash or curly braces. #}
+{{ petition_config|json_script:"petition-config" }}
 <script>
 document.getElementById('back-icon').innerHTML = window.icon('chevLeft','w-3.5 h-3.5');
 document.getElementById('cal-icon').innerHTML = window.icon('cal','w-4 h-4');
