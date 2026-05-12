@@ -13,10 +13,12 @@ from apps.core.views import MobileAwareView
 from domain.core.student import Student
 from domain.core.timeslot import TimeSlot
 from domain.search.filter_strategy import (
+    CategoryFilter,
     ConflictFilter,
     CreditsFilter,
     DepartmentFilter,
     GradeDistFilter,
+    NLQueryCommand,
     RatingFilter,
     SearchContext,
     TimeSlotGridFilter,
@@ -101,12 +103,78 @@ def course_to_card_dict(course, *, capacity: int = 0, enrolled: int = 0) -> dict
     }
 
 
+def _annotated_courses_with_stats():
+    """Return all CourseRecords with live enrollment count annotated.
+
+    Builds a {code: {capacity, enrolled}} dict alongside the domain course
+    list so cards can show real numbers instead of placeholders.
+    """
+    records = (
+        CourseRecord.objects
+        .select_related("teacher")
+        .annotate(
+            live_enrolled=Count(
+                "enrollments",
+                filter=Q(enrollments__status__in=[
+                    StudentCourseEnrollmentRecord.Status.PLANNED,
+                    StudentCourseEnrollmentRecord.Status.ENROLLED,
+                ]),
+            ),
+        )
+    )
+    domain_courses = [course_record_to_domain(r) for r in records]
+    stats = {
+        r.code: {"capacity": r.capacity, "enrolled": r.live_enrolled}
+        for r in records
+    }
+    return domain_courses, stats
+
+
 class HomeView(MobileAwareView):
     """P0 home / dashboard."""
     template_name = "courses/home.html"
 
 
-class SearchView(MobileAwareView):
+class BaseCourseView(MobileAwareView):
+    """Shared logic between UC-1 SearchView and UC-2 NLSearchView."""
+
+    def _get_student_domain(self) -> Student | None:
+        """Hydrate the logged-in student into a domain object with enrollments.
+
+        Returns None if there is no authenticated user or no matching
+        ``StudentRecord``. Pulls PLANNED + ENROLLED courses so conflict
+        checks cover both confirmed and draft picks.
+        """
+        if not self.request.user.is_authenticated:
+            return None
+
+        try:
+            student_record = StudentRecord.objects.get(
+                student_id=self.request.user.username,
+            )
+        except StudentRecord.DoesNotExist:
+            return None
+
+        enrollments = (
+            StudentCourseEnrollmentRecord.objects.filter(
+                student=student_record,
+                status__in=[
+                    StudentCourseEnrollmentRecord.Status.PLANNED,
+                    StudentCourseEnrollmentRecord.Status.ENROLLED,
+                ],
+            ).select_related("course__teacher")
+        )
+        enrolled_courses = [course_record_to_domain(e.course) for e in enrollments]
+        return Student(
+            student_id=student_record.student_id,
+            name=student_record.name,
+            department=student_record.department,
+            grade=student_record.grade,
+            enrolled_courses=enrolled_courses,
+        )
+
+
+class SearchView(BaseCourseView):
     """UC-1: course search with TimeSlot Grid + filters."""
     template_name = "courses/search.html"
 
@@ -124,76 +192,22 @@ class SearchView(MobileAwareView):
         """
         context = super().get_context_data(**kwargs)
 
-        # STEP 1: Fetch all courses from DB and convert to domain objects.
-        # Annotate with live enrollment count (PLANNED + ENROLLED rows) so
-        # the cards can show real "enrolled / capacity" instead of placeholders.
-        all_course_records = (
-            CourseRecord.objects
-            .select_related("teacher")
-            .annotate(
-                live_enrolled=Count(
-                    "enrollments",
-                    filter=Q(enrollments__status__in=[
-                        StudentCourseEnrollmentRecord.Status.PLANNED,
-                        StudentCourseEnrollmentRecord.Status.ENROLLED,
-                    ]),
-                ),
-            )
-        )
-        all_courses = [course_record_to_domain(r) for r in all_course_records]
-        course_stats = {
-            r.code: {"capacity": r.capacity, "enrolled": r.live_enrolled}
-            for r in all_course_records
-        }
+        # STEP 1: Fetch all courses + per-course enrollment stats.
+        all_courses, course_stats = _annotated_courses_with_stats()
 
-        # STEP 2: Resolve the logged-in student (if any).
-        # We pull both PLANNED and ENROLLED rows so conflict checking covers
-        # courses the student already plans to take this semester, not just
-        # the ones they're actively attending.
-        student_domain_obj = None
-        if self.request.user.is_authenticated:
-            try:
-                student_record = StudentRecord.objects.get(
-                    student_id=self.request.user.username
-                )
-            except StudentRecord.DoesNotExist:
-                student_record = None
+        # STEP 2: Resolve the logged-in student into a domain object.
+        student_domain_obj = self._get_student_domain()
 
-            if student_record is not None:
-                enrollments = (
-                    StudentCourseEnrollmentRecord.objects
-                    .filter(
-                        student=student_record,
-                        status__in=[
-                            StudentCourseEnrollmentRecord.Status.PLANNED,
-                            StudentCourseEnrollmentRecord.Status.ENROLLED,
-                        ],
-                    )
-                    .select_related("course__teacher")
-                )
-                enrolled_courses = [
-                    course_record_to_domain(e.course) for e in enrollments
-                ]
-                student_domain_obj = Student(
-                    student_id=student_record.student_id,
-                    name=student_record.name,
-                    department=student_record.department,
-                    grade=student_record.grade,
-                    enrolled_courses=enrolled_courses,
-                )
-
-        # STEP 3: Extract filter params from request.GET
+        # STEP 3: Extract filter params from request.GET.
         min_rating = self.request.GET.get('min_rating')
         min_a_plus_pct = self.request.GET.get('min_a_plus_pct')
-
-        # Extract department filters if provided
         selected_department = self.request.GET.get('department')
         selected_credits = self.request.GET.get('credits')
         max_workload = self.request.GET.get('max_workload')
 
         # Parse time slot grid selection from request (format: "1_3,2_5").
-        # Front-end grid sends 0-indexed day, back-end TimeSlot uses 1-indexed
-        # (Mon=1..Fri=5) → adjust here.
+        # Front-end grid sends 0-indexed day; back-end TimeSlot uses 1-indexed
+        # (Mon=1..Fri=5) → +1 here.
         selected_slots_str = self.request.GET.get('selected_slots', '')
         selected_slots = []
         if selected_slots_str:
@@ -202,7 +216,7 @@ class SearchView(MobileAwareView):
                     day, period = map(int, slot_pair.split('_'))
                     selected_slots.append(TimeSlot(day=day + 1, period=period))
 
-        # STEP 4: Build strategies based on requested filters
+        # STEP 4: Build strategies based on requested filters.
         strategies = []
 
         if self.request.GET.get('no_conflict'):
@@ -328,20 +342,58 @@ class SearchView(MobileAwareView):
         return context
 
 
-class NLSearchView(MobileAwareView):
-    """UC-2: natural-language search."""
+class NLSearchView(BaseCourseView):
+    """UC-2: natural-language search implementation."""
 
     template_name = "courses/search_nl.html"
 
     def get_context_data(self, **kwargs):
-        """Natural language search — to be implemented.
-
-        TODO: UC-2 Implementation
-        - Parse natural language query from request.GET.get('q')
-        - Use NLQueryFilter to extract filter parameters
-        - Run SearchView logic with extracted filters
-        - Return context with results and original query
+        """
+        Flow:
+        1. Capture raw query 'q'
+        2. Use MLService to adapt raw string into structured filters (Adapter Pattern)
+        3. Build SearchContext with extracted parameters
+        4. Execute search via SearchFacade using a chain of strategies (Strategy Pattern)
         """
         context = super().get_context_data(**kwargs)
-        # TODO: Implement UC-2 NL search
+        query = self.request.GET.get('q', '')
+
+        # STEP 1: Get the domain student (Reused from BaseCourseView)
+        student_domain_obj = self._get_student_domain()
+
+        # STEP 3: Setup SearchContext
+        # We merge the AI-parsed filters into the context extras
+        search_context = SearchContext(
+            student=student_domain_obj,
+            extras={'query_string': query}
+        )
+
+        # STEP 4: Build Strategy Chain
+        # We use a chain of strategies. Even though the ML has 'spotted' the values,
+        # we let the specialized Filter classes handle the actual course matching.
+        strategies = [
+            NLQueryCommand(),
+            ConflictFilter(),     # Always apply conflict check if student is logged in
+            DepartmentFilter(),   # Handles '資工系', '通識'
+            CreditsFilter(),      # Handles '3學分', '兩學分'
+            RatingFilter(),       # Handles '評價4'
+            TimeSlotGridFilter(),
+            CategoryFilter()
+
+        ]
+
+        # STEP 5: Run the search.
+        facade = SearchFacade(strategies=strategies)
+        all_courses, course_stats = _annotated_courses_with_stats()
+        results = facade.search(all_courses, search_context)
+
+        # STEP 6: Prepare context for template.
+        context['query'] = query
+        context['results_cards'] = [
+            course_to_card_dict(c, **course_stats.get(c.code, {})) for c in results
+        ]
+        context['total_count'] = len(results)
+        context['parsed_filters'] = search_context.extras
+        context['student'] = student_domain_obj
+
         return context

@@ -33,3 +33,6 @@ staticfiles/
 .docs-local/
 .design-fetch/
 frontend/.design-canvas.state.json
+
+# Claude Code worktrees
+.claude/
