@@ -1,10 +1,23 @@
-"""Group E views (placeholder)."""
+"""Group E views.
+
+Owner: 黃以謙 + 張呈義 (UC-15 petition email)
+"""
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 from django.shortcuts import get_object_or_404
 
 from apps.core.models import CourseRecord, StudentRecord
-from apps.core.services import course_record_to_domain, student_record_to_domain
+from apps.core.services import course_record_to_domain
 from apps.core.views import MobileAwareView
 from domain.tools.email_template import EmailTemplateGenerator
+
+if TYPE_CHECKING:
+    from django.http import HttpRequest
+
+
+_DAY_LABELS = {1: "一", 2: "二", 3: "三", 4: "四", 5: "五", 6: "六", 7: "日"}
 
 
 class ReviewsFeedView(MobileAwareView):
@@ -19,61 +32,101 @@ class WriteReviewView(MobileAwareView):
     template_name = "reviews/write.html"
 
 
+def _resolve_student(request: HttpRequest) -> StudentRecord | None:
+    """Pick the StudentRecord that drives the UC-15 prefill.
+
+    Auth users are looked up by ``username == student_id``; otherwise the
+    first student in the DB so the petition modal still has a working
+    pre-fill in the demo flow.
+    """
+    if request.user.is_authenticated:
+        try:
+            return StudentRecord.objects.get(student_id=request.user.username)
+        except StudentRecord.DoesNotExist:
+            pass
+    return StudentRecord.objects.order_by("id").first()
+
+
+def _timeslots_display(course) -> str:
+    if not course.timeslots:
+        return ""
+    return "、".join(
+        f"週{_DAY_LABELS.get(slot.day, slot.day)} 第 {slot.period} 節"
+        for slot in course.timeslots
+    )
+
+
 class CourseDetailView(MobileAwareView):
-    """P15: course review detail + UC-15 integrated.
+    """P15: course review detail + UC-15 petition email modal.
 
     Owner: 黃以謙 + 張呈義
     """
+
     template_name = "reviews/course_detail.html"
 
     def get_context_data(self, **kwargs) -> dict:
         context = super().get_context_data(**kwargs)
-        code = kwargs.get("course_code")
-
-        # 爬蟲開發中的過渡方案：直接使用與前端一致的 Mock 資料
-        MOCK_COURSES = {
-            "CSIE4130": {"name": "人工智慧", "teacher": "李教授", "email": "lee@ntnu.edu.tw"},
-            "CSIE3110": {"name": "作業系統", "teacher": "林教授", "email": "lin@ntnu.edu.tw"},
-            "MATH2030": {"name": "機率論", "teacher": "范老師", "email": "fan@ntnu.edu.tw"},
-            "CSIE3220": {"name": "計算機網路", "teacher": "吳教授", "email": "wu@ntnu.edu.tw"},
-        }
-
-        mock = MOCK_COURSES.get(
-            code,
-            {"name": f"課程 {code}", "teacher": "授課教授", "email": "teacher@ntnu.edu.tw"}
+        course_record = get_object_or_404(
+            CourseRecord.objects.select_related("teacher"),
+            code=kwargs["course_code"],
         )
+        course = course_record_to_domain(course_record)
 
-        # 封裝成 Domain 樣式物件，確保 Template 不必改動
-        course = type('MockCourse', (), {
-            'code': code,
-            'name': mock["name"],
-            'teacher': type('MockTeacher', (), {
-                'name': mock["teacher"],
-                'full_label': mock["teacher"],
-                'email': mock["email"]
-            })(),
-            'category_label': '專業課程',
-            'credits': 3,
-            'location': '公館校區',
-            'timeslots_display': '時間詳見課表',
-            'enrolled_count': 88,
-            'capacity': 100,
-            'requires_signature': True,
-            'get_grade_dist': lambda: {'a_plus_pct': 35}
-        })()
+        # Live enrollment count (PLANNED + ENROLLED) for the "X / capacity"
+        # display on the card.
+        from apps.core.models import StudentCourseEnrollmentRecord  # noqa: PLC0415
+        enrolled_count = course_record.enrollments.filter(
+            status__in=[
+                StudentCourseEnrollmentRecord.Status.PLANNED,
+                StudentCourseEnrollmentRecord.Status.ENROLLED,
+            ],
+        ).count()
 
-        # 預設學生資訊
-        student = {
-            'name': '測試學生',
-            'student_id': '41143204s',
-            'department': '資工系'
+        student_record = _resolve_student(self.request)
+        student_dict = {
+            "name": student_record.name if student_record else "",
+            "student_id": student_record.student_id if student_record else "",
+            "department": student_record.department if student_record else "",
         }
 
         generator = EmailTemplateGenerator()
+        templates = [
+            {"name": tpl.name, "subject": tpl.subject, "body": tpl.body}
+            for tpl in generator.get_predefined_templates()
+        ]
+
+        petition_config = {
+            "modalId": "petitionModal",
+            "openBtnId": "open-petition-btn",
+            "editorId": "email-body-editor",
+            "charCountId": "char-count",
+            "copyBtnId": "copy-petition-btn",
+            "sendBtnId": "send-petition-btn",
+            "tabClass": ".template-tab",
+            "maxChars": generator.MAX_CHARS,
+            "data": {
+                "teacherEmail": course.teacher.email,
+                "teacherName": course.teacher.name,
+                "courseName": course.name,
+                "courseCode": course.code,
+                "studentName": student_dict["name"] or "[您的姓名]",
+                "studentId": student_dict["student_id"] or "[您的學號]",
+                "studentDept": student_dict["department"] or "[您的系所]",
+            },
+        }
+
         context.update({
-            'course': course,
-            'templates': generator.get_predefined_templates(),
-            'student': student,
-            'max_chars': generator.MAX_CHARS
+            "course": course,
+            "course_record": course_record,
+            "timeslots_display": _timeslots_display(course),
+            "enrolled_count": enrolled_count,
+            "templates": templates,
+            "student": student_dict,
+            "max_chars": generator.MAX_CHARS,
+            # Rendered in the template via the ``json_script`` filter — that
+            # filter HTML-escapes the JSON for safe embedding inside
+            # ``<script type="application/json">`` (it handles ``</script>``
+            # injection, backslashes, ``<``, ``>``, ``&`` correctly).
+            "petition_config": petition_config,
         })
         return context
