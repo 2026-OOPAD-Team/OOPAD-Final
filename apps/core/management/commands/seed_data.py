@@ -12,6 +12,7 @@ from __future__ import annotations
 from django.core.management.base import BaseCommand, CommandParser
 
 from apps.core.models import CourseRecord, StudentRecord, TeacherRecord
+from apps.reviews.models import GradeDistributionRecord, ReviewRecord
 
 # 10 teachers — NTNU CSIE faculty + a few from MATH / GE.
 TEACHERS: list[dict] = [
@@ -271,6 +272,111 @@ STUDENTS: list[dict] = [
 ]
 
 
+# Historical grade distributions per course-year. Drives UC-12 (成績分佈)
+# and the A+ rate badge on UC-1 search cards / UC-15 detail page.
+# Rates sum to 1.0 per row.
+GRADE_DISTRIBUTIONS: list[dict] = [
+    # 資料結構 — 大二必修，給分嚴
+    {"code": "CSIE2030", "year": "113-1", "a_plus": 0.18, "a": 0.32, "b": 0.34, "c_lower": 0.16},
+    {"code": "CSIE2030", "year": "112-2", "a_plus": 0.15, "a": 0.30, "b": 0.38, "c_lower": 0.17},
+    {"code": "CSIE2030", "year": "112-1", "a_plus": 0.22, "a": 0.28, "b": 0.36, "c_lower": 0.14},
+    # 演算法概論 — 給分中等
+    {"code": "CSIE3210", "year": "113-1", "a_plus": 0.25, "a": 0.35, "b": 0.30, "c_lower": 0.10},
+    {"code": "CSIE3210", "year": "112-2", "a_plus": 0.20, "a": 0.40, "b": 0.28, "c_lower": 0.12},
+    # 作業系統 — 給分中等偏嚴
+    {"code": "CSIE3220", "year": "113-1", "a_plus": 0.20, "a": 0.30, "b": 0.34, "c_lower": 0.16},
+    # 機器學習導論 — 高分課
+    {"code": "CSIE4010", "year": "113-1", "a_plus": 0.42, "a": 0.36, "b": 0.18, "c_lower": 0.04},
+    {"code": "CSIE4010", "year": "112-2", "a_plus": 0.38, "a": 0.40, "b": 0.18, "c_lower": 0.04},
+    # 人工智慧
+    {"code": "CSIE4070", "year": "113-1", "a_plus": 0.35, "a": 0.40, "b": 0.20, "c_lower": 0.05},
+    # 通識普遍給分高
+    {"code": "GETW1101", "year": "113-1", "a_plus": 0.55, "a": 0.35, "b": 0.08, "c_lower": 0.02},
+    {"code": "GETW1102", "year": "113-1", "a_plus": 0.48, "a": 0.38, "b": 0.10, "c_lower": 0.04},
+    # 微積分 — 大一最辛苦
+    {"code": "MATH2010", "year": "113-1", "a_plus": 0.10, "a": 0.22, "b": 0.40, "c_lower": 0.28},
+    {"code": "MATH2010", "year": "112-2", "a_plus": 0.08, "a": 0.24, "b": 0.42, "c_lower": 0.26},
+]
+
+
+# 4 維評分樣本（teaching_quality / content_depth / workload / grading_sweetness 每維 0–5）。
+# rating = 綜合分（也是 0–5），給 UC-11 多維度評分 + UC-13 結構化心得用。
+REVIEWS: list[dict] = [
+    {
+        "code": "CSIE2030", "semester": "113-1", "rating": 4, "teach": 5, "content": 5,
+        "workload": 4, "grading": 3,
+        "body": "張教授講解清楚，重點分明，但作業量偏多，要花不少時間練習。",
+        "helpful": 24, "created_label": "2 週前",
+    },
+    {
+        "code": "CSIE2030", "semester": "112-2", "rating": 5, "teach": 5, "content": 5,
+        "workload": 4, "grading": 4,
+        "body": "扎實的資結課，教授會帶大家從零實作。心得：先把 lab 寫完，期中考會穩。",
+        "helpful": 38, "created_label": "上學期",
+    },
+    {
+        "code": "CSIE2030", "semester": "113-1", "rating": 3, "teach": 4, "content": 4,
+        "workload": 5, "grading": 2,
+        "body": "課程內容OK，但給分偏嚴，期末考一題沒寫到就掉一個 grade。",
+        "helpful": 12, "created_label": "1 個月前",
+    },
+    {
+        "code": "CSIE3210", "semester": "113-1", "rating": 5, "teach": 5, "content": 5,
+        "workload": 3, "grading": 4,
+        "body": "陳老師最強的演算法課，作業有挑戰性但不會太痛苦。推薦。",
+        "helpful": 45, "created_label": "3 週前",
+    },
+    {
+        "code": "CSIE3210", "semester": "112-2", "rating": 4, "teach": 4, "content": 5,
+        "workload": 4, "grading": 4,
+        "body": "上課速度快，要自己跟著 textbook 預習。考試重觀念。",
+        "helpful": 21, "created_label": "上學期",
+    },
+    {
+        "code": "CSIE3220", "semester": "113-1", "rating": 4, "teach": 4, "content": 4,
+        "workload": 4, "grading": 3,
+        "body": "OS 內容硬，但黃老師會引導實作 xv6 lab，學完很有成就感。",
+        "helpful": 18, "created_label": "5 天前",
+    },
+    {
+        "code": "CSIE4010", "semester": "113-1", "rating": 5, "teach": 5, "content": 5,
+        "workload": 3, "grading": 5,
+        "body": "林老師的 ML 課，教材清楚、給分甜，必修等級的選修。",
+        "helpful": 52, "created_label": "1 週前",
+    },
+    {
+        "code": "CSIE4010", "semester": "112-2", "rating": 5, "teach": 5, "content": 4,
+        "workload": 2, "grading": 5,
+        "body": "輕鬆拿 A+ 的好課，但內容偏入門，想深入要自己看 paper。",
+        "helpful": 30, "created_label": "上學期",
+    },
+    {
+        "code": "CSIE4070", "semester": "113-1", "rating": 4, "teach": 4, "content": 5,
+        "workload": 4, "grading": 4,
+        "body": "AI 廣度夠，期末小組 project 要花一兩週做。",
+        "helpful": 26, "created_label": "2 週前",
+    },
+    {
+        "code": "MATH2010", "semester": "113-1", "rating": 3, "teach": 4, "content": 5,
+        "workload": 5, "grading": 2,
+        "body": "微積分基本盤，老師教得不錯但給分硬，作業多、考試也多。",
+        "helpful": 15, "created_label": "3 週前",
+    },
+    {
+        "code": "GETW1101", "semester": "113-1", "rating": 5, "teach": 4, "content": 3,
+        "workload": 1, "grading": 5,
+        "body": "輕鬆通識，蔡老師人很好，期末交一份報告就過。",
+        "helpful": 41, "created_label": "1 週前",
+    },
+    {
+        "code": "GETW1102", "semester": "113-1", "rating": 4, "teach": 4, "content": 4,
+        "workload": 2, "grading": 4,
+        "body": "想了解台灣文學的可以選，老師有時候很愛聊個人故事。",
+        "helpful": 22, "created_label": "2 週前",
+    },
+]
+
+
 class Command(BaseCommand):
     help = "Seed the local DB with realistic NTNU CSIE sample data (idempotent)."
 
@@ -286,26 +392,35 @@ class Command(BaseCommand):
             n_courses = CourseRecord.objects.count()
             n_teachers = TeacherRecord.objects.count()
             n_students = StudentRecord.objects.count()
+            n_reviews = ReviewRecord.objects.count()
+            n_grades = GradeDistributionRecord.objects.count()
+            ReviewRecord.objects.all().delete()
+            GradeDistributionRecord.objects.all().delete()
             CourseRecord.objects.all().delete()
             TeacherRecord.objects.all().delete()
             StudentRecord.objects.all().delete()
             self.stdout.write(
                 self.style.WARNING(
                     f"Reset: removed {n_courses} courses, "
-                    f"{n_teachers} teachers, {n_students} students."
+                    f"{n_teachers} teachers, {n_students} students, "
+                    f"{n_reviews} reviews, {n_grades} grade rows."
                 )
             )
 
         teacher_lookup = self._seed_teachers()
-        self._seed_courses(teacher_lookup)
+        course_lookup = self._seed_courses(teacher_lookup)
         self._seed_students()
+        self._seed_grade_distributions(course_lookup)
+        self._seed_reviews(course_lookup)
 
         self.stdout.write(
             self.style.SUCCESS(
                 f"Seed complete: "
                 f"{TeacherRecord.objects.count()} teachers, "
                 f"{CourseRecord.objects.count()} courses, "
-                f"{StudentRecord.objects.count()} students."
+                f"{StudentRecord.objects.count()} students, "
+                f"{ReviewRecord.objects.count()} reviews, "
+                f"{GradeDistributionRecord.objects.count()} grade rows."
             )
         )
 
@@ -329,11 +444,14 @@ class Command(BaseCommand):
         )
         return lookup
 
-    def _seed_courses(self, teacher_lookup: dict[str, TeacherRecord]) -> None:
+    def _seed_courses(
+        self, teacher_lookup: dict[str, TeacherRecord],
+    ) -> dict[str, CourseRecord]:
         created_count = 0
+        lookup: dict[str, CourseRecord] = {}
         for data in COURSES:
             teacher = teacher_lookup[data["teacher_email"]]
-            _, created = CourseRecord.objects.update_or_create(
+            record, created = CourseRecord.objects.update_or_create(
                 code=data["code"],
                 defaults={
                     "name": data["name"],
@@ -344,11 +462,13 @@ class Command(BaseCommand):
                     "timeslots": data["slots"],
                 },
             )
+            lookup[data["code"]] = record
             if created:
                 created_count += 1
         self.stdout.write(
             f"  courses: {created_count} created, {len(COURSES) - created_count} updated"
         )
+        return lookup
 
     def _seed_students(self) -> None:
         created_count = 0
@@ -365,4 +485,60 @@ class Command(BaseCommand):
                 created_count += 1
         self.stdout.write(
             f"  students: {created_count} created, {len(STUDENTS) - created_count} updated"
+        )
+
+    def _seed_grade_distributions(
+        self, course_lookup: dict[str, CourseRecord],
+    ) -> None:
+        created_count = 0
+        for data in GRADE_DISTRIBUTIONS:
+            course = course_lookup.get(data["code"])
+            if course is None:
+                continue
+            _, created = GradeDistributionRecord.objects.update_or_create(
+                course=course,
+                year=data["year"],
+                defaults={
+                    "a_plus_rate": data["a_plus"],
+                    "a_rate": data["a"],
+                    "b_rate": data["b"],
+                    "c_or_lower_rate": data["c_lower"],
+                },
+            )
+            if created:
+                created_count += 1
+        self.stdout.write(
+            f"  grade distributions: {created_count} created, "
+            f"{len(GRADE_DISTRIBUTIONS) - created_count} updated"
+        )
+
+    def _seed_reviews(
+        self, course_lookup: dict[str, CourseRecord],
+    ) -> None:
+        # Reviews are content (not identity); re-seeding should not duplicate
+        # rows. Use (course, semester, body) as the natural key.
+        created_count = 0
+        for data in REVIEWS:
+            course = course_lookup.get(data["code"])
+            if course is None:
+                continue
+            _, created = ReviewRecord.objects.update_or_create(
+                course=course,
+                semester=data["semester"],
+                body=data["body"],
+                defaults={
+                    "rating": data["rating"],
+                    "teaching_quality": data["teach"],
+                    "content_depth": data["content"],
+                    "workload": data["workload"],
+                    "grading_sweetness": data["grading"],
+                    "helpful": data["helpful"],
+                    "created_label": data["created_label"],
+                    "is_anonymous": True,
+                },
+            )
+            if created:
+                created_count += 1
+        self.stdout.write(
+            f"  reviews: {created_count} created, {len(REVIEWS) - created_count} updated"
         )
