@@ -5,6 +5,8 @@ description = "NTNU Smart Course Scheduling System (CSC0005 OOAD final project)"
 requires-python = ">=3.12"
 dependencies = [
     "django>=5.0,<6.0",
+    "jieba>=0.42.1",
+    "keybert>=0.9.0",
     "psycopg[binary]>=3.2",
     "python-dotenv>=1.0",
 ]
@@ -19,6 +21,9 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
+filterwarnings = [
+    "ignore:pkg_resources is deprecated:UserWarning",
+]
 DJANGO_SETTINGS_MODULE = "config.settings.test"
 python_files = ["test_*.py"]
 addopts = "-ra --strict-markers"

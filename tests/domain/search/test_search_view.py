@@ -155,11 +155,11 @@ class TestSearchView:
     def test_search_view_authenticated_with_enrollments(self, sample_student, sample_courses):
         """Test SearchView with authenticated student who has enrolled courses.
 
-        ``sample_student`` fixture already creates PLANNED enrollment rows
-        for both ``sample_courses``, so the view's inline Student construction
+        ``sample_student`` fixture already creates PLANNED enrollment rows for
+        both ``sample_courses``, so the view's BaseCourseView._get_student_domain
         will pick those up via StudentCourseEnrollmentRecord. With
-        ``no_conflict=on`` and the student already on every slot,
-        ConflictFilter must filter out everything.
+        ``no_conflict=on`` and the student on every slot, ConflictFilter must
+        filter out everything.
         """
         client = Client()
         client.login(username="s001", password="testpass123")
