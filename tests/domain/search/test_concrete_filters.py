@@ -103,6 +103,66 @@ class TestTimeSlotGridFilter:
         result = f.apply([], context)
         assert len(result) == 0
 
+    def test_uc2_day_filter_keeps_matching_course(self, course_mon3):
+        """UC-2 NL: ``day=1`` alone keeps courses with at least one Mon slot."""
+        f = TimeSlotGridFilter()
+        context = SearchContext(student=None, extras={"day": 1})
+
+        result = f.apply([course_mon3], context)
+        assert result == [course_mon3]
+
+    def test_uc2_day_filter_drops_non_matching(self, course_mon3, course_tue5):
+        """UC-2 NL: ``day=2`` drops Mon courses, keeps Tue courses."""
+        f = TimeSlotGridFilter()
+        context = SearchContext(student=None, extras={"day": 2})
+
+        result = f.apply([course_mon3, course_tue5], context)
+        assert result == [course_tue5]
+
+    def test_uc2_day_with_periods_narrows_further(self, course_mon3, course_tue5):
+        """``periods`` further constrains to those exact periods on that day."""
+        f = TimeSlotGridFilter()
+        context = SearchContext(
+            student=None,
+            extras={"day": 1, "periods": (3, 4)},
+        )
+
+        result = f.apply([course_mon3, course_tue5], context)
+        assert result == [course_mon3]  # tue5 wrong day; mon3 in period range
+
+    def test_uc1_and_uc2_intersect_not_union(self, course_mon3, course_tue5):
+        """When BOTH UC-1 selected_slots and UC-2 day are set, intersect them.
+
+        Previously the filter did UC-1 OR UC-2 (union); now it requires
+        both, so a course matching only one side gets dropped.
+        """
+        f = TimeSlotGridFilter()
+        # UC-2 picks Mon courses; UC-1 grid picks Tue slot. Intersection is empty.
+        context = SearchContext(
+            student=None,
+            extras={
+                "day": 1,
+                "selected_slots": [TimeSlot(day=2, period=5)],
+            },
+        )
+
+        result = f.apply([course_mon3, course_tue5], context)
+        assert result == []
+
+    def test_uc1_and_uc2_overlap_keeps_overlapping_course(self, course_mon3):
+        """If both criteria match the same course, it should pass."""
+        f = TimeSlotGridFilter()
+        context = SearchContext(
+            student=None,
+            extras={
+                "day": 1,
+                "selected_slots": [TimeSlot(day=1, period=3)],
+            },
+        )
+
+        result = f.apply([course_mon3], context)
+        assert result == [course_mon3]
+
 
 class TestRatingFilter:
     """Test rating-based filtering."""
@@ -227,7 +287,7 @@ class TestNLQueryCommand:
         f = NLQueryCommand()
         context = SearchContext(student=None, extras={"query_string": "週一必修課"})
 
-        with patch("domain.search.filter_strategy.MLService.extract_params") as mock_extract:
+        with patch("domain.search.mlservice.MLService.extract_params") as mock_extract:
             mock_extract.return_value = {"day": 1, "category": "required"}
             result = f.apply([course_mon3], context)
 
@@ -239,7 +299,7 @@ class TestNLQueryCommand:
         f = NLQueryCommand()
         context = SearchContext(student=None, extras={"query_string": "3學分必修"})
 
-        with patch("domain.search.filter_strategy.MLService.extract_params") as mock_extract:
+        with patch("domain.search.mlservice.MLService.extract_params") as mock_extract:
             mock_extract.return_value = {"credits": 3, "category": "required"}
             f.apply([course_mon3], context)
 
@@ -251,7 +311,7 @@ class TestNLQueryCommand:
         f = NLQueryCommand()
         context = SearchContext(student=None, extras={"query_string": "選修課"})
 
-        with patch("domain.search.filter_strategy.MLService.extract_params") as mock_extract:
+        with patch("domain.search.mlservice.MLService.extract_params") as mock_extract:
             mock_extract.return_value = {"category": "elective"}
             result = f.apply([], context)
 

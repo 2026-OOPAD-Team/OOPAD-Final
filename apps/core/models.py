@@ -48,7 +48,6 @@ class StudentRecord(models.Model):
     name = models.CharField(max_length=64)
     department = models.CharField(max_length=16)
     grade = models.PositiveSmallIntegerField()
-    enrolled_course_ids = models.JSONField(default=list, blank=True)
 
     def __str__(self) -> str:
         return f"{self.student_id} {self.name}"

@@ -4,22 +4,22 @@ Owner: 呂益鈞 (Group A, UC-1, UC-2)
 
 Concrete strategies in this module:
   - ConflictFilter        (UC-1: 不衝堂篩選)
-  - TimeSlotGridFilter    (UC-1: 時段格子點選)
+  - TimeSlotGridFilter    (UC-1 grid + UC-2 NL semantic ranges)
   - RatingFilter          (filter by avg rating >= N)
   - GradeDistFilter       (filter by A+ rate >= N%)
   - DepartmentFilter      (filter by department code prefix)
   - CreditsFilter         (filter by exact credit hours)
+  - CategoryFilter        (UC-2: 必修 / 選修 / 通識)
+  - NLQueryCommand        (UC-2: NL query → SearchContext.extras)
 
-UC-2 自然語言搜尋 (NL query → strategy chain) lives in a separate module
-once UC-2 is implemented.
+NLQueryCommand pulls MLService lazily so importing this module does not
+trigger the heavy KeyBERT model load.
 """
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
-
-from .mlservice import MLService
 
 if TYPE_CHECKING:
     from domain.core.course import BaseCourse
@@ -75,56 +75,61 @@ class ConflictFilter(FilterStrategy):
         return result
 
 class TimeSlotGridFilter(FilterStrategy):
+    """UC-1 grid + UC-2 NL semantic range — unified time filter.
+
+    A course passes iff it satisfies *every* applicable criterion (intersection):
+      - UC-2: at least one timeslot on the extracted ``day`` (and, if
+        ``periods`` was extracted, also in those periods);
+      - UC-1: at least one timeslot in the manually-selected ``selected_slots``.
+    A criterion that was not provided is treated as "no constraint" and
+    passes automatically, so the chain naturally collapses to "UC-1 only"
+    or "UC-2 only" depending on which side the caller populated.
     """
-    UC-1 & UC-2: Unified Time Filter.
-    Handles manual grid clicks and AI-extracted ranges (e.g., Friday Afternoon).
-    """
-    def apply(self, courses: list[BaseCourse], context: SearchContext) -> list[BaseCourse]:
-        # 1. Safely retrieve parameters from the Adapter (MLService)
+
+    def apply(
+        self, courses: list[BaseCourse], context: SearchContext,
+    ) -> list[BaseCourse]:
         target_day = context.extras.get("day")
         target_periods = context.extras.get("periods")
-        # Support UC-1 manual grid selection if present
-        selected_slots = context.extras.get('selected_slots', [])
+        selected_slots = context.extras.get("selected_slots", [])
 
-        # If no time filters are provided, return all courses
         if target_day is None and not selected_slots:
             return courses
 
-        filtered_results = []
-        for course in courses:
-            # Check for UC-2 AI extracted criteria
-            if target_day is not None:
-                # Normalize periods into a list for consistent 'in' checking
-                if isinstance(target_periods, (list, tuple)):
-                    check_periods = target_periods
-                else:
-                    check_periods = [target_periods]
+        # Normalise UC-2 period spec into a frozenset for cheap "in" checks.
+        if target_periods is None:
+            check_periods: frozenset[int] | None = None
+        elif isinstance(target_periods, (list, tuple, set, frozenset)):
+            check_periods = frozenset(target_periods)
+        else:
+            check_periods = frozenset({target_periods})
 
-                # A course matches if ANY of its slots match the requested day and period
-                match = any(
-                    slot.day == target_day and (not target_periods or slot.period in check_periods)
-                    for slot in course.timeslots
-                )
-                if match:
-                    filtered_results.append(course)
-                    continue # Move to next course once a match is found
+        # Build UC-1 selected (day, period) pairs once.
+        selected_pairs: set[tuple[int, int]] = set()
+        for s in selected_slots:
+            if hasattr(s, "day"):
+                selected_pairs.add((s.day, s.period))
+            elif isinstance(s, dict):
+                selected_pairs.add((s.get("d"), s.get("p")))
 
-            # Check for UC-1 Manual Grid selection (e.g., [{'d': 1, 'p': 1}])
-            if selected_slots:
-                course_slots = {(s.day, s.period) for s in course.timeslots}
+        def matches_uc2(course: BaseCourse) -> bool:
+            if target_day is None:
+                return True
+            return any(
+                slot.day == target_day
+                and (check_periods is None or slot.period in check_periods)
+                for slot in course.timeslots
+            )
 
-                # FIX: Handle objects (from SearchView) vs Dicts (from potential API/ML)
-                selected_set = set()
-                for s in selected_slots:
-                    if hasattr(s, 'day'): # It's a TimeSlot object
-                        selected_set.add((s.day, s.period))
-                    elif isinstance(s, dict): # It's a dictionary
-                        selected_set.add((s.get('d'), s.get('p')))
+        def matches_uc1(course: BaseCourse) -> bool:
+            if not selected_pairs:
+                return True
+            return any(
+                (slot.day, slot.period) in selected_pairs
+                for slot in course.timeslots
+            )
 
-                if course_slots & selected_set:
-                    filtered_results.append(course)
-
-        return filtered_results
+        return [c for c in courses if matches_uc1(c) and matches_uc2(c)]
 
 class RatingFilter(FilterStrategy):
     """Filter courses by minimum average rating."""
@@ -264,12 +269,23 @@ class CategoryFilter(FilterStrategy):
 
 
 class NLQueryCommand(FilterStrategy):
-    def apply(self, courses, context):
-        query = context.extras.get('query_string')
+    """UC-2: parse the raw NL query and merge extracted filters into context.
+
+    This strategy does not itself filter ``courses`` — it primes
+    ``context.extras`` so the downstream Strategy chain (TimeSlotGridFilter,
+    CategoryFilter, DepartmentFilter, …) can do the actual filtering.
+
+    MLService is imported lazily so the module's import cost stays low for
+    callers that never run NL search.
+    """
+
+    def apply(
+        self, courses: list[BaseCourse], context: SearchContext,
+    ) -> list[BaseCourse]:
+        query = context.extras.get("query_string")
         if query:
-            # Delegate heavy lifting to MLService [cite: 596, 628]
+            from domain.search.mlservice import MLService  # noqa: PLC0415
+
             extracted = MLService.extract_params(query)
             context.extras.update(extracted)
-        print(f'After nlq the lenth of course is still {len(courses)}')
-        print(f'Context after NLQ : {context}')
         return courses

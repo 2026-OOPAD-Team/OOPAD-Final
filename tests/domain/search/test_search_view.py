@@ -8,15 +8,8 @@ They test that SearchView correctly:
 4. Returns context with results
 """
 
-
-
-from unittest.mock import patch
-
 import pytest
 from django.test import Client
-
-from apps.core.services import course_record_to_domain
-from domain.core.student import Student
 
 
 @pytest.mark.django_db
@@ -162,40 +155,19 @@ class TestSearchView:
     def test_search_view_authenticated_with_enrollments(self, sample_student, sample_courses):
         """Test SearchView with authenticated student who has enrolled courses.
 
-        This demonstrates Option A: manually create domain Student with enrollments in test.
+        ``sample_student`` fixture already creates PLANNED enrollment rows for
+        both ``sample_courses``, so the view's BaseCourseView._get_student_domain
+        will pick those up via StudentCourseEnrollmentRecord. With
+        ``no_conflict=on`` and the student on every slot, ConflictFilter must
+        filter out everything.
         """
-
         client = Client()
         client.login(username="s001", password="testpass123")
 
-        # Convert ORM courses to domain courses
-        domain_courses = [course_record_to_domain(c) for c in sample_courses]
+        response = client.get("/search/?no_conflict=on")
 
-        # Create domain Student with enrollments
-        student_with_enroll = Student(
-            student_id="s001",
-            name="呂益鈞",
-            department="CSIE",
-            grade=2,
-            enrolled_courses=domain_courses
-        )
-
-        # Mock the view's student_record_to_domain to return our student with enrollments
-        with patch('apps.courses.views.student_record_to_domain', return_value=student_with_enroll):
-            response = client.get("/search/?no_conflict=on")
-
-            assert response.status_code == 200
-            assert response.context['student'] is not None
-            assert len(response.context['student'].enrolled_courses) == 2
-            # With conflict filter active and student enrolled in all courses,
-            # all should be filtered out
-            assert response.context['total_count'] == 0
-"""Integration tests for SearchView (UC-1).
-
-Tests that SearchView.get_context_data() correctly:
-1. Fetches courses from DB
-2. Converts ORM → domain objects
-3. Builds filter strategies
-4. Runs SearchFacade
-5. Returns context dict with results
-"""
+        assert response.status_code == 200
+        assert response.context['student'] is not None
+        assert len(response.context['student'].enrolled_courses) == 2
+        # Student is enrolled in every course; ConflictFilter removes them all.
+        assert response.context['total_count'] == 0
