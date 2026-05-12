@@ -5,14 +5,18 @@ Owner: 黃以謙
 Each helper builds a fresh domain object graph from the current ORM rows.
 Views call these and pass the resulting domain objects into the matching
 use-case logic (TimetablePlanner / SlotRecommender / EnrollmentSimulator).
-The planner state itself (candidates / versions / undo stack) is *not*
-persisted across requests in this prototype — each page load recomputes
-from scratch. That's enough for the demo; live session-backed planner
-state is a future engineering task.
+
+Saved planner versions DO persist via ``TimetableVersionRecord`` —
+candidate buckets and undo stacks remain in-memory only, but
+``save_planner_versions`` / ``load_planner_versions`` provide the bridge
+that UC-4 side-by-side compare, UC-5 undo across sessions, and UC-16
+Calendar sync need.
 """
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+
+from django.db import transaction
 
 from apps.core.models import CourseRecord, StudentCourseEnrollmentRecord, StudentRecord
 from apps.core.services import course_record_to_domain
@@ -20,10 +24,12 @@ from apps.graduation.services import (
     load_student_identities,
     load_student_taken_credits,
 )
+from apps.planner.models import TimetableVersionRecord
 from domain.core.student import Student
 from domain.core.timeslot import TimeSlot
 from domain.graduation.tracker import SimpleGraduationTracker
 from domain.planner.timetable_planner import TimetablePlanner
+from domain.planner.timetable_version import TimetableVersion
 from domain.tools.enrollment_simulator import EnrollmentSimulator
 from domain.tools.slot_recommender import SlotRecommender
 
@@ -135,3 +141,74 @@ def enrollment_simulator() -> EnrollmentSimulator:
             "got_in_count": min(applicants, capacity) if capacity else applicants,
         }
     return EnrollmentSimulator(historical_data=historical)
+
+
+# ---------------------------------------------------------------------------
+# Persisted TimetableVersion <-> domain bridge
+# ---------------------------------------------------------------------------
+
+
+def _record_to_domain_version(record: TimetableVersionRecord) -> TimetableVersion:
+    return TimetableVersion(
+        version_id=record.version_id,
+        course_codes=tuple(record.course_codes),
+    )
+
+
+def load_planner_versions(student_record: StudentRecord) -> list[TimetableVersion]:
+    """Return all saved versions for the student, newest-first (by updated_at).
+
+    Pure read: does NOT mutate the planner / DB. Use this when seeding a
+    UI list (UC-4 compare picker, UC-16 calendar sync source list).
+    """
+    return [
+        _record_to_domain_version(record)
+        for record in TimetableVersionRecord.objects.filter(student=student_record)
+    ]
+
+
+def load_active_planner_version(
+    student_record: StudentRecord,
+) -> TimetableVersion | None:
+    """Return the version currently flagged ``is_active`` for this student."""
+    record = (
+        TimetableVersionRecord.objects
+        .filter(student=student_record, is_active=True)
+        .first()
+    )
+    return _record_to_domain_version(record) if record is not None else None
+
+
+@transaction.atomic
+def save_planner_versions(
+    student_record: StudentRecord,
+    planner: TimetablePlanner,
+    *,
+    semester: str = "",
+) -> None:
+    """Mirror ``planner._versions`` into TimetableVersionRecord rows.
+
+    Idempotent: every (student, version_id) is upserted via
+    ``update_or_create``. Versions present in the DB but absent from the
+    planner are pruned so the persistence layer reflects the planner's
+    current state exactly. ``planner._active_version_id`` drives the
+    ``is_active`` flag.
+    """
+    active_id = planner._active_version_id
+    kept_ids: list[str] = []
+    for version in planner._versions:
+        TimetableVersionRecord.objects.update_or_create(
+            student=student_record,
+            version_id=version.version_id,
+            defaults={
+                "course_codes": list(version.course_codes),
+                "semester": semester,
+                "is_active": version.version_id == active_id,
+            },
+        )
+        kept_ids.append(version.version_id)
+
+    # Drop stale rows the in-memory planner has discarded.
+    TimetableVersionRecord.objects.filter(student=student_record).exclude(
+        version_id__in=kept_ids,
+    ).delete()
