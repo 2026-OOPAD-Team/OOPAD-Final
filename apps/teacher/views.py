@@ -6,14 +6,25 @@ import html
 import json
 import re
 
+from django.db.models import Count, Q
 from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404
 
-from apps.core.models import CourseRecord, SyllabusAnnouncementRecord, TeacherRecord
+from apps.core.models import (
+    CourseRecord,
+    StudentCourseEnrollmentRecord,
+    SyllabusAnnouncementRecord,
+    TeacherRecord,
+)
 from apps.core.views import MobileAwareView
 from apps.reviews.models import GradeDistributionRecord, ReviewRecord
 from domain.teacher.syllabus_update import SyllabusUpdate
 from domain.teacher.teacher_portal import TeacherPortal
+
+# Demo defaults — replace with real authenticated-teacher lookup once login
+# is wired in for the teacher role.
+_DEMO_TEACHER_EMAIL = "htlin@csie.ntu.edu.tw"
+_CURRENT_SEMESTER = "113-1"
 
 
 class TeacherDashboardView(MobileAwareView):  # UC-20
@@ -27,7 +38,7 @@ class TeacherDashboardView(MobileAwareView):  # UC-20
         review_records = ReviewRecord.objects.select_related("course").order_by("-id")
         reviews = list(review_records)
         teacher_record = (
-            TeacherRecord.objects.filter(email="htlin@csie.ntu.edu.tw").first()
+            TeacherRecord.objects.filter(email=_DEMO_TEACHER_EMAIL).first()
             or TeacherRecord.objects.first()
         )
         context["teacher_record"] = teacher_record
@@ -72,27 +83,48 @@ class TeacherDashboardView(MobileAwareView):  # UC-20
         context["current_course_count"] = 2
         context["total_credits"] = 6
 
-        term_records = []
+        # Build per-term review counts in one DB pass instead of N+1 queries
+        # inside the loop. Same for live enrollment counts.
+        course_ids_in_terms = [
+            gr.course_id
+            for gr in GradeDistributionRecord.objects.only("course_id")
+        ]
+        reviews_by_course: dict[int, list[ReviewRecord]] = {}
+        for review in ReviewRecord.objects.filter(course_id__in=course_ids_in_terms):
+            reviews_by_course.setdefault(review.course_id, []).append(review)
+        live_enrolled_by_course = dict(
+            CourseRecord.objects
+            .filter(id__in=course_ids_in_terms)
+            .annotate(
+                live_enrolled=Count(
+                    "enrollments",
+                    filter=Q(enrollments__status__in=[
+                        StudentCourseEnrollmentRecord.Status.PLANNED,
+                        StudentCourseEnrollmentRecord.Status.ENROLLED,
+                    ]),
+                ),
+            )
+            .values_list("id", "live_enrolled"),
+        )
 
-        for grade_record in GradeDistributionRecord.objects.select_related("course").order_by(
-            "-year",
-            "course__code",
+        term_records = []
+        for grade_record in (
+            GradeDistributionRecord.objects
+            .select_related("course")
+            .order_by("-year", "course__code")
         ):
             course = grade_record.course
-            course_reviews = ReviewRecord.objects.filter(course=course)
-
-            review_count = course_reviews.count()
+            course_reviews = reviews_by_course.get(course.id, [])
+            review_count = len(course_reviews)
             average_rating = (
-                round(sum(review.rating for review in course_reviews) / review_count, 1)
-                if review_count
-                else 0
+                round(sum(r.rating for r in course_reviews) / review_count, 1)
+                if review_count else 0
             )
             average_workload = (
-                round(sum(review.workload for review in course_reviews) / review_count, 1)
-                if review_count
-                else 0
+                round(sum(r.workload for r in course_reviews) / review_count, 1)
+                if review_count else 0
             )
-            enrolled_count = course.reserved_capacity + course.external_capacity
+            enrolled_count = live_enrolled_by_course.get(course.id, 0)
             term_records.append(
                 {
                     "term": grade_record.year,
@@ -102,7 +134,7 @@ class TeacherDashboardView(MobileAwareView):  # UC-20
                     "rating": average_rating,
                     "aplus": int(grade_record.a_plus_rate * 100),
                     "load": average_workload,
-                    "current": grade_record.year == "113-1",
+                    "current": grade_record.year == _CURRENT_SEMESTER,
                 }
             )
 
@@ -133,7 +165,6 @@ class EditCourseView(MobileAwareView):  # UC-18
         return context
 
     def post(self, request, *args, **kwargs):
-        action = request.POST.get("action", "draft")
         course_record = get_object_or_404(
             CourseRecord,
             code=self.kwargs["course_code"],
@@ -181,9 +212,6 @@ class EditCourseView(MobileAwareView):  # UC-18
             "add_rule", "timeslots", "description", "contact_email", "office",
             "office_hours", "name", "english_name", "credits", "applicable_weeks",
         ])
-
-        if action == "draft":
-            return HttpResponseRedirect(request.path)
 
         return HttpResponseRedirect(request.path)
 
@@ -291,7 +319,6 @@ class CreateCourseView(MobileAwareView):  # UC-18
         return context
 
     def post(self, request, *args, **kwargs):
-        action = request.POST.get("action", "draft")
         try:
             timeslots = json.loads(request.POST.get("timeslots", "[]"))
         except json.JSONDecodeError:
@@ -348,8 +375,5 @@ class CreateCourseView(MobileAwareView):  # UC-18
                 "applicable_weeks": request.POST.get("applicable_weeks", "1-18"),
             },
         )
-
-        if action == "draft":
-            return HttpResponseRedirect(f"/teacher/courses/{code}/edit/")
 
         return HttpResponseRedirect(f"/teacher/courses/{code}/edit/")
