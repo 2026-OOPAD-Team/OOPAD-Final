@@ -16,6 +16,9 @@ class ReviewRecord(models.Model):
     content_depth = models.PositiveSmallIntegerField(default=0)
     workload = models.PositiveSmallIntegerField(default=0)
     grading_sweetness = models.PositiveSmallIntegerField(default=0)
+    # UC-13: six labelled prose sections (content / teaching / material /
+    # homework / grade / verdict). Empty dict for plain UC-11 numeric reviews.
+    sections = models.JSONField(default=dict, blank=True)
 
     def __str__(self) -> str:
         return f"{self.course.code} {self.rating}/5"
