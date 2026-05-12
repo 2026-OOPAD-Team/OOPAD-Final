@@ -8,5 +8,10 @@ urlpatterns = [
     path("", views.ReviewsFeedView.as_view(), name="feed"),
     path("wanted/", views.WantedBoardView.as_view(), name="wanted"),
     path("write/", views.WriteReviewView.as_view(), name="write"),
+    path(
+        "write/<str:course_code>/",
+        views.WriteReviewView.as_view(),
+        name="write-for-course",
+    ),
     path("<str:course_code>/", views.CourseDetailView.as_view(), name="detail"),
 ]

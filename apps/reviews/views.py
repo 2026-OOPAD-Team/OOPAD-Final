@@ -1,4 +1,4 @@
-"""Group E views.
+"""Group E views — UC-11 / UC-12 / UC-13 / UC-15.
 
 Owner: 黃以謙 + 張呈義 (UC-15 petition email)
 """
@@ -6,11 +6,24 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from django.db.models import Avg, Count
+from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404
 
-from apps.core.models import CourseRecord, StudentRecord
+from apps.core.models import CourseRecord, StudentCourseEnrollmentRecord, StudentRecord
 from apps.core.services import course_record_to_domain
 from apps.core.views import MobileAwareView
+from apps.reviews.models import GradeDistributionRecord, ReviewRecord
+from apps.reviews.services import (
+    aggregate_ratings,
+    grade_distribution_for,
+    structured_sections,
+    submit_course_rating,
+    submit_structured_review,
+    teacher_full_label,
+)
+from domain.core.student import Student
+from domain.reviews.structured_review import SECTION_LABELS
 from domain.tools.email_template import EmailTemplateGenerator
 
 if TYPE_CHECKING:
@@ -19,25 +32,21 @@ if TYPE_CHECKING:
 
 _DAY_LABELS = {1: "一", 2: "二", 3: "三", 4: "四", 5: "五", 6: "六", 7: "日"}
 
-
-class ReviewsFeedView(MobileAwareView):
-    template_name = "reviews/feed.html"
-
-
-class WantedBoardView(MobileAwareView):
-    template_name = "reviews/wanted.html"
-
-
-class WriteReviewView(MobileAwareView):
-    template_name = "reviews/write.html"
+_SECTION_DISPLAY_LABELS = {
+    "content": "授課內容",
+    "teaching": "教學方式",
+    "material": "教材",
+    "homework": "作業考試",
+    "grade": "評分佔比",
+    "verdict": "總評",
+}
 
 
 def _resolve_student(request: HttpRequest) -> StudentRecord | None:
-    """Pick the StudentRecord that drives the UC-15 prefill.
+    """Pick the StudentRecord that drives the page.
 
     Auth users are looked up by ``username == student_id``; otherwise the
-    first student in the DB so the petition modal still has a working
-    pre-fill in the demo flow.
+    first student in the DB so the demo flow has something to display.
     """
     if request.user.is_authenticated:
         try:
@@ -45,6 +54,17 @@ def _resolve_student(request: HttpRequest) -> StudentRecord | None:
         except StudentRecord.DoesNotExist:
             pass
     return StudentRecord.objects.order_by("id").first()
+
+
+def _student_to_domain(record: StudentRecord | None) -> Student | None:
+    if record is None:
+        return None
+    return Student(
+        student_id=record.student_id,
+        name=record.name,
+        department=record.department,
+        grade=record.grade,
+    )
 
 
 def _timeslots_display(course) -> str:
@@ -56,8 +76,193 @@ def _timeslots_display(course) -> str:
     )
 
 
+class ReviewsFeedView(MobileAwareView):
+    """UC-11 feed: courses ranked by aggregated 4-dim ratings."""
+
+    template_name = "reviews/feed.html"
+
+    def get_context_data(self, **kwargs) -> dict:
+        context = super().get_context_data(**kwargs)
+        # One DB hit: per-course averages + review count. Courses with no
+        # reviews keep zeros (good enough — they appear at the bottom of
+        # any "rated" tab).
+        annotated = (
+            CourseRecord.objects
+            .select_related("teacher")
+            .annotate(
+                avg_rating=Avg("reviewrecord__rating"),
+                avg_teaching=Avg("reviewrecord__teaching_quality"),
+                avg_content=Avg("reviewrecord__content_depth"),
+                avg_workload=Avg("reviewrecord__workload"),
+                avg_grading=Avg("reviewrecord__grading_sweetness"),
+                review_count=Count("reviewrecord"),
+            )
+            .order_by("-avg_rating", "code")
+        )
+
+        cards = []
+        for r in annotated:
+            cards.append({
+                "code": r.code,
+                "name": r.name,
+                "teacher": teacher_full_label(r),
+                "credits": r.credits,
+                "category": r.get_category_display(),
+                "rating_overall": round(r.avg_rating or 0, 1),
+                "rating_teaching": round(r.avg_teaching or 0, 1),
+                "rating_content": round(r.avg_content or 0, 1),
+                "rating_workload": round(r.avg_workload or 0, 1),
+                "rating_grading": round(r.avg_grading or 0, 1),
+                "review_count": r.review_count,
+                "capacity": r.capacity,
+            })
+
+        context["cards"] = cards
+        return context
+
+
+class WantedBoardView(MobileAwareView):
+    template_name = "reviews/wanted.html"
+
+
+class WriteReviewView(MobileAwareView):
+    """UC-11 / UC-13 review write form.
+
+    GET renders the form with one of two modes (``mode=rating`` or
+    ``mode=structured``). POST validates via the domain layer
+    (``submit_course_rating`` / ``submit_structured_review``) and
+    redirects back to the course detail page on success or re-renders
+    with ``form_error`` on validation failure.
+    """
+
+    template_name = "reviews/write.html"
+
+    _DIM_LABELS = (
+        ("teaching_quality", "教學品質"),
+        ("content_depth", "課程內容"),
+        ("workload", "負擔程度"),
+        ("grading_sweetness", "給分甜度"),
+    )
+
+    def get_context_data(self, **kwargs) -> dict:
+        context = super().get_context_data(**kwargs)
+        code = self.request.GET.get("course") or self.kwargs.get("course_code", "")
+        mode = self.request.GET.get("mode", "rating")
+        course_record = None
+        if code:
+            course_record = (
+                CourseRecord.objects
+                .select_related("teacher")
+                .filter(code=code)
+                .first()
+            )
+
+        form_values = context.get("form_values") or {}
+        # Pre-shape so the template can iterate without custom filters.
+        dim_meta = [
+            {
+                "name": name,
+                "label": label,
+                "selected": form_values.get(name, ""),
+            }
+            for name, label in self._DIM_LABELS
+        ]
+        section_meta = [
+            {
+                "key": label,
+                "label": _SECTION_DISPLAY_LABELS[label],
+                "value": form_values.get(f"section_{label}", ""),
+            }
+            for label in SECTION_LABELS
+        ]
+        context.update({
+            "course_code": code,
+            "course": course_record,
+            "mode": mode,
+            "score_choices": list(range(0, 6)),
+            "dim_meta": dim_meta,
+            "section_meta": section_meta,
+            "semester_value": form_values.get("semester", "113-1"),
+            "body_value": form_values.get("body", ""),
+            "form_error": context.get("form_error", ""),
+        })
+        return context
+
+    def post(self, request, *args, **kwargs):
+        code = request.POST.get("course_code", "").strip()
+        mode = request.POST.get("mode", "rating")
+        course_record = get_object_or_404(CourseRecord, code=code)
+        student_record = _resolve_student(request)
+        student_domain = _student_to_domain(student_record)
+        if student_domain is None:
+            return self._rerender(
+                request, code, mode,
+                form_error="找不到學生資料，請先登入或先建立學生記錄。",
+            )
+
+        try:
+            tq = int(request.POST.get("teaching_quality", "0"))
+            cd = int(request.POST.get("content_depth", "0"))
+            wl = int(request.POST.get("workload", "0"))
+            gs = int(request.POST.get("grading_sweetness", "0"))
+        except (ValueError, TypeError):
+            return self._rerender(
+                request, code, mode,
+                form_error="四維評分必須為 0–5 的整數。",
+            )
+
+        semester = request.POST.get("semester", "").strip()
+
+        try:
+            if mode == "structured":
+                sections = {
+                    label: request.POST.get(f"section_{label}", "").strip()
+                    for label in SECTION_LABELS
+                }
+                submit_structured_review(
+                    course_record=course_record,
+                    author=student_domain,
+                    semester=semester,
+                    teaching_quality=tq,
+                    content_depth=cd,
+                    workload=wl,
+                    grading_sweetness=gs,
+                    sections=sections,
+                )
+            else:
+                body = request.POST.get("body", "").strip()
+                submit_course_rating(
+                    course_record=course_record,
+                    author=student_domain,
+                    semester=semester,
+                    teaching_quality=tq,
+                    content_depth=cd,
+                    workload=wl,
+                    grading_sweetness=gs,
+                    body=body,
+                )
+        except ValueError as exc:
+            return self._rerender(request, code, mode, form_error=str(exc))
+
+        return HttpResponseRedirect(f"/reviews/{code}/")
+
+    def _rerender(self, request, code: str, mode: str, *, form_error: str):
+        # Form values are kept so the user does not have to retype after
+        # bouncing off a validation error.
+        form_values = {k: v for k, v in request.POST.items() if k != "csrfmiddlewaretoken"}
+        self.request = request
+        self.kwargs = {"course_code": code}
+        context = self.get_context_data(
+            form_error=form_error,
+            form_values=form_values,
+        )
+        context["mode"] = mode
+        return self.render_to_response(context)
+
+
 class CourseDetailView(MobileAwareView):
-    """P15: course review detail + UC-15 petition email modal.
+    """P15: course detail — UC-11 ratings, UC-12 grades, UC-13 reviews list,
+    UC-15 petition modal.
 
     Owner: 黃以謙 + 張呈義
     """
@@ -72,15 +277,45 @@ class CourseDetailView(MobileAwareView):
         )
         course = course_record_to_domain(course_record)
 
-        # Live enrollment count (PLANNED + ENROLLED) for the "X / capacity"
-        # display on the card.
-        from apps.core.models import StudentCourseEnrollmentRecord  # noqa: PLC0415
         enrolled_count = course_record.enrollments.filter(
             status__in=[
                 StudentCourseEnrollmentRecord.Status.PLANNED,
                 StudentCourseEnrollmentRecord.Status.ENROLLED,
             ],
         ).count()
+
+        review_records = list(
+            ReviewRecord.objects.filter(course=course_record).order_by("-id")
+        )
+        # UC-11 4-dim aggregate (drives radar + sidebar) + UC-12 grade dist.
+        rating_aggregate = aggregate_ratings(review_records)
+        grade_rows = grade_distribution_for(course_record)
+        latest_grade = grade_rows[0] if grade_rows else None
+
+        # Each review is rendered as 6 sections (UC-13) when sections is
+        # populated, else as a plain body (UC-11). Pre-compute both forms
+        # so the template can branch cleanly without per-row logic.
+        review_view_models = []
+        for record in review_records:
+            sections = structured_sections(record)
+            has_sections = any(sections.values())
+            review_view_models.append({
+                "id": record.id,
+                "semester": record.semester,
+                "rating": record.rating,
+                "teaching_quality": record.teaching_quality,
+                "content_depth": record.content_depth,
+                "workload": record.workload,
+                "grading_sweetness": record.grading_sweetness,
+                "helpful": record.helpful,
+                "body": record.body,
+                "created_label": record.created_label,
+                "has_sections": has_sections,
+                "sections": [
+                    {"key": k, "label": _SECTION_DISPLAY_LABELS[k], "text": sections[k]}
+                    for k in SECTION_LABELS if sections[k]
+                ],
+            })
 
         student_record = _resolve_student(self.request)
         student_dict = {
@@ -120,13 +355,14 @@ class CourseDetailView(MobileAwareView):
             "course_record": course_record,
             "timeslots_display": _timeslots_display(course),
             "enrolled_count": enrolled_count,
+            "rating_aggregate": rating_aggregate,
+            "review_count": rating_aggregate["sample_size"],
+            "review_view_models": review_view_models,
+            "grade_rows": grade_rows,
+            "latest_grade": latest_grade,
             "templates": templates,
             "student": student_dict,
             "max_chars": generator.MAX_CHARS,
-            # Rendered in the template via the ``json_script`` filter — that
-            # filter HTML-escapes the JSON for safe embedding inside
-            # ``<script type="application/json">`` (it handles ``</script>``
-            # injection, backslashes, ``<``, ``>``, ``&`` correctly).
             "petition_config": petition_config,
         })
         return context
