@@ -1,24 +1,20 @@
 {% load static %}
-<nav id="mobile-tabbar" style="position: fixed; bottom: 0; left: 0; right: 0; height: 60px; background: var(--bg-elevated); border-top: 1px solid var(--border); display: grid; grid-template-columns: repeat(5, 1fr); z-index: 50;">
+<nav id="mobile-tabbar" class="md:hidden" style="position: fixed; bottom: 0; left: 0; right: 0; height: 65px; background: var(--bg-elevated); border-top: 1px solid var(--border); display: grid; grid-template-columns: repeat(3, 1fr); z-index: 50; padding-bottom: env(safe-area-inset-bottom);">
   <a href="{% url 'courses:search' %}" id="t-search" class="flex flex-col items-center justify-center gap-1 text-[10px]" style="color: {% if request.resolver_match.namespace == 'courses' %}var(--primary-700); font-weight:600;{% else %}var(--text-muted){% endif %}">
-    <span></span>搜尋
+    <span class="mb-1"></span>搜尋課程
   </a>
   <a href="{% url 'planner:planner' %}" id="t-planner" class="flex flex-col items-center justify-center gap-1 text-[10px]" style="color: {% if request.resolver_match.namespace == 'planner' %}var(--primary-700); font-weight:600;{% else %}var(--text-muted){% endif %}">
-    <span></span>課表
-  </a>
-  <a href="{% url 'graduation:dashboard' %}" id="t-grad" class="flex flex-col items-center justify-center gap-1 text-[10px]" style="color: {% if request.resolver_match.namespace == 'graduation' %}var(--primary-700); font-weight:600;{% else %}var(--text-muted){% endif %}">
-    <span></span>畢業
-  </a>
-  <a href="{% url 'reviews:feed' %}" id="t-rev" class="flex flex-col items-center justify-center gap-1 text-[10px]" style="color: {% if request.resolver_match.namespace == 'reviews' %}var(--primary-700); font-weight:600;{% else %}var(--text-muted){% endif %}">
-    <span></span>評價
+    <span class="mb-1"></span>我的課表
   </a>
   <a href="{% url 'personalization:calendar' %}" id="t-set" class="flex flex-col items-center justify-center gap-1 text-[10px]" style="color: {% if request.resolver_match.namespace == 'personalization' %}var(--primary-700); font-weight:600;{% else %}var(--text-muted){% endif %}">
-    <span></span>個人
+    <span class="mb-1"></span>個人頁面
   </a>
 </nav>
 <script>
-  [['t-search','search'],['t-planner','cal'],['t-grad','cap'],['t-rev','star'],['t-set','user']].forEach(([id,ic]) => {
-    const span = document.getElementById(id).querySelector('span');
-    if (span) span.innerHTML = window.icon(ic,'w-5 h-5');
+  [['t-search','search'],['t-planner','cal'],['t-set','user']].forEach(([id,ic]) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const span = el.querySelector('span');
+    if (span) span.innerHTML = window.icon(ic,'w-6 h-6');
   });
 </script>

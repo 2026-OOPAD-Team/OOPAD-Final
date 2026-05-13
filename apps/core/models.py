@@ -21,10 +21,13 @@ class TeacherRecord(models.Model):
 
 
 class CourseRecord(models.Model):
+    """核心課程目錄，代表系統內建或已認證的標準課程。"""
     code = models.CharField(max_length=16, unique=True)
     name = models.CharField(max_length=128)
     credits = models.PositiveSmallIntegerField()
-    teacher = models.ForeignKey(TeacherRecord, on_delete=models.PROTECT)
+    teacher = models.ForeignKey(
+        TeacherRecord, on_delete=models.PROTECT, null=True, blank=True
+    )
     category = models.CharField(
         max_length=16,
         choices=[("required", "必修"), ("elective", "選修"), ("ge", "通識")],
@@ -45,6 +48,81 @@ class CourseRecord(models.Model):
 
     def __str__(self) -> str:
         return f"{self.code} {self.name}"
+
+
+class CourseOffering(models.Model):
+    """各學期實際開課資料 (Course Offerings)。"""
+    school = models.CharField(max_length=16)
+    year = models.PositiveSmallIntegerField()
+    term = models.PositiveSmallIntegerField()
+    serial_number = models.CharField(max_length=16)
+    course_code = models.CharField(max_length=16)
+
+    name = models.CharField(max_length=512)
+    department = models.CharField(max_length=256, blank=True)
+    credits = models.PositiveSmallIntegerField()
+    teacher_name = models.CharField(max_length=256, blank=True)
+    category = models.CharField(max_length=16)
+    classroom = models.CharField(max_length=512, blank=True)
+    campus = models.CharField(max_length=32, blank=True)
+    capacity = models.PositiveSmallIntegerField(default=0)
+
+    add_rule = models.TextField(blank=True)
+    description = models.TextField(blank=True)
+    english_name = models.CharField(max_length=1024, blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["school", "year", "term", "serial_number"],
+                name="unique_course_offering",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"[{self.school} {self.year}-{self.term}] {self.serial_number} {self.name}"
+
+
+class SchoolPeriodSchedule(models.Model):
+    """定義各校與各校區節次與時間的對應關係。"""
+    school = models.CharField(max_length=16)
+    campus = models.CharField(max_length=32, blank=True)
+    period_code = models.CharField(max_length=8)
+    start_time = models.TimeField()
+    end_time = models.TimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["school", "campus", "period_code"],
+                name="unique_school_campus_period",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.school} - {self.period_code} ({self.start_time}-{self.end_time})"
+
+
+class CourseOfferingTimeSlot(models.Model):
+    """課程時段，包含冗餘的絕對時間以優化衝堂查詢。"""
+    offering = models.ForeignKey(
+        CourseOffering, on_delete=models.CASCADE, related_name="timeslots"
+    )
+    day = models.PositiveSmallIntegerField()  # 1-7
+    period_code = models.CharField(max_length=8)
+    start_time = models.TimeField()
+    end_time = models.TimeField()
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["day", "start_time", "end_time"]),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.offering.serial_number}: {self.day} {self.period_code}"
 
 
 class StudentRecord(models.Model):
@@ -120,5 +198,3 @@ class SyllabusAnnouncementRecord(models.Model):
 
     def __str__(self) -> str:
         return f"{self.course.code} {self.change_type}"
-
-

@@ -1,0 +1,205 @@
+/**
+ * Four Year Planner UC-9 JavaScript
+ * Handles dynamic rendering, drag-and-drop interaction, and prerequisite validation.
+ */
+
+document.addEventListener('DOMContentLoaded', () => {
+    const payloadElement = document.getElementById('planner-payload');
+    if (!payloadElement) {
+        console.error("Planner payload element not found");
+        return;
+    }
+    
+    const payload = JSON.parse(payloadElement.textContent);
+    console.log("Planner Payload:", payload);
+
+    const grid = document.getElementById('planner-grid');
+    const predList = document.getElementById('prediction-list');
+    const toast = document.getElementById('toast');
+    const toastMsg = document.getElementById('toast-msg');
+    
+    if (!payload.available) {
+        console.warn("Planner is marked as unavailable");
+        return;
+    }
+
+    let currentPlan = payload.current_plan || {}; 
+    const predictions = payload.predictions || [];
+    const semesters = payload.semesters || ["大一上", "大一下", "大二上", "大二下", "大三上", "大三下", "大四上", "大四下"];
+
+    function showToast(msg, duration = 3000) {
+        toastMsg.textContent = msg;
+        toast.style.display = 'block';
+        setTimeout(() => { toast.style.display = 'none'; }, duration);
+    }
+
+    function renderSemesters() {
+        grid.innerHTML = '';
+        for (let i = 0; i < 8; i++) {
+            const courses = currentPlan[i] || [];
+            const totalCredits = courses.reduce((sum, c) => sum + (c.credits || 0), 0);
+            
+            const card = document.createElement('div');
+            card.className = 'semester-card';
+            card.dataset.semIdx = i;
+            card.innerHTML = `
+                <div class="semester-header">
+                    <span>${semesters[i]}</span>
+                    <span class="credit-count">${totalCredits} 學分</span>
+                </div>
+                <div class="course-list" id="list-${i}">
+                    ${courses.length === 0 ? '<div class="empty-state">拖曳課程至此</div>' : ''}
+                </div>
+            `;
+            
+            // Drag and drop event listeners for cards
+            card.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                card.classList.add('drag-over');
+            });
+            
+            card.addEventListener('dragleave', () => {
+                card.classList.remove('drag-over');
+            });
+            
+            card.addEventListener('drop', (e) => {
+                e.preventDefault();
+                card.classList.remove('drag-over');
+                const dataStr = e.dataTransfer.getData('application/json');
+                if (!dataStr) return;
+                
+                const data = JSON.parse(dataStr);
+                const fromSem = e.dataTransfer.getData('from-sem');
+                
+                // If it came from another semester, remove it first
+                if (fromSem !== "") {
+                    const fromIdx = parseInt(fromSem);
+                    const courseIdx = currentPlan[fromIdx].findIndex(c => c.code === data.code);
+                    if (courseIdx !== -1) currentPlan[fromIdx].splice(courseIdx, 1);
+                }
+
+                // Add to new semester
+                if (!currentPlan[i]) currentPlan[i] = [];
+                
+                // Check for duplicates
+                if (currentPlan[i].some(c => c.code === data.code)) {
+                    showToast("課程已在該學期中");
+                    renderSemesters();
+                    return;
+                }
+
+                currentPlan[i].push(data);
+                renderSemesters();
+                showToast(`已移動 ${data.name} 至 ${semesters[i]}`);
+            });
+            
+            const listContainer = card.querySelector('.course-list');
+            courses.forEach((course, courseIdx) => {
+                const chip = document.createElement('div');
+                chip.className = 'course-chip';
+                chip.draggable = true;
+                chip.innerHTML = `
+                    <div class="name">${course.name}</div>
+                    <div class="meta">
+                        <span>${course.code}</span>
+                        <span>${course.credits} 點</span>
+                    </div>
+                `;
+                
+                chip.addEventListener('dragstart', (e) => {
+                    e.dataTransfer.setData('application/json', JSON.stringify(course));
+                    e.dataTransfer.setData('from-sem', i);
+                    chip.classList.add('dragging');
+                });
+                
+                chip.addEventListener('dragend', () => {
+                    chip.classList.remove('dragging');
+                });
+
+                listContainer.appendChild(chip);
+            });
+
+            grid.appendChild(card);
+        }
+    }
+
+    function renderPredictions() {
+        predList.innerHTML = '';
+        predictions.forEach(p => {
+            const item = document.createElement('div');
+            item.className = 'pred-item';
+            item.draggable = true;
+            const categoryClass = p.category === '必修' ? 'tag-required' : (p.category === '選修' ? 'tag-elective' : 'tag-gened');
+            
+            item.innerHTML = `
+                <div class="flex justify-between items-start mb-2">
+                    <span class="tag ${categoryClass}">${p.category}</span>
+                    <span class="text-[10px] font-bold text-slate-400">預計: ${p.semester}學期</span>
+                </div>
+                <div class="font-bold text-sm text-slate-700">${p.name}</div>
+                <div class="flex justify-between items-center mt-2">
+                    <span class="text-[10px] text-slate-400">${p.code}</span>
+                    <span class="text-[10px] text-indigo-500 font-bold">${p.credits} 學分</span>
+                </div>
+            `;
+            
+            item.addEventListener('dragstart', (e) => {
+                e.dataTransfer.setData('application/json', JSON.stringify(p));
+                e.dataTransfer.setData('from-sem', ""); // Suggestion panel has no index
+                item.classList.add('dragging');
+            });
+            
+            item.addEventListener('dragend', () => {
+                item.classList.remove('dragging');
+            });
+            
+            item.addEventListener('click', () => {
+                showToast("請將課程拖曳至上方的學期卡片中");
+            });
+            
+            predList.appendChild(item);
+        });
+    }
+
+    function validatePrerequisites() {
+        const errors = [];
+        const seen = new Set();
+
+        for (let i = 0; i < 8; i++) {
+            const courses = currentPlan[i] || [];
+            courses.forEach(c => {
+                if (c.prereqs && c.prereqs.length > 0) {
+                    c.prereqs.forEach(pr => {
+                        if (!seen.has(pr)) {
+                            errors.push(`${semesters[i]} 的 ${c.name} 缺少先修課 ${pr}`);
+                        }
+                    });
+                }
+            });
+            courses.forEach(c => seen.add(c.code));
+        }
+
+        if (errors.length === 0) {
+            showToast("✅ 先修課檢查通過！規劃可行。");
+        } else {
+            showToast("❌ " + errors[0] + (errors.length > 1 ? ` (還有 ${errors.length - 1} 個錯誤)` : ""));
+        }
+    }
+
+    const btnValidate = document.getElementById('btn-validate');
+    if (btnValidate) {
+        btnValidate.addEventListener('click', validatePrerequisites);
+    }
+
+    const btnReset = document.getElementById('btn-reset');
+    if (btnReset) {
+        btnReset.addEventListener('click', () => {
+            currentPlan = { "0": [], "1": [], "2": [], "3": [], "4": [], "5": [], "6": [], "7": [] };
+            renderSemesters();
+            showToast("已重設規劃");
+        });
+    }
+
+    renderSemesters();
+    renderPredictions();
+});

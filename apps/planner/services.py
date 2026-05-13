@@ -28,6 +28,7 @@ from apps.planner.models import TimetableVersionRecord
 from domain.core.student import Student
 from domain.core.timeslot import TimeSlot
 from domain.graduation.tracker import SimpleGraduationTracker
+from domain.planner.future_planner import FuturePlanner
 from domain.planner.timetable_planner import TimetablePlanner
 from domain.planner.timetable_version import TimetableVersion
 from domain.tools.enrollment_simulator import EnrollmentSimulator
@@ -49,6 +50,16 @@ def _student_with_enrollments(student_record: StudentRecord) -> Student:
     PLANNED + ENROLLED rows are treated as "on schedule" so conflict checks
     cover both this term's confirmed courses and the student's draft picks.
     """
+    # Visitor / unsaved mocks have no PK and therefore no enrollment rows.
+    if not student_record.pk:
+        return Student(
+            student_id=student_record.student_id,
+            name=student_record.name,
+            department=student_record.department,
+            grade=student_record.grade,
+            enrolled_courses=[],
+        )
+
     enrollments = (
         StudentCourseEnrollmentRecord.objects
         .filter(
@@ -68,6 +79,12 @@ def _student_with_enrollments(student_record: StudentRecord) -> Student:
         grade=student_record.grade,
         enrolled_courses=enrolled_courses,
     )
+
+
+def build_future_planner_for_student(student_record: StudentRecord) -> FuturePlanner:
+    """Initialize a FuturePlanner for UC-9 four-year planning."""
+    student = _student_with_enrollments(student_record)
+    return FuturePlanner(student=student)
 
 
 def build_planner_for_student(student_record: StudentRecord) -> TimetablePlanner:

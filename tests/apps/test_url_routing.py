@@ -30,7 +30,7 @@ def test_all_named_urls_reverse() -> None:
         ("planner:planner", {}),
         ("planner:compare", {}),
         ("planner:edit", {"version_id": "v1"}),
-        ("planner:four-year", {}),
+        ("planner:future", {}),
         ("planner:empty-slots", {}),
         ("planner:simulate", {}),
         ("planner:email", {"version_id": "v1"}),
