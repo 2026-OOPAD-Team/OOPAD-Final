@@ -25,6 +25,14 @@ from domain.search.filter_strategy import (
 )
 from domain.search.search_facade import SearchFacade
 
+# NTNU full period sequence: 0, 1..10, A, B, C, D (15 periods total).
+# Mapping the alphanumeric code to a 1-based integer used by TimeSlot.
+ALL_PERIODS: tuple[str, ...] = (
+    "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10",
+    "A", "B", "C", "D",
+)
+PERIOD_TO_INT: dict[str, int] = {code: i + 1 for i, code in enumerate(ALL_PERIODS)}
+
 
 def course_to_dict(course):
     """Convert domain Course object to dictionary for JSON serialization."""
@@ -209,11 +217,6 @@ class SearchView(BaseCourseView):
         selected_slots_str = self.request.GET.get('selected_slots', '')
         selected_slots = []
 
-        # NTNU Full Period Sequence: 0, 1..10, A, B, C, D (Total 15 periods)
-        # Mapping index to 1-based period integer
-        all_periods = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "A", "B", "C", "D"]
-        period_to_int = {code: i + 1 for i, code in enumerate(all_periods)}
-
         if selected_slots_str:
             for slot_pair in selected_slots_str.split(','):
                 if '_' in slot_pair:
@@ -224,7 +227,7 @@ class SearchView(BaseCourseView):
                         # Handle potential 0-indexed day from frontend (Sun=0..Sat=6)
                         # Back-end expects Mon=1..Sun=7, but we'll stick to logic
                         # in apps/courses/views.py which assumes day + 1.
-                        period = period_to_int.get(p_code.upper())
+                        period = PERIOD_TO_INT.get(p_code.upper())
 
                         if period:
                             selected_slots.append(TimeSlot(day=day + 1, period=period))
