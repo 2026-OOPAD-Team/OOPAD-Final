@@ -1,111 +1,267 @@
+"""Tests for setup_schedules and import_data management commands."""
+from __future__ import annotations
+
 import json
-import unittest
-from unittest.mock import MagicMock, patch
 
 import pytest
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
 
-from apps.core.models import CourseOffering, CourseOfferingTimeSlot, SchoolPeriodSchedule
+from apps.core.management.commands.import_data import _parse_prereq_codes
+from apps.core.models import (
+    CourseOffering,
+    CourseOfferingTimeSlot,
+    CourseRecord,
+    SchoolPeriodSchedule,
+)
 
 
+# ---------------------------------------------------------------------------
+# setup_schedules
+# ---------------------------------------------------------------------------
 @pytest.mark.django_db
-def test_setup_schedules_command():
-    """測試節次定義初始化指令"""
+def test_setup_schedules_seeds_both_campuses():
     call_command("setup_schedules")
+    assert SchoolPeriodSchedule.objects.filter(
+        school="ntnu", campus="校本部"
+    ).exists()
+    assert SchoolPeriodSchedule.objects.filter(
+        school="ntnu", campus="林口校區"
+    ).exists()
 
-    # 驗證是否建立了校本部與林口校區的資料
-    assert SchoolPeriodSchedule.objects.filter(school="ntnu", campus="校本部").exists()
-    assert SchoolPeriodSchedule.objects.filter(school="ntnu", campus="林口校區").exists()
-
-    # 驗證林口校區第 1 節的時間是否正確 (08:00)
-    linkou_p1 = SchoolPeriodSchedule.objects.get(school="ntnu", campus="林口校區", period_code="1")
+    linkou_p1 = SchoolPeriodSchedule.objects.get(
+        school="ntnu", campus="林口校區", period_code="1"
+    )
     assert linkou_p1.start_time.strftime("%H:%M") == "08:00"
 
+
 @pytest.mark.django_db
-@patch("tools.scrapers.ntnu.NTNUScraper._parse_xls")
-def test_import_data_command(mock_parse):
-    """測試資料匯入指令"""
-    # 1. 先準備節次定義表 (重要：否則 TimeConverter 會報錯)
+def test_setup_schedules_idempotent():
+    call_command("setup_schedules")
+    first = SchoolPeriodSchedule.objects.count()
+    call_command("setup_schedules")
+    assert SchoolPeriodSchedule.objects.count() == first
+
+
+@pytest.mark.django_db
+def test_setup_schedules_rejects_unsupported_school():
+    # Django wraps argparse's invalid-choice error as CommandError.
+    with pytest.raises(CommandError, match="invalid choice"):
+        call_command("setup_schedules", "--school", "made-up")
+
+
+# ---------------------------------------------------------------------------
+# _parse_prereq_codes
+# ---------------------------------------------------------------------------
+class TestParsePrereqCodes:
+    def test_extracts_codes_from_prereq_clause(self):
+        rule = (
+            "◎必須先修過【BPM0003 生技產品開發與智財管理】、"
+            "【BPM0004 生醫產業研發管理】 ◎課程不開放上修"
+        )
+        assert _parse_prereq_codes(rule) == ["BPM0003", "BPM0004"]
+
+    def test_empty_string_returns_empty(self):
+        assert _parse_prereq_codes("") == []
+        assert _parse_prereq_codes(None) == []
+
+    def test_ignores_brackets_outside_prereq_context(self):
+        """Non-prereq 【...】 should NOT be mined as course codes."""
+        rule = "◎課程不開放上修 ◎【提醒】請自備電腦 ◎限大三以上修課"
+        assert _parse_prereq_codes(rule) == []
+
+    def test_skips_non_letter_prefix_codes(self):
+        """Pure numeric or chinese bracket content shouldn't match the regex."""
+        rule = "◎必須先修過【1234 課程】、【中文名稱】"
+        assert _parse_prereq_codes(rule) == []
+
+    def test_deduplicates(self):
+        rule = (
+            "◎必須先修過【BPM0003 生技】、【BPM0003 生技】"
+            "◎預修過【BPM0003 生技】"
+        )
+        assert _parse_prereq_codes(rule) == ["BPM0003"]
+
+    def test_mixes_xianxiu_and_yuxiu_clauses(self):
+        rule = (
+            "◎必須先修過【BPM0003 A】"
+            "◎預修【BPM0004 B】"
+            "◎課程不開放上修【XYZ0001 C】"
+        )
+        assert _parse_prereq_codes(rule) == ["BPM0003", "BPM0004"]
+
+
+# ---------------------------------------------------------------------------
+# import_data
+# ---------------------------------------------------------------------------
+@pytest.fixture
+def cache_root(tmp_path, monkeypatch):
+    """Redirect the scraper CacheManager to a temp directory.
+
+    `CacheManager` resolves paths relative to its base_dir, which the
+    management commands construct with the default "cache". We patch
+    the default so each test gets an isolated FS root.
+    """
+    from tools.scrapers import cache_manager as cm_module
+
+    original = cm_module.CacheManager.__init__
+
+    def _init(self, school_id, base_dir=tmp_path):
+        original(self, school_id=school_id, base_dir=base_dir)
+
+    monkeypatch.setattr(cm_module.CacheManager, "__init__", _init)
+    return tmp_path
+
+
+@pytest.mark.django_db
+def test_import_data_no_files_warns_and_returns(cache_root):
+    call_command("setup_schedules")
+    # No raw files written -> command should log a warning and not crash.
+    call_command("import_data", "--school", "ntnu")
+    assert CourseOffering.objects.count() == 0
+
+
+@pytest.mark.django_db
+def test_import_data_full_flow_via_staged_json(cache_root):
+    """When staged JSON exists, import_data should pick it up directly."""
     call_command("setup_schedules")
 
-    # 2. 模擬爬蟲解析出的資料
-    mock_parse.return_value = [
-        {
-            "serial_number": "9999",
-            "course_code": "TEST101",
-            "name": "測試課程",
-            "credits": 3.0,
-            "teacher_name": "王老師",
-            "department": "資工系",
-            "category": "必修",
-            "classroom": "本部 誠101",
-            "campus": "校本部",
-            "capacity": 50,
-            "add_rule": "1",
-            "description": "測試用",
-            "timeslots": [{"day": 1, "period": "1"}]
-        }
-    ]
+    # Set up a fake raw file (just to satisfy list_raw) and matching
+    # staged JSON that import_data should consume.
+    school_dir = cache_root / "ntnu"
+    (school_dir / "raw").mkdir(parents=True, exist_ok=True)
+    (school_dir / "staged").mkdir(parents=True, exist_ok=True)
+    (school_dir / "raw" / "ntnu_114_1.xls").write_bytes(b"dummy")
 
-    # 3. 執行匯入 (假設 cache/raw 下有對應名稱的 dummy 檔案)
-    with patch("pathlib.Path.glob") as mock_glob:
-        mock_file = MagicMock()
-        mock_file.stem = "ntnu_114_1"
-        mock_glob.return_value = [mock_file]
+    staged_data = [{
+        "serial_number": "9999",
+        "course_code": "TEST101",
+        "name": "測試課程",
+        "english_name": "",
+        "credits": 3,
+        "teacher_name": "王老師",
+        "department": "資工系",
+        "category": "required",
+        "classroom": "本部 誠101",
+        "campus": "校本部",
+        "capacity": 50,
+        "add_rule": "",
+        "description": "",
+        "timeslots": [{"day": 1, "period": "1"}, {"day": 1, "period": "2"}],
+    }]
+    (school_dir / "staged" / "ntnu_114_1.json").write_text(
+        json.dumps(staged_data, ensure_ascii=False), encoding="utf-8"
+    )
 
-        # 使用 --reparse 強制使用 mock_parse 的回傳值，而非讀取硬碟中的 JSON
-        call_command("import_data", school="ntnu", reparse=True)
+    call_command("import_data", "--school", "ntnu")
 
-    # 4. 驗證資料庫結果
     offering = CourseOffering.objects.get(serial_number="9999")
     assert offering.name == "測試課程"
     assert offering.campus == "校本部"
 
-    # 驗證時段是否正確帶入絕對時間 (校本部第 1 節應為 08:10)
-    slot = CourseOfferingTimeSlot.objects.get(offering=offering)
-    assert slot.start_time.strftime("%H:%M") == "08:10"
+    slots = CourseOfferingTimeSlot.objects.filter(offering=offering).order_by(
+        "period_code"
+    )
+    assert slots.count() == 2
+    # 校本部 period 1 -> 08:10.
+    assert slots.first().start_time.strftime("%H:%M") == "08:10"
+
+    # CourseRecord catalog row is created with the parsed metadata.
+    record = CourseRecord.objects.get(code="TEST101")
+    assert record.name == "測試課程"
+    assert record.credits == 3
+
 
 @pytest.mark.django_db
-@patch("pathlib.Path.exists")
-def test_import_data_prereq_parsing(mock_exists):
-    """測試資料匯入指令中的擋修規則解析 (XLS -> JSON -> DB 流程)"""
+def test_import_data_drops_unknown_period_silently(cache_root):
+    """Unknown period codes get skipped, but the offering still imports."""
     call_command("setup_schedules")
 
-    mock_exists.return_value = True  # 模擬 JSON 已存在
+    school_dir = cache_root / "ntnu"
+    school_dir.mkdir(parents=True, exist_ok=True)
+    (school_dir / "raw").mkdir(parents=True, exist_ok=True)
+    (school_dir / "staged").mkdir(parents=True, exist_ok=True)
+    (school_dir / "raw" / "ntnu_114_1.xls").write_bytes(b"dummy")
 
-    # 模擬讀取的 JSON 資料
-    mock_json_data = [
-        {
-            "serial_number": "8888",
-            "course_code": "BPM0013",
-            "name": "生醫產業智財特論",
-            "credits": 3.0,
-            "teacher_name": "陳冬生",
-            "department": "生醫學位學程",
-            "category": "elective",
-            "classroom": "S204",
-            "campus": "公館校區",
-            "capacity": 50,
-            "add_rule": (
-                "◎必須先修過【BPM0003 生技產品開發與智財管理】、"
-                "【BPM0004 生醫產業研發管理】 ◎課程不開放上修"
-            ),
-            "description": "",
-            "timeslots": []
-        }
-    ]
+    staged = [{
+        "serial_number": "8888",
+        "course_code": "WEIRD101",
+        "name": "怪課",
+        "english_name": "",
+        "credits": 3,
+        "teacher_name": "X",
+        "department": "",
+        "category": "elective",
+        "classroom": "S204",
+        "campus": "",  # unknown campus falls back to default
+        "capacity": 0,
+        "add_rule": "",
+        "description": "",
+        "timeslots": [
+            {"day": 1, "period": "1"},     # valid
+            {"day": 2, "period": "Z"},     # unknown -> dropped
+        ],
+    }]
+    (school_dir / "staged" / "ntnu_114_1.json").write_text(
+        json.dumps(staged, ensure_ascii=False), encoding="utf-8"
+    )
 
-    with patch("pathlib.Path.glob") as mock_glob, \
-         patch("builtins.open", unittest.mock.mock_open(read_data=json.dumps(mock_json_data))):
+    call_command("import_data", "--school", "ntnu")
 
-        mock_file = MagicMock()
-        mock_file.stem = "ntnu_114_1"
-        mock_glob.return_value = [mock_file]
+    offering = CourseOffering.objects.get(serial_number="8888")
+    assert CourseOfferingTimeSlot.objects.filter(offering=offering).count() == 1
 
-        call_command("import_data", school="ntnu")
 
-    # 驗證 CourseRecord 是否正確建立並解析出 prereq_codes
-    from apps.core.models import CourseRecord
-    course_record = CourseRecord.objects.get(code="BPM0013")
-    assert course_record.prereq_codes == ["BPM0003", "BPM0004"]
+@pytest.mark.django_db
+def test_import_data_parses_prereqs_into_courserecord(cache_root):
+    call_command("setup_schedules")
 
+    school_dir = cache_root / "ntnu"
+    school_dir.mkdir(parents=True, exist_ok=True)
+    (school_dir / "raw").mkdir(parents=True, exist_ok=True)
+    (school_dir / "staged").mkdir(parents=True, exist_ok=True)
+    (school_dir / "raw" / "ntnu_114_1.xls").write_bytes(b"dummy")
+
+    staged = [{
+        "serial_number": "7777",
+        "course_code": "BPM0013",
+        "name": "生醫產業智財特論",
+        "english_name": "",
+        "credits": 3,
+        "teacher_name": "陳冬生",
+        "department": "生醫學位學程",
+        "category": "elective",
+        "classroom": "S204",
+        "campus": "公館校區",
+        "capacity": 50,
+        "add_rule": (
+            "◎必須先修過【BPM0003 生技產品開發與智財管理】、"
+            "【BPM0004 生醫產業研發管理】 ◎課程不開放上修"
+        ),
+        "description": "",
+        "timeslots": [],
+    }]
+    (school_dir / "staged" / "ntnu_114_1.json").write_text(
+        json.dumps(staged, ensure_ascii=False), encoding="utf-8"
+    )
+
+    call_command("import_data", "--school", "ntnu")
+
+    record = CourseRecord.objects.get(code="BPM0013")
+    assert record.prereq_codes == ["BPM0003", "BPM0004"]
+
+
+@pytest.mark.django_db
+def test_import_data_unsupported_school_errors(cache_root):
+    call_command("setup_schedules")
+    with pytest.raises(CommandError):
+        call_command("import_data", "--school", "made-up")
+
+
+@pytest.mark.django_db
+def test_import_data_without_schedules_seeded_errors(cache_root):
+    """TimeConverter must surface a clear error when seeds are missing."""
+    # Don't call setup_schedules. Even with no raw files, the converter
+    # is initialized eagerly inside handle(), so we should get a hint
+    # about running setup_schedules first.
+    with pytest.raises(CommandError, match="setup_schedules"):
+        call_command("import_data", "--school", "ntnu")
