@@ -24,6 +24,7 @@ from apps.reviews.services import (
     teacher_full_label,
 )
 from domain.core.student import Student
+from domain.reviews.grade_distribution import GradeDistribution
 from domain.reviews.structured_review import SECTION_LABELS
 from domain.tools.email_template import EmailTemplateGenerator
 
@@ -351,13 +352,11 @@ class CourseDetailView(MobileAwareView):
             },
         }
 
+        # Hydrate each ORM row into a GradeDistribution value object and
+        # delegate chart shape to it so the view stays free of label /
+        # rounding logic that belongs in the domain.
         dist_json = json.dumps({
-            row["year"]: {
-                "A+": row["a_plus_pct"],
-                "A":  int(round(row["a_rate"] * 100)),
-                "B":  int(round(row["b_rate"] * 100)),
-                "C以下": int(round(row["c_or_lower_rate"] * 100)),
-            }
+            row["year"]: GradeDistribution.from_row(row).to_chart_dict()
             for row in grade_rows
         })
 

@@ -50,8 +50,27 @@
   </div>
 
   <div class="grid gap-5" style="grid-template-columns: 1fr 320px;">
-    <!-- LEFT: reviews list -->
+    <!-- LEFT: grade distribution panel + reviews list -->
     <main class="min-w-0">
+      {% if grade_rows %}
+        <section class="app-card p-5 mb-4" id="grade-dist-panel">
+          <div class="flex items-baseline justify-between mb-3 gap-3">
+            <h2 class="text-[15px] font-semibold">成績分佈</h2>
+            <label class="text-xs flex items-center gap-2" style="color: var(--text-muted)">
+              學年
+              <select id="grade-year-select"
+                      class="text-xs border rounded px-2 py-1"
+                      style="background: var(--surface); border-color: var(--border);">
+                {% for row in grade_rows %}
+                  <option value="{{ row.year }}">{{ row.year }}</option>
+                {% endfor %}
+              </select>
+            </label>
+          </div>
+          <div style="height: 260px"><canvas id="grade-dist-chart"></canvas></div>
+        </section>
+      {% endif %}
+
       <h2 class="text-[15px] font-semibold mb-3">學生評價</h2>
       <div class="space-y-3">
         {% for r in review_view_models %}
@@ -120,6 +139,7 @@
 
 {{ rating_aggregate|json_script:"rating-aggregate" }}
 {{ latest_grade|json_script:"latest-grade" }}
+<script type="application/json" id="grade-dist-data">{{ dist_json|default:"{}"|safe }}</script>
 {% include "reviews/components/petition_modal.html" %}
 {% endblock %}
 {% block extra_scripts %}
@@ -224,6 +244,46 @@ if (gradeEl && latestGrade) {
     options: { plugins:{legend:{display:false}},
       scales:{ x:{grid:{display:false}, ticks:{color: css('--text-muted'), font:{size:10}}},
                y:{grid:{color: css('--border')}, ticks:{color: css('--text-muted'), font:{size:10}, stepSize:10}} } }
+  });
+}
+
+// UC-12: main-column grade distribution panel with per-year dropdown.
+// dist_data is { "<year>": { "A+": int, "A": int, "B": int, "C以下": int } }
+// serialized by apps.reviews.views via GradeDistribution.to_chart_dict().
+const distData = JSON.parse(document.getElementById('grade-dist-data').textContent || '{}');
+const distChartEl = document.getElementById('grade-dist-chart');
+const yearSelect = document.getElementById('grade-year-select');
+
+if (distChartEl && yearSelect && Object.keys(distData).length > 0) {
+  const distLabels = ['A+', 'A', 'B', 'C以下'];
+  const buildDataset = (year) => {
+    const row = distData[year] || {};
+    return distLabels.map(k => row[k] ?? 0);
+  };
+  const distChart = new Chart(distChartEl, {
+    type: 'bar',
+    data: {
+      labels: distLabels,
+      datasets: [{
+        data: buildDataset(yearSelect.value),
+        backgroundColor: (ctx) => ctx.dataIndex < 2 ? css('--accent-500') : css('--primary-500'),
+        borderRadius: 4,
+        maxBarThickness: 56,
+      }],
+    },
+    options: {
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => `${c.raw}%` } } },
+      scales: {
+        x: { grid: { display: false }, ticks: { color: css('--text-muted'), font: { size: 12 } } },
+        y: { beginAtZero: true, max: 100,
+             grid: { color: css('--border') },
+             ticks: { color: css('--text-muted'), font: { size: 11 }, stepSize: 20, callback: (v) => v + '%' } },
+      },
+    },
+  });
+  yearSelect.addEventListener('change', () => {
+    distChart.data.datasets[0].data = buildDataset(yearSelect.value);
+    distChart.update();
   });
 }
 </script>
