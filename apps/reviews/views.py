@@ -4,6 +4,7 @@ Owner: 黃以謙 + 張呈義 (UC-15 petition email)
 """
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING
 
 from django.db.models import Avg, Count
@@ -350,6 +351,16 @@ class CourseDetailView(MobileAwareView):
             },
         }
 
+        dist_json = json.dumps({
+            row["year"]: {
+                "A+": row["a_plus_pct"],
+                "A":  int(round(row["a_rate"] * 100)),
+                "B":  int(round(row["b_rate"] * 100)),
+                "C以下": int(round(row["c_or_lower_rate"] * 100)),
+            }
+            for row in grade_rows
+        })
+
         context.update({
             "course": course,
             "course_record": course_record,
@@ -360,6 +371,7 @@ class CourseDetailView(MobileAwareView):
             "review_view_models": review_view_models,
             "grade_rows": grade_rows,
             "latest_grade": latest_grade,
+            "dist_json": dist_json,
             "templates": templates,
             "student": student_dict,
             "max_chars": generator.MAX_CHARS,
