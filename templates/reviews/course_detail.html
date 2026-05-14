@@ -54,10 +54,20 @@
         <div class="tabs-tab">課綱</div>
       </div>
 
-      <!-- Reviews list -->
+      <!-- Reviews list (tab 0) -->
       <div class="space-y-3" id="reviews-list"></div>
+      <button class="btn btn-secondary mt-4 w-full" id="load-more-btn">載入更多評價（剩 44 則）</button>
 
-      <button class="btn btn-secondary mt-4 w-full">載入更多評價（剩 44 則）</button>
+      <!-- Grade distribution panel (tab 1) — hidden by default -->
+      <div id="grade-dist-panel" style="display:none;">
+        <div class="app-card p-5">
+          <div class="flex items-baseline justify-between mb-4">
+            <p class="text-sm font-semibold">成績分佈</p>
+            <select id="grade-year-select-main" class="text-xs bg-transparent" style="color: var(--text-muted); border: none; outline: none;"></select>
+          </div>
+          <div style="height: 300px"><canvas id="grade-chart-main"></canvas></div>
+        </div>
+      </div>
     </main>
 
     <!-- RIGHT: stats sidebar -->
@@ -76,8 +86,7 @@
       <div class="app-card p-5 hot" data-hot="grade-dist-card">
         <div class="flex items-baseline justify-between mb-2">
           <p class="text-sm font-semibold">成績分佈</p>
-          <select class="text-xs bg-transparent" style="color: var(--text-muted); border: none; outline: none;">
-            <option>113-1</option><option>112-2</option><option>112-1</option>
+          <select id="grade-year-select" class="text-xs bg-transparent" style="color: var(--text-muted); border: none; outline: none;">
           </select>
         </div>
         <div style="height: 140px"><canvas id="grade-chart"></canvas></div>
@@ -152,19 +161,79 @@ new Chart(document.getElementById('radar-chart'), {
     grid:{color: css('--border')}, angleLines:{color: css('--border')} }} }
 });
 
-// grade dist
-const dist = MOCK.gradeDist['113-1'];
-new Chart(document.getElementById('grade-chart'), {
-  type: 'bar',
-  data: {
-    labels: Object.keys(dist),
-    datasets: [{ data: Object.values(dist),
-      backgroundColor: (ctx) => ctx.dataIndex < 2 ? css('--accent-500') : css('--primary-500'),
-      borderRadius: 2, maxBarThickness: 22 }]
-  },
-  options: { plugins:{legend:{display:false}},
-    scales:{ x:{grid:{display:false}, ticks:{color: css('--text-muted'), font:{size:10}}},
-             y:{grid:{color: css('--border')}, ticks:{color: css('--text-muted'), font:{size:10}, stepSize:10}} } }
+// grade dist — real data from DB via Django context
+const dist = {{ dist_json|safe }};
+const years = Object.keys(dist);
+const sel = document.getElementById('grade-year-select');
+
+years.forEach(y => sel.insertAdjacentHTML('beforeend', `<option>${y}</option>`));
+sel.addEventListener('change', e => renderGradeChart(dist[e.target.value]));
+
+function renderGradeChart(data) {
+  new Chart(document.getElementById('grade-chart'), {
+    type: 'bar',
+    data: {
+      labels: Object.keys(data),
+      datasets: [{ data: Object.values(data),
+        backgroundColor: (ctx) => ctx.dataIndex < 2 ? css('--accent-500') : css('--primary-500'),
+        borderRadius: 2, maxBarThickness: 22 }]
+    },
+    options: { plugins:{legend:{display:false}},
+      scales:{ x:{grid:{display:false}, ticks:{color: css('--text-muted'), font:{size:10}}},
+               y:{grid:{color: css('--border')}, ticks:{color: css('--text-muted'), font:{size:10}, stepSize:10}} } }
+  });
+}
+
+if (years.length) {
+  renderGradeChart(dist[years[0]]);
+} else {
+  document.getElementById('grade-chart').closest('.app-card').style.display = 'none';
+}
+
+// main panel chart (larger, shown when 成績分佈 tab is active)
+let mainChartInstance = null;
+const selMain = document.getElementById('grade-year-select-main');
+years.forEach(y => selMain.insertAdjacentHTML('beforeend', `<option>${y}</option>`));
+selMain.addEventListener('change', e => renderMainChart(dist[e.target.value]));
+
+function renderMainChart(data) {
+  if (mainChartInstance) mainChartInstance.destroy();
+  mainChartInstance = new Chart(document.getElementById('grade-chart-main'), {
+    type: 'bar',
+    data: {
+      labels: Object.keys(data),
+      datasets: [{ data: Object.values(data),
+        backgroundColor: (ctx) => ctx.dataIndex < 2 ? css('--accent-500') : css('--primary-500'),
+        borderRadius: 4, maxBarThickness: 48 }]
+    },
+    options: { plugins:{legend:{display:false}},
+      scales:{ x:{grid:{display:false}, ticks:{color: css('--text-muted'), font:{size:12}}},
+               y:{grid:{color: css('--border')}, ticks:{color: css('--text-muted'), font:{size:12}, stepSize:10}} } }
+  });
+}
+
+// tab switching
+const panels = {
+  0: document.getElementById('reviews-list'),
+  1: document.getElementById('grade-dist-panel'),
+};
+const loadMoreBtn = document.getElementById('load-more-btn');
+
+document.querySelectorAll('.tabs-tab').forEach((tab, i) => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.tabs-tab').forEach(t => t.removeAttribute('data-active'));
+    tab.setAttribute('data-active', 'true');
+
+    Object.entries(panels).forEach(([idx, el]) => {
+      el.style.display = idx == i ? '' : 'none';
+    });
+    loadMoreBtn.style.display = i === 0 ? '' : 'none';
+
+    // render main chart the first time tab 1 is clicked
+    if (i === 1 && years.length && !mainChartInstance) {
+      renderMainChart(dist[years[0]]);
+    }
+  });
 });
 </script>
 {% endblock %}
