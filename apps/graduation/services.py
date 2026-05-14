@@ -61,6 +61,9 @@ def requirement_record_to_identity(
     )
 
 def load_student_identities(student: StudentRecord) -> tuple[IdentityProfile, ...]:
+    # Unsaved (Visitor) student has no PK and therefore no related rows.
+    if not student.pk:
+        return ()
     records = (
         StudentIdentityRecord.objects
         .filter(student=student)
@@ -75,6 +78,8 @@ def load_student_identities(student: StudentRecord) -> tuple[IdentityProfile, ..
 
 
 def load_student_taken_credits(student: StudentRecord) -> dict[str, int]:
+    if not student.pk:
+        return {}
     return {
         record.code_prefix: record.earned_credits
         for record in StudentCreditBucketRecord.objects.filter(student=student)
@@ -174,14 +179,17 @@ def build_feasibility_timeline(student: StudentRecord) -> list[dict]:
 
 
 def load_program_requirements(student: StudentRecord) -> tuple[ProgramRequirement, ...]:
-    joined_requirement_ids = set(
-        StudentIdentityRecord.objects
-        .filter(
-            student=student,
-            requirement__identity_type=GraduationRequirementRecord.IdentityType.PROGRAM,
+    if not student.pk:
+        joined_requirement_ids: set[int] = set()
+    else:
+        joined_requirement_ids = set(
+            StudentIdentityRecord.objects
+            .filter(
+                student=student,
+                requirement__identity_type=GraduationRequirementRecord.IdentityType.PROGRAM,
+            )
+            .values_list("requirement_id", flat=True)
         )
-        .values_list("requirement_id", flat=True)
-    )
     program_records = (
         GraduationRequirementRecord.objects
         .filter(identity_type=GraduationRequirementRecord.IdentityType.PROGRAM)
@@ -222,6 +230,8 @@ def load_program_requirements(student: StudentRecord) -> tuple[ProgramRequiremen
 def load_student_completed_and_planned_course_codes(
     student: StudentRecord,
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    if not student.pk:
+        return (), ()
     enrollments = (
         StudentCourseEnrollmentRecord.objects
         .filter(

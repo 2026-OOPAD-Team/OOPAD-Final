@@ -36,3 +36,6 @@ frontend/.design-canvas.state.json
 
 # Claude Code worktrees
 .claude/
+
+# Scraper cache (raw downloads + staged JSON, per-school)
+cache/

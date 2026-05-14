@@ -104,7 +104,50 @@ uv run python manage.py runserver
 # → http://localhost:8000/
 ```
 
-### 5. 找你負責的 UC
+### 5. 課程資料抓取與匯入
+
+本系統支援自動化抓取跨校課程資料，並會自動將節次代碼轉換為絕對時間。目前支援師大資料。
+
+#### 首次設定爬蟲環境
+
+爬蟲透過 Playwright 控制 Chromium，第一次跑前需安裝 browser binaries：
+
+```bash
+uv sync                                  # 安裝含 playwright/pandas 在內的依賴
+uv run playwright install chromium       # 下載 Chromium (約 150 MB)
+```
+
+預設以 headless 模式執行；要看視窗 debug 時用：
+
+```bash
+SCRAPER_HEADED=1 uv run python manage.py scrape_data --school ntnu --year 114 --term 1
+```
+
+#### 快速執行指令
+一次完成節次初始化、資料抓取與資料匯入：
+```bash
+uv run python manage.py setup_schedules
+uv run python manage.py scrape_data --school ntnu --year 114 113 --term 1 2
+uv run python manage.py import_data --school ntnu
+```
+
+#### 強制重新解析
+若需要重新解析原始資料或更新擋修規則，請在匯入時加上相關參數：
+```bash
+uv run python manage.py import_data --reparse
+```
+
+#### 快取路徑
+
+每校各自隔離存放：
+
+```
+cache/<school>/raw/       # 原始下載檔 (XLS)
+cache/<school>/staged/    # 解析後 JSON
+```
+
+### 6. 找你負責的 UC
+
 
 - Group A（呂益鈞）：`domain/search/` + `apps/courses/`
 - Group B+D+F（黃以謙 + 張呈義）：`domain/planner/`、`domain/tools/` + `apps/planner/`

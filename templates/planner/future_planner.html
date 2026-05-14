@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}未來預排 · NTNU CourseHub{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/future-planner.css' %}">
+{% endblock %}
+{% block content %}
+<div class="px-6 py-5" style="max-width: 1700px; margin: 0 auto;">
+  <div class="flex items-baseline justify-between mb-1">
+    <h1 class="text-[22px] font-bold tracking-tight">未來預排</h1>
+    <span class="text-xs font-mono" style="color: var(--text-muted)">N3 · UC-9</span>
+  </div>
+  <p class="text-sm mb-4" style="color: var(--text-muted)">把每一門課拖到合適的學期；先修課以細線連接相依關係。</p>
+
+  <div class="flex items-center justify-between mb-4">
+    <div class="flex items-center gap-4 text-[13px]">
+      <span><span style="color: var(--text-muted)">累計學分</span> <strong style="font-variant-numeric: tabular-nums; font-size: 16px">100</strong> <span style="color: var(--text-soft)">/ 128</span></span>
+      <span style="color: var(--border-strong)">·</span>
+      <span><span style="color: var(--text-muted)">必修</span> <strong>42/48</strong></span>
+      <span><span style="color: var(--text-muted)">必選</span> <strong>18/24</strong></span>
+      <span><span style="color: var(--text-muted)">選修</span> <strong>24/30</strong></span>
+      <span><span style="color: var(--text-muted)">通識</span> <strong>16/26</strong></span>
+    </div>
+    <div class="flex items-center gap-2">
+      <button class="btn btn-secondary btn-sm">匯入歷年成績</button>
+      <button class="btn btn-secondary btn-sm">檢查先修</button>
+      <button class="btn btn-primary btn-sm">儲存預排</button>
+    </div>
+  </div>
+
+  <div class="flex items-center gap-3 mb-3 text-[11.5px]" style="color: var(--text-muted)">
+    <span class="inline-flex items-center gap-1.5"><span class="course-c0" style="display:inline-block; width:10px; height:10px; border-radius:2px;"></span>必修</span>
+    <span class="inline-flex items-center gap-1.5"><span class="course-c2" style="display:inline-block; width:10px; height:10px; border-radius:2px;"></span>必選</span>
+    <span class="inline-flex items-center gap-1.5"><span class="course-c3" style="display:inline-block; width:10px; height:10px; border-radius:2px;"></span>選修</span>
+    <span class="inline-flex items-center gap-1.5"><span class="course-c1" style="display:inline-block; width:10px; height:10px; border-radius:2px;"></span>通識</span>
+    <span style="color: var(--border-strong)">·</span>
+    <span class="inline-flex items-center gap-1.5"><span style="display:inline-block; width:18px; height:1.5px; background: var(--accent-500);"></span>先修依賴</span>
+  </div>
+
+  <div style="position: relative;">
+    <svg id="prereq-svg" style="position: absolute; inset: 0; pointer-events: none; z-index: 5; width: 100%; height: 100%;"></svg>
+    <div class="grid gap-2.5" style="grid-template-columns: repeat(8, 1fr);" id="terms"></div>
+  </div>
+  <div class="mt-6 mb-2">
+    <h3 class="text-[15px] font-bold text-[var(--primary-700)] flex items-center gap-2">
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4"></path><path d="M12 18v4"></path><path d="M4.93 4.93l2.83 2.83"></path><path d="M16.24 16.24l2.83 2.83"></path><path d="M2 12h4"></path><path d="M18 12h4"></path><path d="M4.93 19.07l2.83-2.83"></path><path d="M16.24 7.76l2.83-2.83"></path></svg>
+      推薦預排課程
+    </h3>
+    <p class="text-xs text-[var(--text-muted)] mt-1">這些是系統為您推薦的未來課程，可以拖曳到上方的學期中。</p>
+  </div>
+  <div id="predictions" class="flex flex-wrap gap-2.5 p-4 bg-[var(--bg-subtle)] rounded-lg border border-[var(--border)]" ondragover="dragOver(event)" ondrop="drop(event)"></div>
+
+</div>
+{% endblock %}
+{% block extra_scripts %}
+<script id="planner-payload" type="application/json">
+  {{ planner_payload|safe }}
+</script>
+<script src="{% static 'js/future-planner.js' %}"></script>
+{% endblock %}
