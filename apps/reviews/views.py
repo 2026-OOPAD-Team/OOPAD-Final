@@ -4,6 +4,7 @@ Owner: 黃以謙 + 張呈義 (UC-15 petition email)
 """
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING
 
 from django.db.models import Avg, Count
@@ -23,6 +24,7 @@ from apps.reviews.services import (
     teacher_full_label,
 )
 from domain.core.student import Student
+from domain.reviews.grade_distribution import GradeDistribution
 from domain.reviews.structured_review import SECTION_LABELS
 from domain.tools.email_template import EmailTemplateGenerator
 
@@ -350,6 +352,14 @@ class CourseDetailView(MobileAwareView):
             },
         }
 
+        # Hydrate each ORM row into a GradeDistribution value object and
+        # delegate chart shape to it so the view stays free of label /
+        # rounding logic that belongs in the domain.
+        dist_json = json.dumps({
+            row["year"]: GradeDistribution.from_row(row).to_chart_dict()
+            for row in grade_rows
+        })
+
         context.update({
             "course": course,
             "course_record": course_record,
@@ -360,6 +370,7 @@ class CourseDetailView(MobileAwareView):
             "review_view_models": review_view_models,
             "grade_rows": grade_rows,
             "latest_grade": latest_grade,
+            "dist_json": dist_json,
             "templates": templates,
             "student": student_dict,
             "max_chars": generator.MAX_CHARS,
