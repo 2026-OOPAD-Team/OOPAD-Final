@@ -77,7 +77,14 @@ def test_planner_view_with_no_student_returns_unavailable_payload(client) -> Non
     response = client.get("/planner/")
     assert response.status_code == 200
     payload = json.loads(response.context["planner_payload"])
-    assert payload == {"available": False, "reason": "no-student-record"}
+    # Anonymous payload signals unavailability but still provides empty
+    # lists for the React app so it can render an empty state without
+    # special-casing missing keys.
+    assert payload["available"] is False
+    assert payload["reason"] == "no-student-record"
+    assert payload["enrolled_codes"] == []
+    assert payload["candidate_buckets"] == []
+    assert payload["versions"] == []
 
 
 def test_planner_view_with_student_returns_versions(client) -> None:
@@ -108,9 +115,50 @@ def test_planner_view_seeds_candidates_from_query_string(client) -> None:
     response = client.get("/planner/?slot=wed5:GEAI1001")
     assert response.status_code == 200
     payload = json.loads(response.context["planner_payload"])
-    assert any(b["slot"] == "wed5" for b in payload["buckets"])
+    # Bucket shape: {id, label, candidates: [course_code, ...], picked}.
+    matching = [b for b in payload["candidate_buckets"] if b["id"] == "wed5"]
+    assert matching, "expected query-string bucket to land in candidate_buckets"
+    assert "GEAI1001" in matching[0]["candidates"]
     # 2 versions: one with the candidate, one without.
     assert response.context["version_count"] == 2
+
+
+# ---------------------------------------------------------------------------
+# UC-4 — CompareView
+# ---------------------------------------------------------------------------
+
+
+def test_compare_view_with_no_student_returns_unavailable_payload(client) -> None:
+    response = client.get("/planner/compare/")
+    assert response.status_code == 200
+    payload = json.loads(response.context["compare_payload"])
+    assert payload["available"] is False
+    assert payload["plans"] == []
+
+
+def test_compare_view_synthesizes_demo_plans_when_no_saved_versions(client) -> None:
+    """A student with no saved TimetableVersionRecord rows still sees a
+    side-by-side comparison — the view synthesizes plan A/B/C from their
+    enrollment + electives so the page is never empty."""
+    _seed_student_with_courses()
+    response = client.get("/planner/compare/")
+    assert response.status_code == 200
+    payload = json.loads(response.context["compare_payload"])
+    assert payload["available"] is True
+    plans = payload["plans"]
+    assert len(plans) == 3
+    # Each plan has a summary block with the computed deltas the React
+    # CompareApp consumes.
+    for plan in plans:
+        assert "summary" in plan
+        assert "credits" in plan["summary"]
+        assert "empty" in plan["summary"]
+        assert "conflicts" in plan["summary"]
+        assert "added" in plan["summary"]
+        assert "removed" in plan["summary"]
+    # Exactly one plan is flagged as the base for diff comparisons.
+    bases = [p for p in plans if p["is_base"]]
+    assert len(bases) == 1
 
 
 # ---------------------------------------------------------------------------
