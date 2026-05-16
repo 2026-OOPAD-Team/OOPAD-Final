@@ -13,12 +13,16 @@ Production split (matches `期末Project規格.md` Slide 3, Django MTV):
                                        ▼            ▼
                   ┌────────────────────────┐   ┌────────────────────────┐
                   │ Cloudflare Pages       │   │ Railway service        │
-                  │ project: <CF_PAGES_…>  │   │ Django + gunicorn      │
+                  │ (git-integrated)       │   │ Django + gunicorn      │
                   │                        │   │ + WhiteNoise fallback  │
                   │ build: collectstatic   │   │                        │
                   │ output: staticfiles/   │   │ Postgres add-on        │
                   └────────────────────────┘   └────────────────────────┘
 ```
+
+Both halves pull from the same GitHub repo. Cloudflare Pages and
+Railway each run their own build on every push to `main`; no GitHub
+Actions involved.
 
 ## One-time setup
 
@@ -35,7 +39,7 @@ Production split (matches `期末Project規格.md` Slide 3, Django MTV):
    | Variable | Value |
    |---|---|
    | `DJANGO_SETTINGS_MODULE` | `config.settings.prod` |
-   | `DJANGO_SECRET_KEY` | `python -c 'import secrets; print(secrets.token_urlsafe(64))'` |
+   | `DJANGO_SECRET_KEY` | output of `python -c 'import secrets; print(secrets.token_urlsafe(64))'` |
    | `DJANGO_ALLOWED_HOSTS` | `<service>.up.railway.app,yourdomain.com` |
    | `STATIC_URL` | `https://<cf-pages-project>.pages.dev/` (or `https://static.yourdomain.com/`) |
    | `CSRF_TRUSTED_ORIGINS` | `https://yourdomain.com,https://<service>.up.railway.app` |
@@ -46,25 +50,47 @@ Production split (matches `期末Project規格.md` Slide 3, Django MTV):
    uv run python manage.py seed_data
    ```
 
-### 2. Cloudflare Pages
+### 2. Cloudflare Pages (git-integrated)
 
-1. Sign in to <https://dash.cloudflare.com>, **Workers & Pages → Create → Pages → Connect to Git** → choose this repo.
-2. Project name: `ntnu-coursehub-static` (or whatever you want; the GitHub Action's `CF_PAGES_PROJECT` repo variable overrides the default).
-3. **Skip the auto-detected build** — leave build command empty / output empty. The GitHub Action below pushes builds explicitly, which is more reliable than CF Pages running Python (slow, fragile with heavy deps like pandas).
-4. Get an API token: **My Profile → API Tokens → Create Token → "Edit Cloudflare Pages"**.
-5. Get the account ID from the dashboard's right-hand sidebar.
+1. Sign in to <https://dash.cloudflare.com>.
+2. **Workers & Pages → Create application → Pages → Connect to Git** → authorize and pick this repo.
+3. Project name: `ntnu-coursehub-static` (or anything — record it).
+4. Production branch: `main`. Preview branches: any non-`main` branch deploys to a preview URL.
+5. Build settings:
 
-### 3. GitHub secrets / variables
+   | Field | Value |
+   |---|---|
+   | Framework preset | `None` |
+   | Build command | `pip install django>=5.0 'whitenoise[brotli]>=6.6' dj-database-url>=2.1 && python manage.py collectstatic --noinput --settings=config.settings.prod` |
+   | Build output directory | `staticfiles` |
+   | Root directory | (leave empty) |
 
-On the repo's **Settings → Secrets and variables → Actions**:
+   The slim build command intentionally **skips** `uv sync` and the
+   heavy deps (`pandas`, `keybert`/`torch`, `playwright`). `collectstatic`
+   only needs Django + WhiteNoise + dj-database-url; views aren't
+   imported during the staticfile scan, so the search / scraper / ML
+   deps never load. This keeps the CF Pages build under a minute
+   instead of 5–7 minutes for a full `uv sync`.
 
-| Type | Name | Value |
-|---|---|---|
-| Secret | `CLOUDFLARE_API_TOKEN` | the API token from step 2.4 |
-| Secret | `CLOUDFLARE_ACCOUNT_ID` | the account id from step 2.5 |
-| Variable | `CF_PAGES_PROJECT` | `ntnu-coursehub-static` (or whatever you used) |
+6. Environment variables (Build → Variables and Secrets):
 
-### 4. Custom domain (optional)
+   | Name | Value |
+   |---|---|
+   | `DJANGO_SETTINGS_MODULE` | `config.settings.prod` |
+   | `DJANGO_SECRET_KEY` | `cf-pages-build-key-not-used-at-runtime` |
+   | `DJANGO_ALLOWED_HOSTS` | `example.com` |
+   | `DATABASE_URL` | `postgres://x:x@127.0.0.1:5432/x` |
+   | `PYTHON_VERSION` | `3.12` |
+
+   These are placeholders — `collectstatic` reads settings at import
+   time but never connects to the DB or honors the host list. The
+   real values live in Railway, not here.
+
+7. Save and trigger first deploy. CF Pages will report a public URL
+   like `https://ntnu-coursehub-static.pages.dev/`. Use that as the
+   `STATIC_URL` env var on Railway (step 1.5).
+
+### 3. Custom domain (optional)
 
 In CF DNS for `yourdomain.com`:
 
@@ -79,18 +105,33 @@ In **CF Pages → Custom domains**: add `static.yourdomain.com`.
 
 ## Routine deploys
 
-- **Backend (Railway)**: every push to `main` triggers a Railway build via its GitHub integration.
-- **Static (CF Pages)**: every push to `main` triggers `.github/workflows/deploy-static.yml`, which runs `collectstatic` and `wrangler pages deploy staticfiles ...`.
+- **Backend (Railway)**: every push to `main` triggers a Railway build
+  via its GitHub integration.
+- **Static (Cloudflare Pages)**: every push to `main` triggers a CF
+  Pages build via its git integration. Preview deploys also fire on
+  PRs / non-main branches.
 
-The two halves are independent — a Django code-only change skips the static workflow (no path match); a static-asset-only change skips Railway's rebuild only if Railway detects no Python file changes (its detection is broad, so usually it'll rebuild too, which is fine).
+Both pipelines run independently from the same commit; no shared state.
 
 ## How the static path actually works
 
-1. `manage.py collectstatic` copies everything under `static/` into `staticfiles/`, content-hashing each file (`compressed-manifest-static-files-storage`) and writing a `staticfiles.json` manifest of original → hashed name.
-2. Both Railway and CF Pages have the SAME `staticfiles/` dir from the SAME commit. The manifest matches by construction.
-3. At request time, Django reads the manifest. `{% static 'js/planner-app.jsx' %}` resolves to `<STATIC_URL>js/planner-app.<hash>.jsx`.
-4. The browser fetches that URL from CF Pages. The `_headers` rules cache it for a year with `immutable` because the hash changes any time the file does.
-5. If CF Pages is unavailable, browsers fall back to nothing — they'd need to hit `/static/...` on Railway, which WhiteNoise still answers. To make the fallback automatic you'd write a small reverse-proxy worker; for a school demo this isn't worth the complexity.
+1. `manage.py collectstatic` copies everything under `static/` into
+   `staticfiles/`, content-hashing each file
+   (`whitenoise.storage.CompressedManifestStaticFilesStorage`) and
+   writing a `staticfiles.json` manifest of original → hashed name.
+2. Railway and Cloudflare Pages both run their own `collectstatic` on
+   the same commit. Hashed names are content-derived, so the manifests
+   match by construction.
+3. At request time, Django on Railway reads its local manifest.
+   `{% static 'js/planner-app.jsx' %}` resolves to
+   `<STATIC_URL>js/planner-app.<hash>.jsx`.
+4. The browser fetches that URL from CF Pages. The `_headers` rules
+   cache it for a year with `immutable` because the hash changes any
+   time the file does.
+5. If CF Pages is unavailable, browsers fall back to nothing — they'd
+   need to hit `/static/...` on Railway, which WhiteNoise still
+   answers. For a school demo, automatic fallback isn't worth a Worker
+   in front.
 
 ## Local prod-mode smoke test
 
@@ -109,14 +150,19 @@ export DATABASE_URL=postgres://oopad:oopad@localhost:5432/oopad
 uv run python manage.py collectstatic --noinput
 uv run python manage.py migrate
 
-# 4. Run gunicorn (NOT runserver — runserver doesn't honor STATICFILES_STORAGE)
+# 4. Run gunicorn (NOT runserver — runserver doesn't honor STORAGES)
 uv run gunicorn config.wsgi:application --bind 0.0.0.0:8000
 ```
 
-Visit <http://localhost:8000/>. Inspect a page source — `/static/...` URLs should have a hash like `planner-app.abc123def.jsx`. WhiteNoise will serve them locally; in real prod the same hashed URL points at CF Pages.
+Visit <http://localhost:8000/>. Inspect a page source — `/static/...`
+URLs should have a hash like `planner-app.abc123def.jsx`. WhiteNoise
+serves them locally; in real prod the same hashed URL points at CF
+Pages.
 
 ## Cost ballpark
 
-- Railway: $5 / month with the included $5 credit usually covers a single web service + small Postgres for a school project. After $5 you pay per second of compute.
+- Railway: $5 / month with the included $5 credit usually covers a
+  single web service + small Postgres for a school project. After $5
+  you pay per second of compute.
 - CF Pages: free tier covers 500 builds/month + unlimited bandwidth.
 - Custom domain: depends on your registrar; CF DNS itself is free.

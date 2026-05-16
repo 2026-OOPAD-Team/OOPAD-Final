@@ -177,6 +177,7 @@ Production 走 Railway 跑 Django + Postgres，Cloudflare Pages 託管 static
 
 - `config/settings/prod.py` — env-driven prod settings
 - `Procfile` + `nixpacks.toml` + `railway.json` — Railway 設定
-- `.github/workflows/deploy-static.yml` — 把 `collectstatic` 結果推到 CF Pages
 - `static/_headers` — CF Pages 的 cache + CORS rules
 - `.env.example` — 必填 env vars 一覽
+
+CF Pages 與 Railway 都直接從 GitHub 連 git，各自 build 不互相依賴。
