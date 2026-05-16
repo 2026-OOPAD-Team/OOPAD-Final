@@ -1,0 +1,33 @@
+# Railway build via Nixpacks.
+#
+# Sequence:
+#   1. setup     : provision Python 3.12
+#   2. install   : install uv, sync prod-only deps from pyproject.toml
+#   3. build     : run collectstatic so STATIC_ROOT is populated and
+#                  the manifest matches whatever the CF Pages site
+#                  also ships (both are produced from the same commit)
+#   4. (release) : Procfile's `release:` runs `manage.py migrate`
+#   5. (start)   : Procfile's `web:` boots gunicorn
+
+[phases.setup]
+nixPkgs = ["python312"]
+
+[phases.install]
+cmds = [
+    "pip install --upgrade pip uv",
+    "uv sync --frozen --no-dev",
+]
+
+[phases.build]
+cmds = [
+    "uv run python manage.py collectstatic --noinput --settings=config.settings.prod",
+]
+
+[variables]
+# Settings module must be explicit — Django's default is unset and the
+# Procfile's `web:` / `release:` commands don't reach into Nixpacks env.
+DJANGO_SETTINGS_MODULE = "config.settings.prod"
+# Skip Playwright's browser auto-download at install time. The scraper
+# is a management command run locally, not at request time, so the
+# Railway dyno doesn't need Chromium baked in.
+PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = "1"

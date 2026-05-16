@@ -1,19 +1,120 @@
-"""Production settings — env-driven."""
+"""Production settings — Railway + Cloudflare Pages (option 2).
+
+Architecture:
+
+  User
+   │
+   ├── yourdomain.com  ──── Cloudflare DNS proxy ──── Railway (Django + Postgres)
+   │                                                      │
+   │                                                      └── WhiteNoise (fallback
+   │                                                          static serving)
+   │
+   └── static.yourdomain.com  ─── Cloudflare Pages ───  staticfiles/  (CSS / JS /
+                                                        icons / planner-app.jsx)
+
+The Cloudflare Pages site is built independently from the same repo
+(see ``wrangler.toml``) and serves ``STATIC_URL``. WhiteNoise stays
+mounted so the Railway origin can still answer ``/static/*`` if the CF
+deploy is lagging or someone hits the origin directly — but in the
+happy path browsers never touch Railway for static assets.
+
+Env vars (set in Railway dashboard):
+
+    DJANGO_SECRET_KEY     — required, long random string
+    DJANGO_ALLOWED_HOSTS  — comma-separated; include the .railway.app
+                            hostname AND any custom domain
+    DATABASE_URL          — Railway injects this automatically when you
+                            attach the Postgres add-on
+    STATIC_URL            — absolute URL to the CF Pages deploy, e.g.
+                            ``https://static.yourdomain.com/`` or
+                            ``https://ntnu-coursehub-static.pages.dev/``
+                            (must end in ``/``). Leave unset to fall
+                            back to ``/static/`` served by WhiteNoise.
+    CSRF_TRUSTED_ORIGINS  — optional, comma-separated; defaults to the
+                            ALLOWED_HOSTS prefixed with https://.
+"""
+from __future__ import annotations
+
 import os
 
-from .base import *  # noqa: F403, F401
+import dj_database_url
 
+from .base import *  # noqa: F401, F403
+from .base import MIDDLEWARE
+
+# --- required runtime env ----------------------------------------------------
 DEBUG = False
-ALLOWED_HOSTS = os.environ["DJANGO_ALLOWED_HOSTS"].split(",")
 SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]
+ALLOWED_HOSTS = [
+    h.strip() for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "").split(",")
+    if h.strip()
+]
+if not ALLOWED_HOSTS:
+    # Railway sets RAILWAY_PUBLIC_DOMAIN for every service. Fall back to
+    # that so a fresh deploy isn't bricked by a missing env var.
+    railway_host = os.environ.get("RAILWAY_PUBLIC_DOMAIN")
+    if railway_host:
+        ALLOWED_HOSTS = [railway_host]
 
+# --- database ----------------------------------------------------------------
 DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.postgresql",
-        "NAME": os.environ["DB_NAME"],
-        "USER": os.environ["DB_USER"],
-        "PASSWORD": os.environ["DB_PASSWORD"],
-        "HOST": os.environ["DB_HOST"],
-        "PORT": os.environ.get("DB_PORT", "5432"),
-    }
+    "default": dj_database_url.config(
+        # Honors $DATABASE_URL when present. ssl_require=False so local
+        # docker-compose ``postgres://oopad:oopad@localhost/oopad`` still
+        # works for sanity-checking prod settings in dev.
+        conn_max_age=600,
+        ssl_require=False,
+    ),
 }
+
+# --- static files ------------------------------------------------------------
+# STATIC_URL must end with "/" per Django's contract. Default to the
+# WhiteNoise-served origin path if no CF Pages URL is configured yet so
+# the site is still functional on first deploy.
+STATIC_URL = os.environ.get("STATIC_URL", "/static/")
+if not STATIC_URL.endswith("/"):
+    STATIC_URL += "/"
+
+# Content-hashed filenames + brotli/gzip pre-compression. Django 5
+# wants this expressed via STORAGES, not the older STATICFILES_STORAGE
+# setting. ``{% static %}`` resolves to the hashed URL so cache busting
+# works whether the request lands on Cloudflare Pages or WhiteNoise.
+# Build-time output goes into STATIC_ROOT and ships in both the Railway
+# image and the CF Pages deploy (identical content + manifest).
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {
+        "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
+    },
+}
+STATIC_ROOT = os.environ.get(
+    "STATIC_ROOT", str(BASE_DIR / "staticfiles"),  # noqa: F405 — BASE_DIR is from base.py
+)
+
+# WhiteNoise must run AFTER SecurityMiddleware but BEFORE everything
+# else, per the WhiteNoise docs.
+MIDDLEWARE.insert(
+    MIDDLEWARE.index("django.middleware.security.SecurityMiddleware") + 1,
+    "whitenoise.middleware.WhiteNoiseMiddleware",
+)
+
+# --- security / proxy headers ------------------------------------------------
+# Cloudflare and Railway both terminate TLS upstream. Trust the standard
+# ``X-Forwarded-Proto`` header so request.is_secure() reports correctly.
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+SECURE_SSL_REDIRECT = True
+SESSION_COOKIE_SECURE = True
+CSRF_COOKIE_SECURE = True
+# HSTS — start short so a misconfigured cert doesn't lock browsers out.
+SECURE_HSTS_SECONDS = 3600
+SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+SECURE_HSTS_PRELOAD = False
+
+# CSRF needs every origin Django might receive POSTs from. Default to
+# the ALLOWED_HOSTS prefixed with https://; override via env when serving
+# from a custom domain that doesn't match ALLOWED_HOSTS verbatim.
+_csrf_env = os.environ.get("CSRF_TRUSTED_ORIGINS", "")
+if _csrf_env:
+    CSRF_TRUSTED_ORIGINS = [o.strip() for o in _csrf_env.split(",") if o.strip()]
+else:
+    CSRF_TRUSTED_ORIGINS = [f"https://{h}" for h in ALLOWED_HOSTS if h]
