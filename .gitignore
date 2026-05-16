@@ -39,3 +39,8 @@ frontend/.design-canvas.state.json
 
 # Scraper cache (raw downloads + staged JSON, per-school)
 cache/
+
+# Wrangler / Cloudflare Workers local state
+.wrangler/
+.dev.vars*
+!.dev.vars.example
