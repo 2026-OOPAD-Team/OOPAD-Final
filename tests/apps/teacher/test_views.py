@@ -1,6 +1,7 @@
 from unittest.mock import patch
 
 import pytest
+from django.contrib.auth.models import User
 from django.urls import reverse
 
 from apps.core.models import CourseRecord, SyllabusAnnouncementRecord, TeacherRecord
@@ -14,6 +15,24 @@ def teacher_record() -> TeacherRecord:
         department="CSIE",
         title="教授",
     )
+
+
+@pytest.fixture(autouse=True)
+def teacher_session(client, teacher_record: TeacherRecord):
+    """Auto-log-in as the seeded teacher for every test in this module.
+
+    TeacherOnlyMixin gates /teacher/* on a logged-in User whose
+    username matches a TeacherRecord email. The default test client is
+    anonymous, so without this fixture every test gets a 404.
+    """
+    user = User.objects.create_user(
+        username=teacher_record.email,
+        email=teacher_record.email,
+        password="testpass",
+        is_staff=True,
+    )
+    client.force_login(user)
+    return user
 
 
 @pytest.fixture

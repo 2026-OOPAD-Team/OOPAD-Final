@@ -1,7 +1,12 @@
-"""Shared view base classes."""
+"""Shared view base classes + auth views (login / logout)."""
 from __future__ import annotations
 
-from django.views.generic import TemplateView
+from django.contrib.auth import authenticate, login, logout
+from django.http import HttpResponseRedirect
+from django.urls import reverse
+from django.views.generic import TemplateView, View
+
+from apps.core.models import TeacherRecord
 
 
 class MobileAwareView(TemplateView):
@@ -30,9 +35,62 @@ class MobileAwareView(TemplateView):
         return name + "_m"
 
 
+def _post_login_redirect(user) -> str:
+    """Where to send a user after a successful login.
+
+    Teachers (Django ``User.is_staff`` flag, set by ``seed_data``) drop into
+    the teacher dashboard so they don't have to navigate through the student
+    home. Students go to the search page where most demos start.
+    """
+    if user.is_staff and TeacherRecord.objects.filter(email=user.username).exists():
+        return reverse("teacher:dashboard")
+    return reverse("courses:home")
+
+
 class LoginView(MobileAwareView):
-    """X1: Login / register page (independent auth — no SSO)."""
+    """X1 — Login form + POST handler.
+
+    Accepts either a student_id (e.g. ``41143203s``) or a teacher email
+    (e.g. ``lin@ntnu.edu.tw``) in the ``username`` field. Demo passwords
+    are seeded by ``seed_data`` so anyone can log in with ``demo1234``.
+
+    On success: authenticate + session login, redirect to the appropriate
+    home page. On failure: re-render with ``error`` in context.
+    """
     template_name = "core/login.html"
+
+    def post(self, request, *args, **kwargs):
+        # The login form historically used ``name="email"``; accept both
+        # for compat. Treat the value literally as a Django username.
+        raw = (
+            request.POST.get("username")
+            or request.POST.get("email")
+            or ""
+        ).strip()
+        password = request.POST.get("password", "")
+
+        if not raw or not password:
+            return self._render_error(request, "請輸入帳號與密碼。")
+
+        user = authenticate(request, username=raw, password=password)
+        if user is None:
+            return self._render_error(request, "帳號或密碼錯誤。")
+
+        login(request, user)
+        next_url = request.POST.get("next") or request.GET.get("next")
+        return HttpResponseRedirect(next_url or _post_login_redirect(user))
+
+    def _render_error(self, request, message: str):
+        context = self.get_context_data(error=message)
+        return self.render_to_response(context)
+
+
+class LogoutView(View):
+    """POST-only logout — keeps GET requests from accidentally signing the user out."""
+
+    def post(self, request, *args, **kwargs):
+        logout(request)
+        return HttpResponseRedirect(reverse("core:login"))
 
 
 class OnboardingView(MobileAwareView):

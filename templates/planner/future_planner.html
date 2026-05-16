@@ -13,13 +13,27 @@
   <p class="text-sm mb-4" style="color: var(--text-muted)">把每一門課拖到合適的學期；先修課以細線連接相依關係。</p>
 
   <div class="flex items-center justify-between mb-4">
-    <div class="flex items-center gap-4 text-[13px]">
-      <span><span style="color: var(--text-muted)">累計學分</span> <strong style="font-variant-numeric: tabular-nums; font-size: 16px">100</strong> <span style="color: var(--text-soft)">/ 128</span></span>
-      <span style="color: var(--border-strong)">·</span>
-      <span><span style="color: var(--text-muted)">必修</span> <strong>42/48</strong></span>
-      <span><span style="color: var(--text-muted)">必選</span> <strong>18/24</strong></span>
-      <span><span style="color: var(--text-muted)">選修</span> <strong>24/30</strong></span>
-      <span><span style="color: var(--text-muted)">通識</span> <strong>16/26</strong></span>
+    <div class="flex items-center gap-4 text-[13px] flex-wrap">
+      {% if credit_summary.total_required %}
+        <span>
+          <span style="color: var(--text-muted)">累計學分</span>
+          <strong style="font-variant-numeric: tabular-nums; font-size: 16px">{{ credit_summary.total_earned }}</strong>
+          <span style="color: var(--text-soft)">/ {{ credit_summary.total_required }}</span>
+        </span>
+        {% for cat in credit_summary.categories %}
+          <span style="color: var(--border-strong)">·</span>
+          <span>
+            <span style="color: var(--text-muted)">{{ cat.name }}</span>
+            <strong style="font-variant-numeric: tabular-nums">{{ cat.earned }}/{{ cat.required }}</strong>
+          </span>
+        {% endfor %}
+      {% else %}
+        <span style="color: var(--text-muted)">
+          尚未綁定主修 — 請先在
+          <a class="underline" style="color: var(--primary-700)" href="{% url 'graduation:dashboard' %}">畢業進度頁面</a>
+          設定身份別後即可看到學分達成度。
+        </span>
+      {% endif %}
     </div>
     <div class="flex items-center gap-2">
       <button class="btn btn-secondary btn-sm">匯入歷年成績</button>

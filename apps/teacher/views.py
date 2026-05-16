@@ -5,9 +5,11 @@ Owner: 周星瑀
 import html
 import json
 import re
+from collections import Counter
 
+from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db.models import Count, Q
-from django.http import HttpResponseRedirect
+from django.http import Http404, HttpResponseRedirect
 from django.shortcuts import get_object_or_404
 
 from apps.core.models import (
@@ -21,28 +23,110 @@ from apps.reviews.models import GradeDistributionRecord, ReviewRecord
 from domain.teacher.syllabus_update import SyllabusUpdate
 from domain.teacher.teacher_portal import TeacherPortal
 
-# Demo defaults — replace with real authenticated-teacher lookup once login
-# is wired in for the teacher role.
-_DEMO_TEACHER_EMAIL = "htlin@csie.ntu.edu.tw"
 _CURRENT_SEMESTER = "113-1"
 
 
-class TeacherDashboardView(MobileAwareView):  # UC-20
+def _resolve_current_teacher(request) -> TeacherRecord | None:
+    """Return the ``TeacherRecord`` for the logged-in teacher (or None).
+
+    The login flow stores ``username == TeacherRecord.email`` for teacher
+    accounts (see ``seed_data._seed_users``), so we just look that up.
+    Falling back to ``None`` lets callers raise 404 / redirect rather
+    than crashing on anonymous traffic.
+    """
+    user = getattr(request, "user", None)
+    if user is None or not user.is_authenticated:
+        return None
+    return TeacherRecord.objects.filter(email=user.username).first()
+
+
+class TeacherOnlyMixin(LoginRequiredMixin):
+    """Reject anonymous traffic and stash ``self.teacher`` for child views.
+
+    A logged-in user without a matching ``TeacherRecord`` row (e.g. a
+    student who guesses the URL) gets a 404 — we deliberately don't say
+    ``Forbidden`` so the page existence isn't leaked.
+    """
+
+    login_url = "/login/"
+
+    def dispatch(self, request, *args, **kwargs):
+        self.teacher = _resolve_current_teacher(request)
+        if self.teacher is None:
+            raise Http404("No teacher record for current user.")
+        return super().dispatch(request, *args, **kwargs)
+
+
+def _get_owned_course_or_404(teacher: TeacherRecord, course_code: str) -> CourseRecord:
+    """Return the course only if it belongs to ``teacher`` — else 404.
+
+    Stops an authenticated teacher from editing courses they don't own.
+    """
+    return get_object_or_404(CourseRecord, code=course_code, teacher=teacher)
+
+
+# ---------------------------------------------------------------------------
+# Keyword cloud for UC-20 — extract simple frequent terms from review bodies.
+# ---------------------------------------------------------------------------
+# 黑名單裡的詞太通用，放在 cloud 沒資訊量；過濾掉避免畫面被 "課程 / 老師 / 學生"
+# 之類的高頻雜訊吃掉。
+_CLOUD_STOPWORDS: frozenset[str] = frozenset({
+    "課程", "老師", "教授", "學生", "本課", "這門", "建議", "覺得",
+    "可以", "需要", "比較", "不過", "如果", "因為", "所以",
+})
+_CLOUD_TOKEN_RE = re.compile(r"[一-鿿]{2,4}")
+
+
+def _extract_review_keywords(
+    reviews: list[ReviewRecord], top_k: int = 10,
+) -> list[dict]:
+    """Pull the top-k 2-4 char Chinese tokens out of review bodies.
+
+    Returns ``[{"text": ..., "count": ...}, ...]`` ordered by count desc.
+    A real implementation would use jieba + TF-IDF, but for the dashboard
+    cloud a simple Counter over short bigrams/trigrams gives a decent
+    signal without pulling in heavy NLP deps just for this UI block.
+    """
+    counter: Counter[str] = Counter()
+    for review in reviews:
+        body = (review.body or "").strip()
+        if not body:
+            continue
+        for token in _CLOUD_TOKEN_RE.findall(body):
+            if token in _CLOUD_STOPWORDS:
+                continue
+            counter[token] += 1
+    return [
+        {"text": text, "count": count}
+        for text, count in counter.most_common(top_k)
+    ]
+
+
+class TeacherDashboardView(TeacherOnlyMixin, MobileAwareView):  # UC-20
     template_name = "teacher/dashboard.html"
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
 
         portal = TeacherPortal()
-
-        review_records = ReviewRecord.objects.select_related("course").order_by("-id")
-        reviews = list(review_records)
-        teacher_record = (
-            TeacherRecord.objects.filter(email=_DEMO_TEACHER_EMAIL).first()
-            or TeacherRecord.objects.first()
-        )
+        teacher_record = self.teacher
         context["teacher_record"] = teacher_record
-        grade_records = list(GradeDistributionRecord.objects.order_by("year"))
+
+        owned_courses = CourseRecord.objects.filter(teacher=teacher_record)
+        owned_course_ids = list(owned_courses.values_list("id", flat=True))
+
+        review_records = (
+            ReviewRecord.objects
+            .filter(course_id__in=owned_course_ids)
+            .select_related("course")
+            .order_by("-id")
+        )
+        reviews = list(review_records)
+        grade_records = list(
+            GradeDistributionRecord.objects
+            .filter(course_id__in=owned_course_ids)
+            .order_by("year")
+        )
 
         review_statistics = portal.get_course_review_statistics(reviews)
         grade_trend = portal.get_grade_trend(grade_records)
@@ -80,21 +164,22 @@ class TeacherDashboardView(MobileAwareView):  # UC-20
         )
         context["overall_rating_int"] = round(context["overall_rating"])
         context["is_following_teacher"] = False
-        context["current_course_count"] = 2
-        context["total_credits"] = 6
 
-        # Build per-term review counts in one DB pass instead of N+1 queries
-        # inside the loop. Same for live enrollment counts.
-        course_ids_in_terms = [
-            gr.course_id
-            for gr in GradeDistributionRecord.objects.only("course_id")
-        ]
+        # Real summary: how many courses am I teaching this semester and
+        # how many credits do they total?
+        current_courses = owned_courses
+        context["current_course_count"] = current_courses.count()
+        context["total_credits"] = sum(
+            c.credits for c in current_courses
+        )
+
+        # Per-course-term breakdown over the teacher's own courses only.
         reviews_by_course: dict[int, list[ReviewRecord]] = {}
-        for review in ReviewRecord.objects.filter(course_id__in=course_ids_in_terms):
+        for review in reviews:
             reviews_by_course.setdefault(review.course_id, []).append(review)
         live_enrolled_by_course = dict(
             CourseRecord.objects
-            .filter(id__in=course_ids_in_terms)
+            .filter(id__in=owned_course_ids)
             .annotate(
                 live_enrolled=Count(
                     "enrollments",
@@ -110,6 +195,7 @@ class TeacherDashboardView(MobileAwareView):  # UC-20
         term_records = []
         for grade_record in (
             GradeDistributionRecord.objects
+            .filter(course_id__in=owned_course_ids)
             .select_related("course")
             .order_by("-year", "course__code")
         ):
@@ -143,20 +229,23 @@ class TeacherDashboardView(MobileAwareView):  # UC-20
         context["current_opened_course_count"] = sum(
             1 for term in term_records if term["current"]
         )
+
+        # UC-20 keyword cloud — replaces the previous hardcoded
+        # "講解清楚 ×84 / 重點分明 ×60 / ..." block.
+        context["review_keywords"] = _extract_review_keywords(reviews)
         return context
 
-class TeacherProfileView(MobileAwareView):  # supporting
+class TeacherProfileView(TeacherOnlyMixin, MobileAwareView):  # supporting
     template_name = "teacher/profile.html"
 
 
-class EditCourseView(MobileAwareView):  # UC-18
+class EditCourseView(TeacherOnlyMixin, MobileAwareView):  # UC-18
     template_name = "teacher/edit.html"
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        course_record = get_object_or_404(
-            CourseRecord,
-            code=self.kwargs["course_code"],
+        course_record = _get_owned_course_or_404(
+            self.teacher, self.kwargs["course_code"],
         )
 
         context["course"] = course_record
@@ -165,9 +254,8 @@ class EditCourseView(MobileAwareView):  # UC-18
         return context
 
     def post(self, request, *args, **kwargs):
-        course_record = get_object_or_404(
-            CourseRecord,
-            code=self.kwargs["course_code"],
+        course_record = _get_owned_course_or_404(
+            self.teacher, self.kwargs["course_code"],
         )
 
         try:
@@ -216,14 +304,13 @@ class EditCourseView(MobileAwareView):  # UC-18
         return HttpResponseRedirect(request.path)
 
 
-class SyllabusView(MobileAwareView):  # UC-19
+class SyllabusView(TeacherOnlyMixin, MobileAwareView):  # UC-19
     template_name = "teacher/syllabus.html"
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        course_record = get_object_or_404(
-            CourseRecord,
-            code=self.kwargs["course_code"],
+        course_record = _get_owned_course_or_404(
+            self.teacher, self.kwargs["course_code"],
         )
 
         context["course"] = course_record
@@ -242,9 +329,8 @@ class SyllabusView(MobileAwareView):  # UC-19
         return context
 
     def post(self, request, *args, **kwargs):
-        course_record = get_object_or_404(
-            CourseRecord,
-            code=self.kwargs["course_code"],
+        course_record = _get_owned_course_or_404(
+            self.teacher, self.kwargs["course_code"],
         )
 
         change_type = request.POST.get("change_type", "")
@@ -272,7 +358,7 @@ class SyllabusView(MobileAwareView):  # UC-19
         return HttpResponseRedirect(request.path)
 
 
-class DeptCatalogView(MobileAwareView):  # supporting
+class DeptCatalogView(TeacherOnlyMixin, MobileAwareView):  # supporting
     template_name = "teacher/dept_catalog.html"
 
 
@@ -307,7 +393,7 @@ def render_syllabus_preview(markdown: str) -> str:
     return preview[:160]
 
 
-class CreateCourseView(MobileAwareView):  # UC-18
+class CreateCourseView(TeacherOnlyMixin, MobileAwareView):  # UC-18
     template_name = "teacher/edit.html"
 
     def get_context_data(self, **kwargs):
@@ -329,11 +415,8 @@ class CreateCourseView(MobileAwareView):  # UC-18
         if not code or not name:
             return HttpResponseRedirect(request.path)
 
-        first_course = CourseRecord.objects.select_related("teacher").first()
-        if first_course is None:
-            return HttpResponseRedirect(request.path)
-
-        teacher_record = first_course.teacher
+        # Newly-created courses belong to the teacher who created them.
+        teacher_record = self.teacher
 
         classroom = request.POST.get("classroom", "").strip()
         add_rule = request.POST.get("add_rule", "").strip()
