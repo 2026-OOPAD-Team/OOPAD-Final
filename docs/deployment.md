@@ -50,29 +50,49 @@ Actions involved.
    uv run python manage.py seed_data
    ```
 
-### 2. Cloudflare Pages (git-integrated)
+### 2. Cloudflare Workers / Pages (git-integrated)
+
+Cloudflare's new project wizard routes static-site git deploys through
+the **Workers Builds** UI rather than classic Pages. The mechanics are
+the same; the difference is that the deploy step runs `wrangler deploy`
+against the `wrangler.toml` checked into this repo.
 
 1. Sign in to <https://dash.cloudflare.com>.
-2. **Workers & Pages → Create application → Pages → Connect to Git** → authorize and pick this repo.
-3. Project name: `ntnu-coursehub-static` (or anything — record it).
-4. Production branch: `main`. Preview branches: any non-`main` branch deploys to a preview URL.
-5. Build settings:
+2. **Workers & Pages → Create → Connect to Git** → authorize and pick this repo.
+3. Worker name: `ntnu-coursehub-static` (matches `name` in
+   [`wrangler.toml`](../wrangler.toml) — change one if you change the
+   other).
+4. Production branch: `main`. Non-production branches deploy as
+   versioned previews on each push.
+5. **Build settings**:
 
    | Field | Value |
    |---|---|
-   | Framework preset | `None` |
    | Build command | `pip install django>=5.0 'whitenoise[brotli]>=6.6' dj-database-url>=2.1 && python manage.py collectstatic --noinput --settings=config.settings.prod` |
-   | Build output directory | `staticfiles` |
-   | Root directory | (leave empty) |
+   | Deploy command | `npx wrangler deploy` (default — leave as-is) |
+   | Non-production branch deploy command | `npx wrangler versions upload` (default) |
+   | Path | `/` (default) |
+   | Builds for non-production branches | ✅ (gives you preview deploys on PRs) |
 
    The slim build command intentionally **skips** `uv sync` and the
-   heavy deps (`pandas`, `keybert`/`torch`, `playwright`). `collectstatic`
-   only needs Django + WhiteNoise + dj-database-url; views aren't
-   imported during the staticfile scan, so the search / scraper / ML
-   deps never load. This keeps the CF Pages build under a minute
+   heavy deps (`pandas`, `keybert`/`torch`, `playwright`).
+   `collectstatic` only needs Django + WhiteNoise + dj-database-url;
+   views aren't imported during the staticfile scan, so the search /
+   scraper / ML deps never load. This keeps each build under a minute
    instead of 5–7 minutes for a full `uv sync`.
 
-6. Environment variables (Build → Variables and Secrets):
+   `wrangler.toml` handles the deploy half:
+
+   ```toml
+   name = "ntnu-coursehub-static"
+   compatibility_date = "2025-01-01"
+
+   [assets]
+   directory = "./staticfiles"
+   not_found_handling = "404-page"
+   ```
+
+6. **Variables and Secrets** (Build):
 
    | Name | Value |
    |---|---|
@@ -86,9 +106,11 @@ Actions involved.
    time but never connects to the DB or honors the host list. The
    real values live in Railway, not here.
 
-7. Save and trigger first deploy. CF Pages will report a public URL
-   like `https://ntnu-coursehub-static.pages.dev/`. Use that as the
-   `STATIC_URL` env var on Railway (step 1.5).
+7. **Save and Deploy**. First build takes about a minute; afterwards
+   you get a public URL like
+   `https://ntnu-coursehub-static.<your-subdomain>.workers.dev/`. Use
+   that as the `STATIC_URL` env var on Railway (step 1.5). The URL
+   must end in `/`.
 
 ### 3. Custom domain (optional)
 

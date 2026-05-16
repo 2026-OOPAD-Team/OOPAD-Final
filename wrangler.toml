@@ -1,0 +1,21 @@
+# Cloudflare Workers config for the static-asset deploy.
+#
+# This is the "Static Assets Only" mode — no Worker script, just serve
+# whatever ends up in `./staticfiles/` after the build command runs.
+# CF's Workers Builds UI uses `npx wrangler deploy` as the deploy
+# command, which reads this file to know:
+#   * where the assets live  (./staticfiles, written by collectstatic)
+#   * what to name the worker (becomes the *.workers.dev subdomain)
+#   * how to handle 404s
+#
+# Headers + redirects come from `staticfiles/_headers` (copied there by
+# collectstatic from `static/_headers`).
+
+name = "ntnu-coursehub-static"
+compatibility_date = "2025-01-01"
+
+[assets]
+directory = "./staticfiles"
+# Serve a generic 404 page when an asset isn't found, instead of
+# falling through to a (non-existent) Worker script.
+not_found_handling = "404-page"
