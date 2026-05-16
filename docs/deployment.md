@@ -59,7 +59,7 @@ against the `wrangler.toml` checked into this repo.
 
 1. Sign in to <https://dash.cloudflare.com>.
 2. **Workers & Pages → Create → Connect to Git** → authorize and pick this repo.
-3. Worker name: `ntnu-coursehub-static` (matches `name` in
+3. Worker name: `oopad-final` (matches `name` in
    [`wrangler.toml`](../wrangler.toml) — change one if you change the
    other).
 4. Production branch: `main`. Non-production branches deploy as
@@ -84,7 +84,7 @@ against the `wrangler.toml` checked into this repo.
    `wrangler.toml` handles the deploy half:
 
    ```toml
-   name = "ntnu-coursehub-static"
+   name = "oopad-final"
    compatibility_date = "2025-01-01"
 
    [assets]
@@ -108,7 +108,7 @@ against the `wrangler.toml` checked into this repo.
 
 7. **Save and Deploy**. First build takes about a minute; afterwards
    you get a public URL like
-   `https://ntnu-coursehub-static.<your-subdomain>.workers.dev/`. Use
+   `https://oopad-final.<your-subdomain>.workers.dev/`. Use
    that as the `STATIC_URL` env var on Railway (step 1.5). The URL
    must end in `/`.
 
