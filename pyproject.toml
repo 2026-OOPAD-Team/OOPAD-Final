@@ -16,6 +16,11 @@ dependencies = [
     "lxml>=5.0",           # pandas.read_html backend
     "html5lib>=1.1",       # pandas.read_html fallback parser
     "beautifulsoup4>=4.12",
+    # Production hosting (Railway WSGI + WhiteNoise static fallback +
+    # Cloudflare Pages off-loading for the long-tail of /static/*).
+    "gunicorn>=21.2",
+    "whitenoise[brotli]>=6.6",
+    "dj-database-url>=2.1",
 ]
 
 [dependency-groups]

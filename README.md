@@ -166,3 +166,17 @@ uv run pytest --cov          # with coverage
 uv run lint-imports          # group isolation rules
 uv run ruff check .          # style + lint
 ```
+
+## 部署
+
+Production 走 Railway 跑 Django + Postgres，Cloudflare Pages 託管 static
+資產。完整步驟（含 env vars、CF Pages 設定、custom domain）見
+[`docs/deployment.md`](docs/deployment.md)。
+
+關鍵檔案：
+
+- `config/settings/prod.py` — env-driven prod settings
+- `Procfile` + `nixpacks.toml` + `railway.json` — Railway 設定
+- `.github/workflows/deploy-static.yml` — 把 `collectstatic` 結果推到 CF Pages
+- `static/_headers` — CF Pages 的 cache + CORS rules
+- `.env.example` — 必填 env vars 一覽
