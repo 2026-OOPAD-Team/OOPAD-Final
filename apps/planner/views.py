@@ -61,6 +61,136 @@ def _course_brief(course) -> dict:
     }
 
 
+def _course_react_shape(course) -> dict:
+    """Course payload shape consumed by planner-app.jsx.
+
+    The React grid expects ``slots: [{d, p: [...]}]`` with day 0-indexed
+    (Mon=0..Fri=4) and periods grouped by day. The backend domain layer
+    uses 1-indexed days and flat slot lists, so this adapter does the
+    conversion in one place.
+    """
+    slots_by_day: dict[int, list[int]] = {}
+    for s in course.timeslots:
+        slots_by_day.setdefault(s.day - 1, []).append(s.period)
+    return {
+        "id": course.code,           # legacy alias the React grid uses
+        "code": course.code,
+        "name": course.name,
+        "teacher": course.teacher.name if course.teacher else "",
+        "credits": course.credits,
+        "category": course.category_label(),
+        "dept": (
+            course.teacher.department if course.teacher else ""
+        ),
+        "slots": [
+            {"d": d, "p": sorted(ps)}
+            for d, ps in sorted(slots_by_day.items())
+        ],
+    }
+
+
+def _catalog_react_shape() -> list[dict]:
+    """All courses in the catalog, React-friendly, for client-side lookups."""
+    return [
+        _course_react_shape(course_record_to_domain(r))
+        for r in CourseRecord.objects.select_related("teacher").all()
+    ]
+
+
+def _student_enrolled_codes(student_record: StudentRecord | None) -> list[str]:
+    """Course codes the student has PLANNED or ENROLLED in the active term.
+
+    Empty for anonymous demo sessions or unsaved StudentRecord stubs.
+    """
+    from apps.core.models import StudentCourseEnrollmentRecord
+
+    if student_record is None or not student_record.pk:
+        return []
+    return list(
+        StudentCourseEnrollmentRecord.objects.filter(
+            student=student_record,
+            status__in=(
+                StudentCourseEnrollmentRecord.Status.PLANNED,
+                StudentCourseEnrollmentRecord.Status.ENROLLED,
+            ),
+        )
+        .order_by("course__code")
+        .values_list("course__code", flat=True)
+    )
+
+
+def _completed_codes(student_record: StudentRecord | None) -> list[str]:
+    from apps.core.models import StudentCourseEnrollmentRecord
+
+    if student_record is None or not student_record.pk:
+        return []
+    return list(
+        StudentCourseEnrollmentRecord.objects.filter(
+            student=student_record,
+            status=StudentCourseEnrollmentRecord.Status.COMPLETED,
+        )
+        .values_list("course__code", flat=True)
+    )
+
+
+def _suggest_candidate_buckets(
+    student_record: StudentRecord | None,
+    *,
+    bucket_count: int = 3,
+    per_bucket: int = 2,
+) -> list[dict]:
+    """Seed the candidate-pool UI with a few electives the student hasn't taken.
+
+    Each bucket groups 2 elective candidates the student could pick between.
+    For the demo we don't actually slot-segment them — the React app's
+    grouping is for "pick one of these per slot" UX and the bucket label
+    surfaces the slot label of the first candidate.
+    """
+    if student_record is None or not student_record.pk:
+        return []
+
+    seen = set(_student_enrolled_codes(student_record)) | set(
+        _completed_codes(student_record)
+    )
+    pool = (
+        CourseRecord.objects.select_related("teacher")
+        .filter(category__in=["elective", "ge"])
+        .exclude(code__in=seen)
+        .order_by("code")
+    )
+    buckets: list[dict] = []
+    pool_iter = iter(pool)
+    for idx in range(bucket_count):
+        candidates: list[dict] = []
+        for record in pool_iter:
+            if len(candidates) >= per_bucket:
+                break
+            candidates.append(_course_react_shape(course_record_to_domain(record)))
+        if not candidates:
+            break
+        # Bucket label = the slot string of the first candidate so the UI
+        # has something to anchor on; user can re-pick within the bucket.
+        first_slots = candidates[0].get("slots", [])
+        if first_slots:
+            day_names = ["一", "二", "三", "四", "五"]
+            label_slot = first_slots[0]
+            d_label = day_names[label_slot["d"]] if label_slot["d"] < 5 else "?"
+            p_min, p_max = min(label_slot["p"]), max(label_slot["p"])
+            p_label = (
+                str(p_min) if p_min == p_max else f"{p_min}–{p_max}"
+            )
+            label = f"週{d_label} {p_label} 節"
+        else:
+            label = f"候選 {idx + 1}"
+        buckets.append({
+            "id": f"g{idx + 1}",
+            "label": label,
+            "candidates": [c["code"] for c in candidates],
+            "picked": None,
+        })
+    return buckets
+
+
 # ---------------------------------------------------------------------------
 # UC-3 — multi-version planner
 # ---------------------------------------------------------------------------
@@ -69,12 +199,13 @@ def _course_brief(course) -> dict:
 class PlannerView(MobileAwareView):
     """UC-3: candidate buckets + generate_combinations preview.
 
-    The view is stateless: each request rebuilds a fresh TimetablePlanner,
-    seeds candidate buckets from any ``?slot=<key>:<course_code>`` query
-    parameters, and runs ``generate_combinations()`` to surface the candidate
-    timetables. This is enough for the demo flow; live session-backed
-    candidate state will arrive when the React front-end has its own JSON
-    POST endpoints.
+    The view emits a single ``planner_payload`` JSON blob that the React
+    PlannerApp boots from. Anonymous traffic still gets a usable page —
+    the front-end falls back to an empty state when ``available`` is False.
+
+    Query-string bootstrap: ``?slot=<bucket>:<course_code>`` (repeatable)
+    pre-populates the candidate pool. The pre-population is server-side
+    so a shared URL deep-links into a specific candidate combination.
     """
 
     template_name = "planner/planner.html"
@@ -82,9 +213,22 @@ class PlannerView(MobileAwareView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         student_record = _resolve_student_record(self.request)
+        # ``all_courses`` is needed on every request — the React grid uses
+        # it to render course slot rectangles from a code list. Catalog is
+        # global, not student-scoped, so build it independently.
+        all_courses = _catalog_react_shape()
+
         if student_record is None:
             context["planner_payload"] = json.dumps(
-                {"available": False, "reason": "no-student-record"}
+                {
+                    "available": False,
+                    "reason": "no-student-record",
+                    "all_courses": all_courses,
+                    "enrolled_codes": [],
+                    "candidate_buckets": [],
+                    "versions": [],
+                },
+                ensure_ascii=False,
             )
             context["candidate_buckets"] = []
             context["versions"] = []
@@ -93,8 +237,6 @@ class PlannerView(MobileAwareView):
 
         planner = build_planner_for_student(student_record)
 
-        # Optional bootstrap: query string can pre-populate candidate buckets
-        # so the URL is shareable. Format: ?slot=<bucket>:<course_code> repeated.
         course_lookup = {
             r.code: course_record_to_domain(r)
             for r in CourseRecord.objects.select_related("teacher").all()
@@ -107,18 +249,24 @@ class PlannerView(MobileAwareView):
             if course is None:
                 continue
             with contextlib.suppress(ValueError):
-                # Bucket cap reached → silently ignore the extra pick.
                 planner.add_candidate(bucket, course)
 
-        versions = planner.generate_combinations()
+        # If the URL didn't populate any candidates, suggest some defaults
+        # so the demo page doesn't look empty.
+        if planner._candidates:
+            candidate_buckets = [
+                {
+                    "id": slot,
+                    "label": slot,
+                    "candidates": [c.code for c in courses],
+                    "picked": None,
+                }
+                for slot, courses in sorted(planner._candidates.items())
+            ]
+        else:
+            candidate_buckets = _suggest_candidate_buckets(student_record)
 
-        candidate_buckets = [
-            {
-                "slot": slot,
-                "courses": [_course_brief(c) for c in courses],
-            }
-            for slot, courses in sorted(planner._candidates.items())
-        ]
+        versions = planner.generate_combinations()
         version_dicts = [
             {
                 "version_id": v.version_id,
@@ -126,6 +274,8 @@ class PlannerView(MobileAwareView):
             }
             for v in versions
         ]
+
+        enrolled_codes = _student_enrolled_codes(student_record)
 
         context["student"] = planner.student
         context["candidate_buckets"] = candidate_buckets
@@ -138,7 +288,9 @@ class PlannerView(MobileAwareView):
                     "student_id": planner.student.student_id,
                     "name": planner.student.name,
                 },
-                "buckets": candidate_buckets,
+                "all_courses": all_courses,
+                "enrolled_codes": enrolled_codes,
+                "candidate_buckets": candidate_buckets,
                 "versions": version_dicts,
             },
             ensure_ascii=False,
@@ -146,8 +298,167 @@ class PlannerView(MobileAwareView):
         return context
 
 
-class CompareView(MobileAwareView):  # UC-4 (張呈義 — placeholder)
+# ---------------------------------------------------------------------------
+# UC-4 — side-by-side compare
+# ---------------------------------------------------------------------------
+
+
+def _plan_summary(
+    *,
+    base_codes: list[str],
+    plan_codes: list[str],
+    course_lookup: dict[str, dict],
+) -> dict:
+    """Compute the cards' summary stats (credits / empty / diff vs base).
+
+    ``course_lookup`` is the React-shape catalog, so we read credits +
+    slots directly. Computed deltas keep the React render thin.
+    """
+    plan_set = set(plan_codes)
+    base_set = set(base_codes)
+    added = sorted(plan_set - base_set)
+    removed = sorted(base_set - plan_set)
+
+    total_credits = sum(
+        course_lookup.get(code, {}).get("credits", 0) for code in plan_codes
+    )
+
+    occupied: set[tuple[int, int]] = set()
+    conflicts: list[tuple[str, str]] = []
+    seen_courses: list[dict] = []
+    for code in plan_codes:
+        course = course_lookup.get(code)
+        if course is None:
+            continue
+        course_slots: set[tuple[int, int]] = set()
+        for s in course["slots"]:
+            for p in s["p"]:
+                course_slots.add((s["d"], p))
+        # Conflict = any slot already in the union from earlier courses.
+        clash = course_slots & occupied
+        if clash:
+            for prev in seen_courses:
+                prev_slots = {
+                    (s["d"], p) for s in prev["slots"] for p in s["p"]
+                }
+                if prev_slots & course_slots:
+                    conflicts.append((prev["code"], code))
+                    break
+        occupied |= course_slots
+        seen_courses.append(course)
+
+    empty_slot_count = (5 * 15) - len(occupied)
+
+    return {
+        "credits": total_credits,
+        "empty": empty_slot_count,
+        "conflicts": len(conflicts),
+        "conflict_pairs": conflicts,
+        "added": added,
+        "removed": removed,
+    }
+
+
+class CompareView(MobileAwareView):  # UC-4
+    """UC-4: side-by-side comparison of saved TimetableVersions.
+
+    Loads the student's persisted versions (via ``load_planner_versions``)
+    and computes a real summary per plan. If the student has fewer than
+    two saved versions we synthesize a couple of demo plans on top of
+    their current enrollment so the page has something to display.
+    """
+
     template_name = "planner/compare.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        from apps.planner.services import load_planner_versions
+
+        student_record = _resolve_student_record(self.request)
+        all_courses = _catalog_react_shape()
+        course_lookup = {c["code"]: c for c in all_courses}
+
+        if student_record is None:
+            context["compare_payload"] = json.dumps(
+                {
+                    "available": False,
+                    "all_courses": all_courses,
+                    "base_codes": [],
+                    "plans": [],
+                },
+                ensure_ascii=False,
+            )
+            return context
+
+        base_codes = _student_enrolled_codes(student_record)
+        saved_versions = load_planner_versions(student_record)
+
+        # Build the "plans" list. Each plan has a name, course list, and
+        # a summary. If the student has saved versions, use them; else
+        # synthesize 2 demo plans by adding/swapping a few electives to
+        # their current enrollment so the comparison page is never empty.
+        plans: list[dict] = []
+        if saved_versions:
+            for idx, version in enumerate(saved_versions[:3]):
+                plans.append({
+                    "id": version.version_id,
+                    "name": f"方案 {idx + 1} · {version.version_id}",
+                    "course_codes": list(version.course_codes),
+                    "is_base": idx == 0,
+                })
+        else:
+            # Demo synthesis: take base + 1 / 2 electives off the catalog.
+            elective_pool = [
+                c["code"] for c in all_courses
+                if c.get("category") in ("選修", "elective")
+                and c["code"] not in base_codes
+            ][:4]
+            plans = [
+                {
+                    "id": "plan-a",
+                    "name": "方案 A · 衝刺",
+                    "course_codes": base_codes + elective_pool[:2],
+                    "is_base": False,
+                },
+                {
+                    "id": "plan-b",
+                    "name": "方案 B · 基準",
+                    "course_codes": list(base_codes),
+                    "is_base": True,
+                },
+                {
+                    "id": "plan-c",
+                    "name": "方案 C · 保守",
+                    "course_codes": (
+                        base_codes[:-1] + elective_pool[:1]
+                        if base_codes else elective_pool[:1]
+                    ),
+                    "is_base": False,
+                },
+            ]
+
+        # Use the plan flagged is_base (or the first one) as the diff
+        # reference. Each plan summary computes its delta against base.
+        base_plan = next((p for p in plans if p["is_base"]), plans[0] if plans else None)
+        ref_codes = list(base_plan["course_codes"]) if base_plan else base_codes
+        for plan in plans:
+            plan["summary"] = _plan_summary(
+                base_codes=ref_codes,
+                plan_codes=plan["course_codes"],
+                course_lookup=course_lookup,
+            )
+
+        context["plans"] = plans
+        context["compare_payload"] = json.dumps(
+            {
+                "available": True,
+                "all_courses": all_courses,
+                "base_codes": ref_codes,
+                "plans": plans,
+            },
+            ensure_ascii=False,
+        )
+        return context
 
 
 # ---------------------------------------------------------------------------
@@ -176,38 +487,85 @@ class EditView(MobileAwareView):
         # session-backed planner once one exists.
         from domain.planner.timetable_version import TimetableVersion
 
+        enrolled = planner.student.enrolled_courses
+        version_courses = [c.code for c in enrolled[:6]]
         sample_versions = [
             TimetableVersion(version_id="v1-draft", course_codes=()),
             TimetableVersion(
                 version_id=version_id or "v2-current",
-                course_codes=tuple(
-                    c.code for c in planner.student.enrolled_courses[:3]
-                ),
+                course_codes=tuple(version_courses),
             ),
         ]
         for v in sample_versions:
             planner.save_version(v)
 
-        history = [
-            {
+        # Build the history list with concrete add/remove deltas between
+        # consecutive saved states so the sidebar timeline can render
+        # green/red dots without inventing them in the template.
+        history: list[dict] = []
+        prev_codes: set[str] = set()
+        for idx, memento in enumerate(planner._undo_stack):
+            current_version = next(
+                (v for v in memento.versions if v.version_id == memento.active_version_id),
+                None,
+            )
+            current_codes = set(current_version.course_codes) if current_version else set()
+            added = sorted(current_codes - prev_codes)
+            removed = sorted(prev_codes - current_codes)
+            if not added and not removed:
+                action = "init"
+                summary = "建立草稿"
+            elif added and not removed:
+                action = "add"
+                summary = "加入 " + "、".join(added)
+            elif removed and not added:
+                action = "remove"
+                summary = "移除 " + "、".join(removed)
+            else:
+                action = "edit"
+                summary = (
+                    "加入 " + "、".join(added) + "；移除 " + "、".join(removed)
+                )
+            history.append({
                 "step": idx + 1,
                 "active_version_id": memento.active_version_id,
-                "version_count": len(memento.versions),
-            }
-            for idx, memento in enumerate(planner._undo_stack)
+                "action": action,
+                "summary": summary,
+                "added": added,
+                "removed": removed,
+                "is_current": idx == len(planner._undo_stack) - 1,
+            })
+            prev_codes = current_codes
+
+        # Courses currently displayed on the schedule grid = the active
+        # version's course list, resolved against the catalog in React shape.
+        catalog = _catalog_react_shape()
+        catalog_lookup = {c["code"]: c for c in catalog}
+        active_codes = list(version_courses)
+        active_courses = [
+            catalog_lookup[code]
+            for code in active_codes
+            if code in catalog_lookup
         ]
+        total_credits = sum(c["credits"] for c in active_courses)
 
         context["version_id"] = version_id
         context["history"] = history
         context["can_undo"] = bool(planner._undo_stack)
         context["can_redo"] = bool(planner._redo_stack)
         context["active_version_id"] = planner._active_version_id
+        context["total_credits"] = total_credits
+        context["course_count"] = len(active_courses)
         context["edit_payload"] = json.dumps(
             {
                 "available": True,
-                "version_id": version_id,
+                "version_id": planner._active_version_id,
                 "history": history,
                 "active_version_id": planner._active_version_id,
+                "active_courses": active_courses,
+                "total_credits": total_credits,
+                "can_undo": bool(planner._undo_stack),
+                "can_redo": bool(planner._redo_stack),
             },
             ensure_ascii=False,
         )

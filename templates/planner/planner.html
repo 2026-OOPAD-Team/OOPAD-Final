@@ -13,7 +13,9 @@
 {% endblock %}
 
 {% block extra_scripts %}
-<script src="{% static 'js/mock-data.js' %}"></script>
+<script id="planner-payload" type="application/json">
+  {{ planner_payload|safe }}
+</script>
 <script type="text/babel" src="{% static 'js/planner-app.jsx' %}"></script>
 <script type="text/babel">
   ReactDOM.createRoot(document.getElementById('root')).render(<PlannerApp/>);
