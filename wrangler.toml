@@ -11,7 +11,7 @@
 # Headers + redirects come from `staticfiles/_headers` (copied there by
 # collectstatic from `static/_headers`).
 
-name = "ntnu-coursehub-static"
+name = "oopad-final"
 compatibility_date = "2025-01-01"
 
 [assets]
