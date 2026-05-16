@@ -202,26 +202,33 @@
         </div>
       </section>
 
-      <!-- Keyword cloud -->
+      <!-- Keyword cloud — extracted from review bodies in views._extract_review_keywords -->
       <section class="app-card p-5">
         <div class="flex items-baseline justify-between mb-3">
-          <h2 class="text-[15px] font-semibold">學生關鍵字 <span class="text-[11px] font-normal" style="color: var(--text-muted)">從 238 則評語擷取</span></h2>
+          <h2 class="text-[15px] font-semibold">
+            學生關鍵字
+            <span class="text-[11px] font-normal" style="color: var(--text-muted)">
+              從 {{ review_count }} 則評語擷取
+            </span>
+          </h2>
           <button class="btn btn-ghost btn-sm" type="button" id="view-analysis-btn">
             查看分析 →
           </button>
         </div>
-        <div class="flex flex-wrap gap-2">
-          <span class="keyword-tag keyword-pos">講解清楚 <strong style="font-variant-numeric: tabular-nums">×84</strong></span>
-          <span class="keyword-tag keyword-pos" style="font-size: 13.5px">投影片精美 <strong>×52</strong></span>
-          <span class="keyword-tag keyword-pos">推薦研究所 <strong>×41</strong></span>
-          <span class="keyword-tag keyword-pos">數學紮實 <strong>×38</strong></span>
-          <span class="keyword-tag keyword-neu">作業多 <strong>×62</strong></span>
-          <span class="keyword-tag keyword-neu">考試難 <strong>×34</strong></span>
-          <span class="keyword-tag keyword-neu">理論偏多 <strong>×28</strong></span>
-          <span class="keyword-tag keyword-neu">需先修線代 <strong>×22</strong></span>
-          <span class="keyword-tag keyword-neg">期中很硬 <strong>×18</strong></span>
-          <span class="keyword-tag keyword-neg">回信慢 <strong>×9</strong></span>
-        </div>
+        {% if review_keywords %}
+          <div class="flex flex-wrap gap-2">
+            {% for kw in review_keywords %}
+              <span class="keyword-tag keyword-neu">
+                {{ kw.text }}
+                <strong style="font-variant-numeric: tabular-nums">×{{ kw.count }}</strong>
+              </span>
+            {% endfor %}
+          </div>
+        {% else %}
+          <p class="text-[12.5px]" style="color: var(--text-muted)">
+            目前還沒有累積足夠的學生評語可以擷取關鍵字。
+          </p>
+        {% endif %}
       </section>
 
       <!-- Courses taught -->

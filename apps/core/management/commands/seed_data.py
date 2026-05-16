@@ -9,9 +9,24 @@ Usage:
 """
 from __future__ import annotations
 
+from django.contrib.auth.models import User
 from django.core.management.base import BaseCommand, CommandParser
+from django.db import transaction
 
-from apps.core.models import CourseRecord, StudentRecord, TeacherRecord
+from apps.core.models import (
+    CourseRecord,
+    StudentCourseEnrollmentRecord,
+    StudentRecord,
+    TeacherRecord,
+)
+from apps.graduation.models import (
+    CourseOfferingRecord,
+    GraduationRequirementRecord,
+    RequirementCourseRecord,
+    RequirementRuleRecord,
+    StudentCreditBucketRecord,
+    StudentIdentityRecord,
+)
 from apps.reviews.models import GradeDistributionRecord, ReviewRecord
 
 # 10 teachers — NTNU CSIE faculty + a few from MATH / GE.
@@ -412,6 +427,240 @@ REVIEWS: list[dict] = [
 ]
 
 
+# ---------------------------------------------------------------------------
+# Graduation requirements: 1 CSIE major + 2 programs.
+#
+# Drives UC-6 (multi-identity progress), UC-7 (feasibility check), UC-8
+# (similar-program recommendation), UC-9 (four-year-planner header credit
+# summary). RequirementCourseRecord rows are for UI display; CreditRule
+# accumulates by ``code_prefix`` regardless of which specific course was
+# linked, so the rules below intentionally over-specify which courses
+# count toward each rule so the dashboard can list them.
+# ---------------------------------------------------------------------------
+GRADUATION_REQUIREMENTS: list[dict] = [
+    {
+        "type": "major",
+        "code": "CSIE-MAJOR-113",
+        "name": "資工學系主修",
+        "academic_year": 113,
+        "total_credits": 128,
+        "rules": [
+            {
+                "name": "資工系必修課程",
+                "code_prefix": "CSIE",
+                "min_credits": 48,
+                "courses": [
+                    ("CSIE1010", True), ("CSIE1020", True),
+                    ("CSIE2030", True), ("CSIE2040", True), ("CSIE2050", True),
+                    ("CSIE3210", True), ("CSIE3220", True), ("CSIE3230", True),
+                    # Electives that ALSO count toward the CSIE bucket.
+                    ("CSIE4010", False), ("CSIE4020", False), ("CSIE4030", False),
+                    ("CSIE4040", False), ("CSIE4050", False), ("CSIE4060", False),
+                    ("CSIE4070", False), ("CSIE4080", False),
+                ],
+            },
+            {
+                "name": "數學基礎課程",
+                "code_prefix": "MATH",
+                "min_credits": 7,
+                "courses": [("MATH2010", True), ("MATH3010", False)],
+            },
+            {
+                "name": "通識教育",
+                "code_prefix": "GE",
+                "min_credits": 14,
+                "courses": [
+                    ("GETW1101", False), ("GETW1102", False), ("GETW1103", False),
+                    ("GETW1104", False), ("GETW1105", False), ("GETW1106", False),
+                ],
+            },
+        ],
+    },
+    {
+        "type": "program",
+        "code": "AI-PROGRAM-113",
+        "name": "人工智慧學程",
+        "academic_year": 113,
+        "total_credits": 9,
+        "rules": [
+            {
+                "name": "AI 核心課程",
+                "code_prefix": "CSIE",
+                "min_credits": 9,
+                "courses": [
+                    ("CSIE4010", True), ("CSIE4020", True), ("CSIE4070", True),
+                ],
+            },
+        ],
+    },
+    {
+        "type": "program",
+        "code": "DATA-PROGRAM-113",
+        "name": "資料工程學程",
+        "academic_year": 113,
+        "total_credits": 9,
+        "rules": [
+            {
+                "name": "資料工程核心",
+                "code_prefix": "CSIE",
+                "min_credits": 9,
+                "courses": [
+                    ("CSIE4040", True), ("CSIE3220", True), ("CSIE3210", True),
+                ],
+            },
+        ],
+    },
+]
+
+
+# Which requirement each demo student has joined.
+STUDENT_IDENTITIES: dict[str, list[str]] = {
+    "41143203s": ["CSIE-MAJOR-113"],
+    "41143204s": ["CSIE-MAJOR-113", "AI-PROGRAM-113"],
+    "41143205s": ["CSIE-MAJOR-113"],
+    "41143206s": ["CSIE-MAJOR-113", "DATA-PROGRAM-113"],
+    "41143207s": ["CSIE-MAJOR-113"],
+    "41143999s": ["CSIE-MAJOR-113"],
+}
+
+
+# Earned-credits buckets by code prefix per student. Drives UC-6 dashboard
+# completion % and the UC-9 header. Values reflect the student's grade
+# (grade=2 ~ end of freshman year, grade=3 ~ end of sophomore year).
+STUDENT_CREDIT_BUCKETS: dict[str, dict[str, int]] = {
+    "41143203s": {"CSIE": 9, "MATH": 4, "GE": 7},
+    "41143204s": {"CSIE": 12, "MATH": 4, "GE": 6},
+    "41143205s": {"CSIE": 9, "MATH": 4, "GE": 8},
+    "41143206s": {"CSIE": 12, "MATH": 4, "GE": 7},
+    "41143207s": {"CSIE": 9, "MATH": 4, "GE": 9},
+    "41143999s": {"CSIE": 24, "MATH": 7, "GE": 12},
+}
+
+
+# Per-student enrollment timeline. Each row is (semester, course_code, status).
+# COMPLETED is for past terms, ENROLLED is the current term (113-1), PLANNED
+# is future. Credits are inferred from CourseRecord and stored alongside the
+# enrollment so totals stay correct even if the catalog changes.
+STUDENT_ENROLLMENTS: dict[str, list[tuple[str, str, str]]] = {
+    "41143203s": [
+        ("112-1", "CSIE1010", "completed"),
+        ("112-1", "MATH2010", "completed"),
+        ("112-1", "GETW1101", "completed"),
+        ("112-1", "GETW1102", "completed"),
+        ("112-2", "CSIE1020", "completed"),
+        ("112-2", "CSIE2050", "completed"),
+        ("112-2", "GETW1103", "completed"),
+        ("113-1", "CSIE2030", "enrolled"),
+        ("113-1", "CSIE2040", "enrolled"),
+        ("113-1", "GETW1104", "enrolled"),
+        ("113-2", "CSIE3210", "planned"),
+        ("113-2", "GETW1105", "planned"),
+    ],
+    "41143204s": [
+        ("112-1", "CSIE1010", "completed"),
+        ("112-1", "MATH2010", "completed"),
+        ("112-1", "GETW1101", "completed"),
+        ("112-2", "CSIE1020", "completed"),
+        ("112-2", "CSIE2050", "completed"),
+        ("112-2", "CSIE2040", "completed"),
+        ("112-2", "GETW1106", "completed"),
+        ("113-1", "CSIE2030", "enrolled"),
+        ("113-1", "GETW1102", "enrolled"),
+    ],
+    "41143205s": [
+        ("112-1", "CSIE1010", "completed"),
+        ("112-1", "MATH2010", "completed"),
+        ("112-1", "GETW1101", "completed"),
+        ("112-1", "GETW1102", "completed"),
+        ("112-2", "CSIE1020", "completed"),
+        ("112-2", "CSIE2050", "completed"),
+        ("112-2", "GETW1103", "completed"),
+        ("112-2", "GETW1106", "completed"),
+        ("113-1", "CSIE2030", "enrolled"),
+        ("113-1", "CSIE2040", "enrolled"),
+    ],
+    "41143206s": [
+        ("112-1", "CSIE1010", "completed"),
+        ("112-1", "MATH2010", "completed"),
+        ("112-1", "GETW1101", "completed"),
+        ("112-2", "CSIE1020", "completed"),
+        ("112-2", "CSIE2050", "completed"),
+        ("112-2", "CSIE2040", "completed"),
+        ("112-2", "GETW1102", "completed"),
+        ("113-1", "CSIE2030", "enrolled"),
+        ("113-1", "GETW1105", "enrolled"),
+    ],
+    "41143207s": [
+        ("112-1", "CSIE1010", "completed"),
+        ("112-1", "MATH2010", "completed"),
+        ("112-1", "GETW1101", "completed"),
+        ("112-1", "GETW1102", "completed"),
+        ("112-1", "GETW1103", "completed"),
+        ("112-2", "CSIE1020", "completed"),
+        ("112-2", "CSIE2050", "completed"),
+        ("112-2", "GETW1104", "completed"),
+        ("113-1", "CSIE2030", "enrolled"),
+    ],
+    "41143999s": [
+        # 大三 — 兩年完成的較完整課表
+        ("111-1", "CSIE1010", "completed"),
+        ("111-1", "MATH2010", "completed"),
+        ("111-1", "GETW1101", "completed"),
+        ("111-2", "CSIE1020", "completed"),
+        ("111-2", "CSIE2050", "completed"),
+        ("111-2", "GETW1102", "completed"),
+        ("112-1", "CSIE2030", "completed"),
+        ("112-1", "CSIE2040", "completed"),
+        ("112-1", "GETW1103", "completed"),
+        ("112-2", "CSIE3210", "completed"),
+        ("112-2", "CSIE3220", "completed"),
+        ("112-2", "GETW1104", "completed"),
+        ("113-1", "CSIE3230", "enrolled"),
+        ("113-1", "CSIE4010", "enrolled"),
+        ("113-1", "GETW1105", "enrolled"),
+        ("113-2", "CSIE4020", "planned"),
+        ("113-2", "CSIE4040", "planned"),
+    ],
+}
+
+
+# Historical CourseOfferingRecord rows. UC-7 feasibility check uses these to
+# warn "course never offered" when a target semester comes before any prior
+# offering. CSIE required-track courses offered every year; GE pool offered
+# multiple terms.
+COURSE_OFFERINGS: list[tuple[str, list[str]]] = [
+    ("CSIE1010", ["110-1", "111-1", "112-1", "113-1"]),
+    ("CSIE1020", ["110-2", "111-2", "112-2", "113-2"]),
+    ("CSIE2030", ["111-1", "112-1", "113-1"]),
+    ("CSIE2040", ["111-1", "112-1", "113-1"]),
+    ("CSIE2050", ["110-2", "111-2", "112-2"]),
+    ("CSIE3210", ["112-1", "113-1"]),
+    ("CSIE3220", ["112-1", "113-1"]),
+    ("CSIE3230", ["112-1", "113-1"]),
+    ("CSIE4010", ["112-2", "113-1"]),
+    ("CSIE4020", ["113-1", "113-2"]),
+    ("CSIE4030", ["113-1"]),
+    ("CSIE4040", ["112-2", "113-1"]),
+    ("CSIE4050", ["113-1"]),
+    ("CSIE4060", ["113-1"]),
+    ("CSIE4070", ["112-2", "113-1"]),
+    ("CSIE4080", ["113-1"]),
+    ("MATH2010", ["110-1", "111-1", "112-1", "113-1"]),
+    ("MATH3010", ["112-2", "113-2"]),
+    ("GETW1101", ["111-1", "112-1", "113-1"]),
+    ("GETW1102", ["111-2", "112-2", "113-1"]),
+    ("GETW1103", ["112-1", "112-2", "113-1"]),
+    ("GETW1104", ["112-2", "113-1"]),
+    ("GETW1105", ["113-1"]),
+    ("GETW1106", ["112-2", "113-1"]),
+]
+
+
+# Demo password used for every seeded Django User. This is a school project
+# seed — production deployments must rotate.
+_DEMO_PASSWORD = "demo1234"  # noqa: S105 (intentional demo credential)
+
+
 class Command(BaseCommand):
     help = "Seed the local DB with realistic NTNU CSIE sample data (idempotent)."
 
@@ -422,31 +671,23 @@ class Command(BaseCommand):
             help="Delete all CourseRecord/TeacherRecord/StudentRecord rows first.",
         )
 
+    @transaction.atomic
     def handle(self, *args: object, **options: object) -> None:
         if options.get("reset"):
-            n_courses = CourseRecord.objects.count()
-            n_teachers = TeacherRecord.objects.count()
-            n_students = StudentRecord.objects.count()
-            n_reviews = ReviewRecord.objects.count()
-            n_grades = GradeDistributionRecord.objects.count()
-            ReviewRecord.objects.all().delete()
-            GradeDistributionRecord.objects.all().delete()
-            CourseRecord.objects.all().delete()
-            TeacherRecord.objects.all().delete()
-            StudentRecord.objects.all().delete()
-            self.stdout.write(
-                self.style.WARNING(
-                    f"Reset: removed {n_courses} courses, "
-                    f"{n_teachers} teachers, {n_students} students, "
-                    f"{n_reviews} reviews, {n_grades} grade rows."
-                )
-            )
+            self._reset_all()
 
         teacher_lookup = self._seed_teachers()
         course_lookup = self._seed_courses(teacher_lookup)
-        self._seed_students()
+        student_lookup = self._seed_students()
+        self._seed_users(student_lookup, teacher_lookup)
         self._seed_grade_distributions(course_lookup)
         self._seed_reviews(course_lookup)
+
+        requirement_lookup = self._seed_graduation_requirements(course_lookup)
+        self._seed_student_identities(student_lookup, requirement_lookup)
+        self._seed_student_credit_buckets(student_lookup)
+        self._seed_course_offerings(course_lookup)
+        self._seed_student_enrollments(student_lookup, course_lookup)
 
         self.stdout.write(
             self.style.SUCCESS(
@@ -454,10 +695,45 @@ class Command(BaseCommand):
                 f"{TeacherRecord.objects.count()} teachers, "
                 f"{CourseRecord.objects.count()} courses, "
                 f"{StudentRecord.objects.count()} students, "
+                f"{User.objects.count()} users, "
                 f"{ReviewRecord.objects.count()} reviews, "
-                f"{GradeDistributionRecord.objects.count()} grade rows."
+                f"{GradeDistributionRecord.objects.count()} grade rows, "
+                f"{GraduationRequirementRecord.objects.count()} requirements, "
+                f"{StudentIdentityRecord.objects.count()} identities, "
+                f"{StudentCreditBucketRecord.objects.count()} credit buckets, "
+                f"{StudentCourseEnrollmentRecord.objects.count()} enrollments, "
+                f"{CourseOfferingRecord.objects.count()} historical offerings."
             )
         )
+
+    def _reset_all(self) -> None:
+        """Wipe everything we seed so subsequent inserts start clean."""
+        # Order matters: leaves first, then trunk, otherwise PROTECT FKs balk.
+        deletions = [
+            (StudentCourseEnrollmentRecord, "enrollments"),
+            (StudentCreditBucketRecord, "credit buckets"),
+            (StudentIdentityRecord, "student identities"),
+            (RequirementCourseRecord, "requirement-course links"),
+            (RequirementRuleRecord, "requirement rules"),
+            (GraduationRequirementRecord, "graduation requirements"),
+            (CourseOfferingRecord, "historical offerings"),
+            (ReviewRecord, "reviews"),
+            (GradeDistributionRecord, "grade rows"),
+            (CourseRecord, "courses"),
+            (TeacherRecord, "teachers"),
+            (StudentRecord, "students"),
+        ]
+        for model, label in deletions:
+            n = model.objects.count()
+            model.objects.all().delete()
+            if n:
+                self.stdout.write(self.style.WARNING(f"  reset: removed {n} {label}"))
+        # Drop only the demo Django users (don't nuke real admins).
+        demo_usernames = list(STUDENT_IDENTITIES.keys()) + [t["email"] for t in TEACHERS]
+        n = User.objects.filter(username__in=demo_usernames).count()
+        User.objects.filter(username__in=demo_usernames).delete()
+        if n:
+            self.stdout.write(self.style.WARNING(f"  reset: removed {n} demo users"))
 
     def _seed_teachers(self) -> dict[str, TeacherRecord]:
         lookup: dict[str, TeacherRecord] = {}
@@ -505,10 +781,11 @@ class Command(BaseCommand):
         )
         return lookup
 
-    def _seed_students(self) -> None:
+    def _seed_students(self) -> dict[str, StudentRecord]:
         created_count = 0
+        lookup: dict[str, StudentRecord] = {}
         for data in STUDENTS:
-            _, created = StudentRecord.objects.update_or_create(
+            record, created = StudentRecord.objects.update_or_create(
                 student_id=data["student_id"],
                 defaults={
                     "name": data["name"],
@@ -516,11 +793,219 @@ class Command(BaseCommand):
                     "grade": data["grade"],
                 },
             )
+            lookup[data["student_id"]] = record
             if created:
                 created_count += 1
         self.stdout.write(
             f"  students: {created_count} created, {len(STUDENTS) - created_count} updated"
         )
+        return lookup
+
+    def _seed_users(
+        self,
+        student_lookup: dict[str, StudentRecord],
+        teacher_lookup: dict[str, TeacherRecord],
+    ) -> None:
+        """Create Django ``User`` rows for every student and teacher.
+
+        Username convention:
+          - Student: ``username = student_id``, ``email = "<sid>@ntnu.edu.tw"``
+          - Teacher: ``username = teacher_email`` (the existing TeacherRecord
+            email), ``email = teacher_email``
+
+        Password for every demo account is ``_DEMO_PASSWORD``. The downstream
+        views read ``request.user.username`` and resolve it to the matching
+        ``StudentRecord.student_id`` / ``TeacherRecord.email``.
+        """
+        created = 0
+        for student in student_lookup.values():
+            user, was_new = User.objects.update_or_create(
+                username=student.student_id,
+                defaults={
+                    "email": f"{student.student_id}@ntnu.edu.tw",
+                    "first_name": student.name,
+                    "is_active": True,
+                    "is_staff": False,
+                },
+            )
+            user.set_password(_DEMO_PASSWORD)
+            user.save(update_fields=["password"])
+            created += int(was_new)
+
+        for teacher in teacher_lookup.values():
+            user, was_new = User.objects.update_or_create(
+                username=teacher.email,
+                defaults={
+                    "email": teacher.email,
+                    "first_name": teacher.name,
+                    "is_active": True,
+                    "is_staff": True,  # teachers see /teacher/* views
+                },
+            )
+            user.set_password(_DEMO_PASSWORD)
+            user.save(update_fields=["password"])
+            created += int(was_new)
+
+        self.stdout.write(
+            f"  users: {created} created, {User.objects.count() - created} existing "
+            f"(default password = {_DEMO_PASSWORD!r})"
+        )
+
+    def _seed_graduation_requirements(
+        self, course_lookup: dict[str, CourseRecord],
+    ) -> dict[str, GraduationRequirementRecord]:
+        """Seed Major + Programs and their rules / course links."""
+        type_map = {
+            "major": GraduationRequirementRecord.IdentityType.MAJOR,
+            "double_major": GraduationRequirementRecord.IdentityType.DOUBLE_MAJOR,
+            "minor": GraduationRequirementRecord.IdentityType.MINOR,
+            "program": GraduationRequirementRecord.IdentityType.PROGRAM,
+        }
+        lookup: dict[str, GraduationRequirementRecord] = {}
+        rule_count = 0
+        link_count = 0
+        for data in GRADUATION_REQUIREMENTS:
+            requirement, _ = GraduationRequirementRecord.objects.update_or_create(
+                code=data["code"],
+                defaults={
+                    "identity_type": type_map[data["type"]],
+                    "name": data["name"],
+                    "academic_year": data["academic_year"],
+                    "total_required_credits": data["total_credits"],
+                },
+            )
+            lookup[data["code"]] = requirement
+
+            # Re-build rules per run so changes to the data table propagate
+            # (CreditRule is stateless, idempotent on identity (code, name)).
+            for rule_data in data["rules"]:
+                rule, _ = RequirementRuleRecord.objects.update_or_create(
+                    requirement=requirement,
+                    name=rule_data["name"],
+                    defaults={
+                        "code_prefix": rule_data["code_prefix"],
+                        "min_credits": rule_data["min_credits"],
+                    },
+                )
+                rule_count += 1
+                # Link courses (UI display only; credit accumulation goes by
+                # code_prefix on the rule).
+                for course_code, is_required in rule_data["courses"]:
+                    course = course_lookup.get(course_code)
+                    if course is None:
+                        continue
+                    RequirementCourseRecord.objects.update_or_create(
+                        rule=rule,
+                        course=course,
+                        defaults={"is_required": is_required},
+                    )
+                    link_count += 1
+
+        self.stdout.write(
+            f"  graduation: {len(lookup)} requirements, "
+            f"{rule_count} rules, {link_count} course links"
+        )
+        return lookup
+
+    def _seed_student_identities(
+        self,
+        student_lookup: dict[str, StudentRecord],
+        requirement_lookup: dict[str, GraduationRequirementRecord],
+    ) -> None:
+        """Join each student to one or more graduation requirements."""
+        created = 0
+        for student_id, requirement_codes in STUDENT_IDENTITIES.items():
+            student = student_lookup.get(student_id)
+            if student is None:
+                continue
+            for code in requirement_codes:
+                requirement = requirement_lookup.get(code)
+                if requirement is None:
+                    continue
+                _, was_new = StudentIdentityRecord.objects.update_or_create(
+                    student=student,
+                    requirement=requirement,
+                )
+                created += int(was_new)
+        self.stdout.write(f"  identities: {created} created")
+
+    def _seed_student_credit_buckets(
+        self, student_lookup: dict[str, StudentRecord],
+    ) -> None:
+        """Earned-credits buckets per (student, code_prefix)."""
+        created = 0
+        for student_id, buckets in STUDENT_CREDIT_BUCKETS.items():
+            student = student_lookup.get(student_id)
+            if student is None:
+                continue
+            for prefix, earned in buckets.items():
+                _, was_new = StudentCreditBucketRecord.objects.update_or_create(
+                    student=student,
+                    code_prefix=prefix,
+                    defaults={"earned_credits": earned},
+                )
+                created += int(was_new)
+        self.stdout.write(f"  credit buckets: {created} created")
+
+    def _seed_course_offerings(
+        self, course_lookup: dict[str, CourseRecord],
+    ) -> None:
+        """Historical offering rows (which courses ran in which semester)."""
+        created = 0
+        for code, semesters in COURSE_OFFERINGS:
+            course = course_lookup.get(code)
+            if course is None:
+                continue
+            for semester in semesters:
+                _, was_new = CourseOfferingRecord.objects.update_or_create(
+                    course=course,
+                    semester=semester,
+                )
+                created += int(was_new)
+        self.stdout.write(f"  historical offerings: {created} created")
+
+    def _seed_student_enrollments(
+        self,
+        student_lookup: dict[str, StudentRecord],
+        course_lookup: dict[str, CourseRecord],
+    ) -> None:
+        """COMPLETED / ENROLLED / PLANNED rows per student.
+
+        Drives:
+          - UC-1 ConflictFilter (uses ENROLLED + PLANNED of current student)
+          - UC-7 feasibility timeline
+          - UC-9 已修課過濾
+          - UC-14 EnrollmentSimulator historical-applicant counts
+        """
+        status_map = {
+            "completed": StudentCourseEnrollmentRecord.Status.COMPLETED,
+            "enrolled": StudentCourseEnrollmentRecord.Status.ENROLLED,
+            "planned": StudentCourseEnrollmentRecord.Status.PLANNED,
+            "dropped": StudentCourseEnrollmentRecord.Status.DROPPED,
+        }
+        created = 0
+        for student_id, rows in STUDENT_ENROLLMENTS.items():
+            student = student_lookup.get(student_id)
+            if student is None:
+                continue
+            for semester, course_code, status in rows:
+                course = course_lookup.get(course_code)
+                if course is None:
+                    continue
+                grade = "A" if status == "completed" else ""
+                credits_earned = course.credits if status == "completed" else None
+                _, was_new = StudentCourseEnrollmentRecord.objects.update_or_create(
+                    student=student,
+                    course=course,
+                    semester=semester,
+                    defaults={
+                        "status": status_map[status],
+                        "grade": grade,
+                        "credits_earned": credits_earned,
+                    },
+                )
+                created += int(was_new)
+        self.stdout.write(f"  enrollments: {created} created")
 
     def _seed_grade_distributions(
         self, course_lookup: dict[str, CourseRecord],

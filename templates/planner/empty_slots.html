@@ -7,15 +7,9 @@
   .gs-cell { border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); min-height: 36px; padding: 2px; position: relative; }
   .gs-cell:last-child { border-right: none; }
   .gs-head { background: var(--bg-subtle); font-size: 10.5px; font-weight: 600; color: var(--text-muted); display:flex; align-items:center; justify-content:center; }
-  .gs-block { font-size: 10.5px; font-weight: 600; padding: 3px 4px; border-radius: 3px; line-height: 1.15; height: 100%; }
+  .gs-block { font-size: 10.5px; font-weight: 600; padding: 3px 4px; border-radius: 3px; line-height: 1.15; height: 100%; background: var(--primary-100); color: var(--primary-700); }
   .gs-empty { background: repeating-linear-gradient(45deg, var(--accent-50) 0 6px, transparent 6px 12px); border: 1.5px dashed var(--accent-400); border-radius: 3px; height: 100%; display:flex; align-items:center; justify-content:center; font-size: 10px; color: var(--accent-700); font-weight: 600; }
   [data-theme="dark"] .gs-empty { background: repeating-linear-gradient(45deg, rgba(245,158,11,.10) 0 6px, transparent 6px 12px); }
-  .urgency { display: inline-block; height: 14px; padding: 0 5px; border-radius: 3px; font-size: 10px; font-weight: 600; line-height: 14px; font-family: var(--font-mono); }
-  .u-high { background: var(--danger-100); color: var(--danger-600); }
-  [data-theme="dark"] .u-high { background: rgba(239,90,60,.18); color: #f0a896; }
-  .u-mid { background: var(--accent-100); color: var(--accent-700); }
-  [data-theme="dark"] .u-mid { background: rgba(245,158,11,.16); color: #f5cf85; }
-  .u-low { background: var(--bg-subtle); color: var(--text-muted); }
   .slot-pill { padding: 8px 10px; border-radius: var(--radius); background: var(--accent-50); border: 1px solid rgba(217,119,6,.3); font-size: 12px; }
   [data-theme="dark"] .slot-pill { background: rgba(245,158,11,.12); border-color: rgba(245,158,11,.3); }
 </style>
@@ -33,30 +27,27 @@
       <div class="app-card p-4 mb-3">
         <div class="flex items-baseline justify-between mb-3">
           <p class="text-[13px] font-semibold">我的課表 · 113-1</p>
-          <span class="text-[11px]" style="color: var(--accent-700)">3 個空堂可填</span>
+          <span class="text-[11px]" style="color: var(--accent-700)">
+            {{ empty_slot_count }} 個空堂可填
+          </span>
         </div>
         <div class="gs">
           <div class="gs-cell gs-head"></div>
-          <div class="gs-cell gs-head">一</div><div class="gs-cell gs-head">二</div><div class="gs-cell gs-head">三</div><div class="gs-cell gs-head">四</div><div class="gs-cell gs-head">五</div>
+          <div class="gs-cell gs-head">一</div>
+          <div class="gs-cell gs-head">二</div>
+          <div class="gs-cell gs-head">三</div>
+          <div class="gs-cell gs-head">四</div>
+          <div class="gs-cell gs-head">五</div>
         </div>
         <div id="grid-body"></div>
       </div>
 
       <div class="app-card p-3.5">
         <p class="text-[12px] font-semibold mb-2" style="color: var(--text-muted); letter-spacing: .04em">偵測到的空堂</p>
-        <div class="space-y-1.5">
-          <div class="slot-pill flex items-center justify-between">
-            <span class="font-medium">週三 5–6 節</span>
-            <span class="text-[11px]" style="color: var(--text-muted)">2 小時 · 推薦 5 門</span>
-          </div>
-          <div class="slot-pill flex items-center justify-between">
-            <span class="font-medium">週四 3–4 節</span>
-            <span class="text-[11px]" style="color: var(--text-muted)">2 小時 · 推薦 4 門</span>
-          </div>
-          <div class="slot-pill flex items-center justify-between">
-            <span class="font-medium">週五 6–7 節</span>
-            <span class="text-[11px]" style="color: var(--text-muted)">2 小時 · 推薦 3 門</span>
-          </div>
+        <div class="space-y-1.5" id="slot-list">
+          <p class="text-[12px]" style="color: var(--text-muted)">
+            （載入中...）
+          </p>
         </div>
       </div>
     </aside>
@@ -64,12 +55,10 @@
     <main class="min-w-0">
       <div class="flex items-center justify-between mb-3">
         <div class="flex items-center gap-2 text-[13px]">
-          <span class="font-semibold">12 門</span>
-          <span style="color: var(--text-muted)">分布於 3 個空堂</span>
-        </div>
-        <div class="flex items-center gap-2 text-xs" style="color: var(--text-muted)">
-          <span>排序</span>
-          <button class="btn btn-ghost btn-sm">畢業急迫度 ↓</button>
+          <span class="font-semibold">{{ recommendation_count }} 門推薦</span>
+          <span style="color: var(--text-muted)">
+            依空堂可填性 + 評分排序
+          </span>
         </div>
       </div>
 
@@ -79,76 +68,78 @@
 </div>
 {% endblock %}
 {% block extra_scripts %}
-<script src="{% static 'js/mock-data.js' %}"></script>
+<script id="empty-slots-payload" type="application/json">
+  {{ empty_slots_payload|safe }}
+</script>
 <script>
-const blocks = {
-  '2-1': {n:'離散', c:1}, '2-2': {n:'資料結構', c:0}, '2-3': {n:'離散', c:1},
-  '3-1': {n:'離散', c:1}, '3-2': {n:'資料結構', c:0}, '3-3': {n:'離散', c:1}, '3-4': {n:'西哲史', c:1},
-  '4-4': {n:'西哲史', c:1},
-  '5-1': {n:'演算', c:2}, '5-3': {n:'演算', c:2},
-  '6-1': {n:'演算', c:2}, '6-3': {n:'演算', c:2},
-  '7-2': {n:'臺文', c:1},
-  '8-2': {n:'臺文', c:1},
-};
-let html = '';
-for (let p = 2; p <= 9; p++) {
-  html += `<div class="gs-cell gs-head">${p}</div>`;
-  for (let d = 1; d <= 5; d++) {
-    const b = blocks[`${p}-${d}`];
-    const isEmpty = (d===3 && (p===5 || p===6)) || (d===4 && (p===3 || p===4)) || (d===5 && (p===6 || p===7));
-    html += `<div class="gs-cell">${
-      b ? `<div class="gs-block course-c${b.c}">${b.n}</div>` :
-      isEmpty ? `<div class="gs-empty">空堂</div>` : ''
-    }</div>`;
+(function () {
+  // UC-10: drive the page entirely from the server-rendered payload.
+  // Earlier revisions hard-coded 12 sample courses in JS, which made the
+  // panel useful as a UI mock but always identical to demo data; it
+  // ignored anything the SlotRecommender + view actually computed.
+  const payload = JSON.parse(
+    document.getElementById('empty-slots-payload').textContent || '{}',
+  );
+  const emptySlots = payload.empty_slots || [];
+  const recommendations = payload.recommendations || [];
+
+  // Render the timetable grid (rows = periods 1-9, cols = days Mon-Fri).
+  // We highlight each empty slot the recommender targeted so the student
+  // can see WHERE the recommendations would go.
+  const emptyKey = (day, period) => `${day}-${period}`;
+  const emptyKeys = new Set(emptySlots.map((s) => emptyKey(s.day, s.period)));
+  let gridHtml = '';
+  for (let p = 1; p <= 9; p++) {
+    gridHtml += `<div class="gs-cell gs-head">${p}</div>`;
+    for (let d = 1; d <= 5; d++) {
+      const isEmpty = emptyKeys.has(emptyKey(d, p));
+      gridHtml += `<div class="gs-cell">${isEmpty ? '<div class="gs-empty">空</div>' : ''}</div>`;
+    }
   }
-}
-document.getElementById('grid-body').innerHTML = `<div class="gs" style="border-top: 0; border-radius: 0 0 var(--radius) var(--radius); margin-top:-1px;">${html}</div>`;
+  document.getElementById('grid-body').innerHTML =
+    `<div class="gs" style="border-top: 0; border-radius: 0 0 var(--radius) var(--radius); margin-top:-1px;">${gridHtml}</div>`;
 
-const groups = [
-  { slot:'週三 5–6 節', courses: [
-    { id:'CSIE3110', name:'作業系統', teacher:'林教授', credits:3, cat:'必修', rating:4.3, aplus:22, urgency:'high', urgencyText:'必修 · 應在大三上完成' },
-    { id:'CSIE3170', name:'機器學習導論', teacher:'李教授', credits:3, cat:'選修', rating:4.7, aplus:55, urgency:'mid', urgencyText:'AI 學程核心' },
-    { id:'CSIE3220', name:'計算機網路', teacher:'吳教授', credits:3, cat:'必選', rating:4.1, aplus:31, urgency:'high', urgencyText:'必選 · 仍缺 9 學分' },
-    { id:'GETW1102', name:'臺灣文學概論', teacher:'許老師', credits:2, cat:'通識', rating:4.4, aplus:48, urgency:'low', urgencyText:'通識可選' },
-  ]},
-  { slot:'週四 3–4 節', courses: [
-    { id:'CSIE3140', name:'軟體工程', teacher:'周副教授', credits:3, cat:'選修', rating:4.0, aplus:25, urgency:'mid', urgencyText:'資工選修建議' },
-    { id:'GEPH1003', name:'西洋哲學史', teacher:'梁教授', credits:2, cat:'通識', rating:4.2, aplus:24, urgency:'low', urgencyText:'通識可選' },
-    { id:'CSIE3210', name:'資料庫系統', teacher:'郭教授', credits:3, cat:'選修', rating:4.5, aplus:36, urgency:'mid', urgencyText:'資工系熱門選修' },
-    { id:'GEEV2001', name:'環境永續發展', teacher:'黃副教授', credits:2, cat:'通識', rating:4.0, aplus:40, urgency:'low', urgencyText:'通識可選' },
-  ]},
-  { slot:'週五 6–7 節', courses: [
-    { id:'GEMU1004', name:'流行音樂賞析', teacher:'柯老師', credits:2, cat:'通識', rating:4.7, aplus:72, urgency:'mid', urgencyText:'通識:藝術仍缺 4 學分' },
-    { id:'GEAI1001', name:'藝術與生活', teacher:'蘇老師', credits:2, cat:'通識', rating:4.8, aplus:68, urgency:'low', urgencyText:'通識可選' },
-  ]},
-];
+  // Sidebar: list each empty slot with its day/period label.
+  const slotList = document.getElementById('slot-list');
+  if (emptySlots.length === 0) {
+    slotList.innerHTML = `
+      <p class="text-[12px]" style="color: var(--text-muted)">
+        目前沒有偵測到固定空堂。
+      </p>`;
+  } else {
+    slotList.innerHTML = emptySlots
+      .map((s) => `
+        <div class="slot-pill flex items-center justify-between">
+          <span class="font-medium">${s.label}</span>
+        </div>`)
+      .join('');
+  }
 
-document.getElementById('recs').innerHTML = groups.map(g => `
-  <section class="mb-5">
-    <div class="flex items-baseline gap-3 mb-2 px-1">
-      <span class="text-[13px] font-semibold">${g.slot}</span>
-      <span class="text-[11px]" style="color: var(--text-muted)">${g.courses.length} 門推薦 · 依急迫度排序</span>
-    </div>
-    <div class="grid grid-cols-2 gap-2.5">
-      ${g.courses.map(c => `
-        <a href="/reviews/${c.id}/" class="app-card app-card-hover p-3.5 block">
-          <div class="flex items-start justify-between gap-2 mb-1">
-            <span class="text-[10.5px] font-mono" style="color: var(--text-muted)">${c.id}</span>
-            <span class="urgency u-${c.urgency}">${c.urgency==='high'?'急':c.urgency==='mid'?'中':'可選'}</span>
-          </div>
-          <p class="text-[14px] font-semibold">${c.name}</p>
-          <p class="text-[11.5px] mt-0.5" style="color: var(--text-muted)">${c.teacher} · ${c.credits} 學分 · ${c.cat}</p>
-          <p class="text-[11px] mt-2" style="color: var(--accent-700)">→ 適合塞入：${g.slot}</p>
-          <p class="text-[11px] mt-1" style="color: var(--text-soft)">${c.urgencyText}</p>
-          <div class="flex items-center justify-between mt-2.5 text-[11px]">
-            <span><span style="color:var(--text-soft)">★</span> <strong style="font-variant-numeric:tabular-nums">${c.rating.toFixed(1)}</strong></span>
-            ${c.aplus>=30?`<span class="badge badge-aplus">A+ ${c.aplus}%</span>`:''}
-            <button class="btn btn-secondary btn-sm">加入候選</button>
-          </div>
-        </a>
-      `).join('')}
-    </div>
-  </section>
-`).join('');
+  // Main column: one card per recommended course. Slots are formatted from
+  // the course's own timeslot list rather than a synthetic "fits-in-slot"
+  // label, which keeps the data shape simple and honest.
+  const recs = document.getElementById('recs');
+  if (recommendations.length === 0) {
+    recs.innerHTML = `
+      <div class="app-card p-5 text-[13px]" style="color: var(--text-muted)">
+        沒有可推薦的課程。可能是你的課表已經塞滿，或是還沒登入學生帳號。
+      </div>`;
+  } else {
+    recs.innerHTML = `
+      <div class="grid grid-cols-2 gap-2.5">
+        ${recommendations.map((c) => `
+          <a href="/reviews/${c.code}/" class="app-card app-card-hover p-3.5 block">
+            <div class="flex items-start justify-between gap-2 mb-1">
+              <span class="text-[10.5px] font-mono" style="color: var(--text-muted)">${c.code}</span>
+              <span class="text-[10.5px]" style="color: var(--text-muted)">${c.category}</span>
+            </div>
+            <p class="text-[14px] font-semibold">${c.name}</p>
+            <p class="text-[11.5px] mt-0.5" style="color: var(--text-muted)">${c.teacher} · ${c.credits} 學分</p>
+            <p class="text-[11px] mt-2" style="color: var(--accent-700)">→ 可填時段：${c.slots.map((s) => s.label).join('、') || '時間未定'}</p>
+          </a>
+        `).join('')}
+      </div>`;
+  }
+})();
 </script>
 {% endblock %}

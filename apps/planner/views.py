@@ -214,6 +214,76 @@ class EditView(MobileAwareView):
         return context
 
 
+def _credit_summary_for_student(student_record: StudentRecord) -> dict:
+    """Build a real credit-completion summary for the UC-9 header.
+
+    Returns a dict with:
+      - ``total_earned`` / ``total_required`` — top-line "100 / 128" numbers
+      - ``categories`` — list of ``{name, earned, required}`` derived from
+        the rules of the student's primary MAJOR identity (so the labels
+        and bars match whatever the requirement table actually defines).
+
+    Falls back to an empty summary if the student has no Major identity
+    yet (e.g. anonymous demo session before onboarding).
+    """
+    from apps.graduation.models import (
+        GraduationRequirementRecord,
+        StudentCreditBucketRecord,
+        StudentIdentityRecord,
+    )
+
+    buckets = (
+        {
+            row.code_prefix: row.earned_credits
+            for row in StudentCreditBucketRecord.objects.filter(student=student_record)
+        }
+        if student_record.pk
+        else {}
+    )
+    total_earned = sum(buckets.values())
+
+    major_record = None
+    if student_record.pk:
+        identity = (
+            StudentIdentityRecord.objects
+            .filter(
+                student=student_record,
+                requirement__identity_type=(
+                    GraduationRequirementRecord.IdentityType.MAJOR
+                ),
+            )
+            .select_related("requirement")
+            .first()
+        )
+        if identity:
+            major_record = identity.requirement
+
+    if major_record is None:
+        return {
+            "total_earned": total_earned,
+            "total_required": 0,
+            "categories": [],
+        }
+
+    categories = []
+    for rule in major_record.rules.all().order_by("id"):
+        earned = buckets.get(rule.code_prefix, 0)
+        # 同一 prefix 可能出現在多條 rule 上，但這裡先 cap 在 rule 所需學分
+        # — UI 只想呈現 "達成 / 應修" 的比例，過量學分不要顯示成 "120/48"。
+        capped = min(earned, rule.min_credits)
+        categories.append({
+            "name": rule.name,
+            "earned": capped,
+            "required": rule.min_credits,
+        })
+
+    return {
+        "total_earned": total_earned,
+        "total_required": major_record.total_required_credits,
+        "categories": categories,
+    }
+
+
 class FuturePlannerView(MobileAwareView):
     """UC-9: cross-semester planning and prerequisite validation."""
 
@@ -223,17 +293,15 @@ class FuturePlannerView(MobileAwareView):
         context = super().get_context_data(**kwargs)
         student_record = _resolve_student_record(self.request)
         if student_record is None:
-            # 強制保底：如果資料庫完全沒學生，就創一個虛擬的，確保 Demo 可行
-            from apps.core.models import StudentRecord
-            student_record = StudentRecord.objects.first()
-            if student_record is None:
-                # 連一個都沒有，建立臨時物件（不存檔）
-                student_record = StudentRecord(
-                    student_id="DEMO001", name="訪客", department="CSIE", grade=1
-                )
-                print("DEBUG: Using mock student for UC-9")
-            else:
-                print(f"DEBUG: Found student {student_record.name} for UC-9")
+            # Anonymous demo fallback: pick the first student in the DB so
+            # the page has something to render. If the DB is empty, build
+            # a non-persisted stub.
+            student_record = StudentRecord.objects.first() or StudentRecord(
+                student_id="DEMO001",
+                name="訪客",
+                department="CSIE",
+                grade=1,
+            )
 
         planner = build_future_planner_for_student(student_record)
 
@@ -329,11 +397,17 @@ class FuturePlannerView(MobileAwareView):
                 "prereqs": course.prereqs,
             })
 
+        # Real credit-completion summary for the page header (was hardcoded
+        # "100/128 學分" etc. before — now derived from the student's Major
+        # rules + StudentCreditBucketRecord).
+        context["credit_summary"] = _credit_summary_for_student(student_record)
+
         context["planner_payload"] = json.dumps({
             "available": True,
             "semesters": semesters,
             "predictions": predictions,
             "current_plan": current_plan,
+            "credit_summary": context["credit_summary"],
         }, ensure_ascii=False)
         return context
 
