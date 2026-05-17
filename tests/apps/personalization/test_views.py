@@ -78,11 +78,16 @@ def student_user(teacher) -> tuple[StudentRecord, User]:
 # ---------------------------------------------------------------------------
 
 
-def test_theme_store_renders_three_themes(client) -> None:
+def test_theme_store_renders_full_catalog(client) -> None:
     response = client.get(reverse("personalization:themes"))
     assert response.status_code == 200
     themes = response.context["themes"]
-    assert [t["name"] for t in themes] == ["light", "dark", "classic"]
+    # Order matches ``default_store()``; eight registered strategies.
+    assert [t["name"] for t in themes] == [
+        "light", "dark", "classic",
+        "sakura", "forest", "ocean",
+        "twilight", "solarized-dark",
+    ]
 
 
 def test_theme_store_marks_light_active_by_default(client) -> None:
