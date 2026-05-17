@@ -2,27 +2,14 @@
 
 UC-10 SlotRecommender behavior tests -> tests/domain/tools/test_slot_recommender.py
 UC-14 EnrollmentSimulator behavior tests -> tests/domain/tools/test_enrollment_simulator.py
+
+UC-9 historical-offering prediction is owned by FuturePlanner +
+apps.planner.views (which reads ``CourseOffering`` directly), so the
+old ``HistoryAnalyzer`` stub was removed.
 """
-import pytest
-
 from domain.tools.enrollment_simulator import EnrollmentReport
-from domain.tools.history_analyzer import HistoryAnalyzer, OfferingPrediction
-
-
-def test_history_analyzer_predict_raises() -> None:
-    h = HistoryAnalyzer()
-    with pytest.raises(NotImplementedError, match="UC-9"):
-        h.predict_offerings(["CSIE2030"])
-
-
-
 
 
 def test_enrollment_report_dataclass_shape() -> None:
     rep = EnrollmentReport(course_code="CSIE2030", probability=0.62, sample_size=120)
     assert rep.probability == 0.62
-
-
-def test_offering_prediction_dataclass_shape() -> None:
-    p = OfferingPrediction(course_code="CSIE2030", semester="2026-1", confidence=0.8)
-    assert p.confidence == 0.8

@@ -73,7 +73,8 @@ class BaseCourse(ABC):
 
     def get_grade_dist(self) -> GradeDist:
         """Historical grade distribution. Default empty; populated by
-        HistoryAnalyzer (Group B+D+F)."""
+        ``apps.reviews.services.grade_distribution_for`` reading
+        ``GradeDistributionRecord``."""
         return GradeDist()
 
     def get_workload(self) -> float:
@@ -81,7 +82,6 @@ class BaseCourse(ABC):
 
         Default == credits. Concrete subclasses may override to account for
         category-specific load (e.g. lab courses heavier than lecture courses).
-        Real workload data will be wired in once HistoryAnalyzer reports it.
         """
         return float(self.credits)
 

@@ -1,6 +1,8 @@
 {% load static %}
 <!doctype html>
-<html lang="zh-Hant" data-primary="blue" data-accent="amber" data-radius="medium" data-theme="{{ theme|default:'light' }}">
+<html lang="zh-Hant"
+      data-primary="blue" data-accent="amber" data-radius="medium"
+      data-theme="{{ theme.name|default:'light' }}">
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
@@ -11,6 +13,13 @@
 <style>
   body { font-family: var(--font-sans); background: var(--bg); color: var(--text); }
 </style>
+{% if theme_css_vars %}
+<style id="theme-overrides">
+:root[data-theme="{{ theme.name }}"] {
+  {% for k, v in theme_css_vars.items %}{{ k }}: {{ v }};{% endfor %}
+}
+</style>
+{% endif %}
 {% block extra_head %}{% endblock %}
 </head>
 <body>

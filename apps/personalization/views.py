@@ -1,10 +1,140 @@
-"""Group G views (placeholder)."""
+"""Group G views — UC-16 calendar sync + UC-17 theme store."""
+from __future__ import annotations
+
+from datetime import date
+
+from django.http import HttpResponse, HttpResponseRedirect
+from django.urls import reverse
+
+from apps.core.models import StudentCourseEnrollmentRecord, StudentRecord
 from apps.core.views import MobileAwareView
+from apps.personalization.services import (
+    build_console_adapter,
+    build_ics_adapter,
+    current_theme,
+    set_theme,
+)
+from domain.personalization.theme import default_store
+from domain.planner.timetable_version import TimetableVersion
+
+
+def _student_version(request) -> TimetableVersion | None:
+    """Wrap the current student's PLANNED + ENROLLED courses as a TimetableVersion.
+
+    Anonymous / unsaved-student requests get None — the views render
+    an empty-state page instead of crashing.
+    """
+    if not request.user.is_authenticated:
+        return None
+    try:
+        student = StudentRecord.objects.get(student_id=request.user.username)
+    except StudentRecord.DoesNotExist:
+        return None
+    codes = list(
+        StudentCourseEnrollmentRecord.objects
+        .filter(
+            student=student,
+            status__in=(
+                StudentCourseEnrollmentRecord.Status.PLANNED,
+                StudentCourseEnrollmentRecord.Status.ENROLLED,
+            ),
+        )
+        .order_by("course__code")
+        .values_list("course__code", flat=True)
+    )
+    return TimetableVersion(
+        version_id=f"{student.student_id}-current",
+        course_codes=tuple(codes),
+    )
 
 
 class CalendarSyncView(MobileAwareView):
+    """UC-16 — show sync options for the current student's timetable.
+
+    GET: render the page (no side effects).
+    POST: dispatch on ``adapter`` form field:
+        - ``console`` → run the console adapter, flash the resulting
+          log lines back into the page.
+        - ``ics``     → run the ICS adapter and stream the payload as
+          a ``.ics`` download.
+    """
+
     template_name = "personalization/calendar.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        version = _student_version(self.request)
+        context["available"] = version is not None
+        context["version"] = version
+        context["course_count"] = len(version.course_codes) if version else 0
+        context["sync_result"] = self.request.session.pop(
+            "personalization.calendar.last_result", None
+        )
+        return context
+
+    def post(self, request, *args, **kwargs):
+        version = _student_version(request)
+        if version is None:
+            return HttpResponseRedirect(reverse("core:login"))
+
+        adapter_name = request.POST.get("adapter", "console")
+
+        if adapter_name == "ics":
+            adapter = build_ics_adapter(
+                semester_label=request.POST.get("semester", "114-1"),
+                semester_start_monday=_parse_semester_start(
+                    request.POST.get("semester_start", "")
+                ),
+            )
+            report = adapter.sync(version)
+            response = HttpResponse(report.payload, content_type="text/calendar")
+            filename = f"coursehub-{version.version_id}.ics"
+            response["Content-Disposition"] = f'attachment; filename="{filename}"'
+            return response
+
+        # Default: console preview.
+        adapter = build_console_adapter()
+        report = adapter.sync(version)
+        request.session["personalization.calendar.last_result"] = {
+            "adapter": report.adapter_name,
+            "message": report.message,
+            "event_count": report.event_count,
+            "log": adapter.log,
+        }
+        return HttpResponseRedirect(reverse("personalization:calendar"))
+
+
+def _parse_semester_start(raw: str) -> date | None:
+    """Parse YYYY-MM-DD into a date; fall back to None on bad input."""
+    try:
+        return date.fromisoformat(raw)
+    except (ValueError, TypeError):
+        return None
 
 
 class ThemeStoreView(MobileAwareView):
+    """UC-17 — list available themes and persist the user's pick in session."""
+
     template_name = "personalization/themes.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        store = default_store()
+        active = current_theme(self.request)
+        context["themes"] = [
+            {
+                "name": t.name,
+                "display_name": t.display_name,
+                "description": t.description,
+                "is_active": t.name == active.name,
+                "css_vars": t.css_variables(),
+            }
+            for t in store.themes
+        ]
+        context["active_theme_name"] = active.name
+        return context
+
+    def post(self, request, *args, **kwargs):
+        name = request.POST.get("theme", "").strip()
+        set_theme(request, name)
+        return HttpResponseRedirect(reverse("personalization:themes"))

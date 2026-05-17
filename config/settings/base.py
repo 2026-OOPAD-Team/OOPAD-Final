@@ -47,6 +47,9 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                # UC-17: pick the current TimetableTheme + emit its
+                # CSS variable overrides via base.html.
+                "apps.personalization.services.theme_context",
             ],
         },
     },
