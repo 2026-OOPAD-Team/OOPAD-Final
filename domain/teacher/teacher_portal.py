@@ -58,8 +58,14 @@ class TeacherPortal:
         for review in reviews:
             for dimension in dimensions:
                 score = getattr(review, dimension)
-                if score < 1 or score > 5:
-                    raise ValueError("review score must be between 1 and 5")
+                # ReviewRecord defaults dimension scores to 0 and
+                # ``CourseRating.validate`` accepts 0..5 (a brand-new
+                # plain UC-11 review has no per-dimension ratings yet,
+                # so they sit at 0). Reject only values outside that
+                # band — the previous ``< 1`` lower bound 500'd any
+                # teacher dashboard that included a "no-detail" review.
+                if score < 0 or score > 5:
+                    raise ValueError("review score must be between 0 and 5")
                 totals[dimension] += score
 
         return {

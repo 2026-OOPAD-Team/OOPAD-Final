@@ -38,10 +38,14 @@ if TYPE_CHECKING:
     from domain.core.course import BaseCourse
 
 
-# Period range used by all empty-slot calculations. NTNU's standard timetable
-# is 7 periods/day, Mon–Fri (day=1..5).
+# Period range used by all empty-slot calculations. NTNU's timetable
+# runs 15 periods/day (1..10 + A..E → 1..15) Mon–Fri.
+# Pre-fix this was ``range(1, 8)`` which silently dropped UC-10
+# recommendations for every slot after the early afternoon, so any
+# free time the student had in the evening / A-D night slots got no
+# suggestions.
 _DAYS = range(1, 6)
-_PERIODS = range(1, 8)
+_PERIODS = range(1, 16)
 
 
 def _student_with_enrollments(student_record: StudentRecord) -> Student:
