@@ -207,8 +207,10 @@ def test_empty_slots_view_returns_recommendations(client) -> None:
     assert response.status_code == 200
     payload = json.loads(response.context["empty_slots_payload"])
     assert payload["available"] is True
-    # 5 days * 7 periods = 35 total slots; student occupies 3, so 32 empty.
-    assert response.context["empty_slot_count"] == 32
+    # 5 days * 15 periods (1..10 + A..E → 1..15) = 75 total slots;
+    # student occupies 3, so 72 empty. Pre-fix _PERIODS was range(1, 8)
+    # which dropped UC-10 recommendations for the afternoon/evening.
+    assert response.context["empty_slot_count"] == 72
     rec_codes = [r["code"] for r in response.context["recommendations"]]
     assert "MATH1010" in rec_codes
 

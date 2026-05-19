@@ -1,5 +1,5 @@
 from apps.core.models import StudentRecord
-from apps.core.views import MobileAwareView
+from apps.core.views import MobileAwareView, resolve_authenticated_student
 from apps.graduation.models import StudentIdentityRecord
 from apps.graduation.services import (
     build_feasibility_timeline,
@@ -131,7 +131,7 @@ class DashboardView(MobileAwareView):  # UC-6
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
 
-        student = StudentRecord.objects.first()
+        student = resolve_authenticated_student(self.request)
         if student is None:
             context["identity_progress"] = []
             context["deficit_items"] = []
@@ -153,7 +153,7 @@ class FeasibilityView(MobileAwareView):  # UC-7
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         target_semester = self.request.GET.get("target", "113-1")
-        student = StudentRecord.objects.first()
+        student = resolve_authenticated_student(self.request)
 
         if student is None:
             context["target_semester"] = target_semester
@@ -205,7 +205,7 @@ class ProgramsView(MobileAwareView):  # UC-8
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        student = StudentRecord.objects.first()
+        student = resolve_authenticated_student(self.request)
 
         if student is None:
             context["student_summary"] = None

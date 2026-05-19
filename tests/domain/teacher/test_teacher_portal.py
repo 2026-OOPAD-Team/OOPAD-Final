@@ -119,6 +119,32 @@ def test_get_course_review_statistics_raises_error_for_invalid_score() -> None:
     with pytest.raises(ValueError):
         portal.get_course_review_statistics(reviews)
 
+
+def test_get_course_review_statistics_accepts_zero_scores() -> None:
+    """ReviewRecord defaults the four dimension scores to 0; a teacher
+    dashboard that includes a "no-detail" review must not 500. Pre-fix
+    the bound was ``score < 1`` which crashed on the default rows."""
+    portal = TeacherPortal()
+    reviews = [
+        DummyReview(teaching_quality=0, content_depth=0, workload=0, grading_sweetness=0),
+        DummyReview(teaching_quality=4, content_depth=5, workload=3, grading_sweetness=4),
+    ]
+    result = portal.get_course_review_statistics(reviews)
+    # Mean of the two reviews per dimension.
+    assert result["teaching_quality"] == 2.0
+    assert result["content_depth"] == 2.5
+    assert result["workload"] == 1.5
+    assert result["grading_sweetness"] == 2.0
+
+
+def test_get_course_review_statistics_rejects_negative_score() -> None:
+    portal = TeacherPortal()
+    reviews = [
+        DummyReview(teaching_quality=-1, content_depth=3, workload=3, grading_sweetness=3),
+    ]
+    with pytest.raises(ValueError):
+        portal.get_course_review_statistics(reviews)
+
 def test_list_anonymous_review_comments_returns_anonymous_comments() -> None:
     portal = TeacherPortal()
 

@@ -6,13 +6,17 @@ from __future__ import annotations
 
 import contextlib
 import json
-import sys
 
-from django.conf import settings
-
+# ``resolve_authenticated_student`` is aliased to the old local name so the
+# call sites elsewhere in this file stay stable. The helper lives in
+# ``apps.core.views`` because graduation / reviews / personalization all
+# need the same anti-data-leak rule.
 from apps.core.models import CourseRecord, StudentRecord
 from apps.core.services import course_record_to_domain
 from apps.core.views import MobileAwareView
+from apps.core.views import (
+    resolve_authenticated_student as _resolve_student_record,
+)
 from apps.planner.services import (
     build_future_planner_for_student,
     build_planner_for_student,
@@ -20,25 +24,6 @@ from apps.planner.services import (
     enrollment_simulator,
     slot_recommender_for_student,
 )
-
-
-def _resolve_student_record(request) -> StudentRecord | None:
-    """Pick the StudentRecord that drives the page.
-
-    Authenticated users are looked up by ``request.user.username`` (the login
-    form maps username == student_id). For the unauthenticated demo flow we
-    fall back to the first student in the DB *only if* in DEBUG mode or testing.
-    """
-    if request.user.is_authenticated:
-        try:
-            return StudentRecord.objects.get(student_id=request.user.username)
-        except StudentRecord.DoesNotExist:
-            pass
-
-    if settings.DEBUG or "pytest" in sys.modules:
-        return StudentRecord.objects.order_by("id").first()
-
-    return None
 
 
 def _slot_label(day: int, period: int) -> str:

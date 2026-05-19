@@ -11,9 +11,15 @@ from django.db.models import Avg, Count
 from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404
 
+# ``resolve_authenticated_student`` is aliased so the call sites lower in
+# this file stay stable. The helper centralises the rule that anonymous
+# production traffic must not be served the first seeded student's data.
 from apps.core.models import CourseRecord, StudentCourseEnrollmentRecord, StudentRecord
 from apps.core.services import course_record_to_domain
 from apps.core.views import MobileAwareView
+from apps.core.views import (
+    resolve_authenticated_student as _resolve_student,
+)
 from apps.reviews.models import GradeDistributionRecord, ReviewRecord
 from apps.reviews.services import (
     aggregate_ratings,
@@ -42,20 +48,6 @@ _SECTION_DISPLAY_LABELS = {
     "grade": "評分佔比",
     "verdict": "總評",
 }
-
-
-def _resolve_student(request: HttpRequest) -> StudentRecord | None:
-    """Pick the StudentRecord that drives the page.
-
-    Auth users are looked up by ``username == student_id``; otherwise the
-    first student in the DB so the demo flow has something to display.
-    """
-    if request.user.is_authenticated:
-        try:
-            return StudentRecord.objects.get(student_id=request.user.username)
-        except StudentRecord.DoesNotExist:
-            pass
-    return StudentRecord.objects.order_by("id").first()
 
 
 def _student_to_domain(record: StudentRecord | None) -> Student | None:

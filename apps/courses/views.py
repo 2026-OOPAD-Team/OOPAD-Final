@@ -25,11 +25,20 @@ from domain.search.filter_strategy import (
 )
 from domain.search.search_facade import SearchFacade
 
-# NTNU full period sequence: 0, 1..10, A, B, C, D (15 periods total).
-# Mapping the alphanumeric code to a 1-based integer used by TimeSlot.
+# Grid label → ``TimeSlot.period`` integer mapping.
+#
+# NTNU uses 15 numbered class periods through the day; the grid labels
+# them "1"..."10" then "A"..."E" while ``TimeSlot.period`` is the
+# 1-based integer 1..15 (see ``domain/core/timeslot.py``). Seed data
+# stores e.g. ``{"day": 1, "period": 3}`` for "週一第 3 節".
+#
+# Earlier revisions had ``"0"`` at index 0 plus a ``+1`` offset, which
+# accidentally shifted the whole grid by one (a user clicking period 3
+# filtered for period 4). The current layout matches both the JS grid
+# in ``static/js/timeslot-grid.js`` and the seed-data integer literally.
 ALL_PERIODS: tuple[str, ...] = (
-    "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10",
-    "A", "B", "C", "D",
+    "1", "2", "3", "4", "5", "6", "7", "8", "9", "10",
+    "A", "B", "C", "D", "E",
 )
 PERIOD_TO_INT: dict[str, int] = {code: i + 1 for i, code in enumerate(ALL_PERIODS)}
 
