@@ -49,9 +49,12 @@ class CourseRecord(models.Model):
     ``apps.core.services._timeslot_from_dict`` reads either shape so
     legacy fixtures keep working.
     """
+    # Field widths sized to match CourseOffering since real NTNU data
+    # exceeds the original conservative limits (course names up to
+    # ~120 full-width characters, classrooms with cross-listed rooms).
     code = models.CharField(max_length=16)
     school = models.CharField(max_length=16, default="ntnu")
-    name = models.CharField(max_length=128)
+    name = models.CharField(max_length=512)
     credits = models.PositiveSmallIntegerField()
     teacher = models.ForeignKey(
         TeacherRecord, on_delete=models.PROTECT, null=True, blank=True
@@ -65,8 +68,8 @@ class CourseRecord(models.Model):
     contact_email = models.EmailField(blank=True)
     office = models.CharField(max_length=64, blank=True)
     office_hours = models.CharField(max_length=128, blank=True)
-    english_name = models.CharField(max_length=128, blank=True)
-    classroom = models.CharField(max_length=64, blank=True)
+    english_name = models.CharField(max_length=1024, blank=True)
+    classroom = models.CharField(max_length=512, blank=True)
     capacity = models.PositiveSmallIntegerField(default=0)
     add_rule = models.TextField(blank=True)
     reserved_capacity = models.PositiveSmallIntegerField(default=0)
