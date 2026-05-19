@@ -8,7 +8,7 @@ from django.core.serializers.json import DjangoJSONEncoder
 from django.db.models import Count, Q
 
 from apps.core.models import CourseRecord, StudentCourseEnrollmentRecord, StudentRecord
-from apps.core.services import course_record_to_domain
+from apps.core.services import course_record_to_domain, school_period_map
 from apps.core.views import MobileAwareView
 from domain.core.student import Student
 from domain.core.timeslot import TimeSlot
@@ -27,20 +27,63 @@ from domain.search.search_facade import SearchFacade
 
 # Grid label → ``TimeSlot.period`` integer mapping.
 #
-# NTNU uses 15 numbered class periods through the day; the grid labels
-# them "1"..."10" then "A"..."E" while ``TimeSlot.period`` is the
-# 1-based integer 1..15 (see ``domain/core/timeslot.py``). Seed data
-# stores e.g. ``{"day": 1, "period": 3}`` for "週一第 3 節".
+# The mapping is school-specific: NTNU labels its periods "1"..."10"
+# then "A"..."E" (1..15 integer), while other schools may number 1..14
+# or use different codes. We treat the NTNU sequence below as the
+# default in-memory layout because the UC-1 grid template is currently
+# rendered for the NTNU schedule. ``_period_to_int_for(school)`` looks
+# up the canonical ``period_code → period_int`` map from
+# ``SchoolPeriodSchedule`` so adding another school does not require
+# editing this file.
 #
 # Earlier revisions had ``"0"`` at index 0 plus a ``+1`` offset, which
 # accidentally shifted the whole grid by one (a user clicking period 3
 # filtered for period 4). The current layout matches both the JS grid
 # in ``static/js/timeslot-grid.js`` and the seed-data integer literally.
-ALL_PERIODS: tuple[str, ...] = (
+NTNU_DEFAULT_PERIODS: tuple[str, ...] = (
     "1", "2", "3", "4", "5", "6", "7", "8", "9", "10",
     "A", "B", "C", "D", "E",
 )
-PERIOD_TO_INT: dict[str, int] = {code: i + 1 for i, code in enumerate(ALL_PERIODS)}
+# Kept as a module-level alias for legacy NTNU-only callers; new code
+# should call ``_period_to_int_for(school, campus)`` so multi-school
+# deployments resolve correctly.
+ALL_PERIODS: tuple[str, ...] = NTNU_DEFAULT_PERIODS
+PERIOD_TO_INT: dict[str, int] = {
+    code: i + 1 for i, code in enumerate(NTNU_DEFAULT_PERIODS)
+}
+
+
+def _period_to_int_for(school: str, campus: str = "") -> dict[str, int]:
+    """Return ``{period_code: 1-based int}`` for one (school, campus).
+
+    Pulls live rows from ``SchoolPeriodSchedule`` so a new school only
+    needs ``setup_schedules`` to be runnable. Falls back to the NTNU
+    layout if the schedule is missing so a fresh dev DB still serves
+    the grid.
+    """
+    schedule = school_period_map(school, campus)
+    if not schedule:
+        return dict(PERIOD_TO_INT)
+    ordered = sorted(schedule.items(), key=lambda kv: kv[1][0])
+    return {code: idx + 1 for idx, (code, _) in enumerate(ordered)}
+
+
+def _viewer_school(request) -> str:
+    """Best-effort look-up of the requester's home school.
+
+    Returns ``"ntnu"`` for anonymous users or accounts without a
+    matching ``StudentRecord`` — both fall back to the NTNU grid that
+    the search template currently renders.
+    """
+    user = getattr(request, "user", None)
+    if user is None or not user.is_authenticated:
+        return "ntnu"
+    try:
+        return StudentRecord.objects.values_list("school", flat=True).get(
+            student_id=user.username,
+        ) or "ntnu"
+    except StudentRecord.DoesNotExist:
+        return "ntnu"
 
 
 def course_to_dict(course):
@@ -226,6 +269,13 @@ class SearchView(BaseCourseView):
         selected_slots_str = self.request.GET.get('selected_slots', '')
         selected_slots = []
 
+        # Build the period-code → period-int map for the viewer's
+        # school. Resolved from the authenticated StudentRecord; anon
+        # viewers and missing data both fall back to NTNU because the
+        # grid template they see is the NTNU layout.
+        viewer_school = _viewer_school(self.request)
+        period_map = _period_to_int_for(viewer_school)
+
         if selected_slots_str:
             for slot_pair in selected_slots_str.split(','):
                 if '_' in slot_pair:
@@ -236,10 +286,17 @@ class SearchView(BaseCourseView):
                         # Handle potential 0-indexed day from frontend (Sun=0..Sat=6)
                         # Back-end expects Mon=1..Sun=7, but we'll stick to logic
                         # in apps/courses/views.py which assumes day + 1.
-                        period = PERIOD_TO_INT.get(p_code.upper())
+                        period = period_map.get(p_code.upper())
 
                         if period:
-                            selected_slots.append(TimeSlot(day=day + 1, period=period))
+                            selected_slots.append(
+                                TimeSlot(
+                                    day=day + 1,
+                                    period=period,
+                                    school=viewer_school,
+                                    period_code=p_code.upper(),
+                                )
+                            )
                     except (ValueError, TypeError):
                         continue
 

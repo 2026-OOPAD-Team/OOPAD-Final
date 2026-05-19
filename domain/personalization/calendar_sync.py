@@ -75,11 +75,16 @@ class CalendarSyncAdapter(ABC):
 # ---------------------------------------------------------------------------
 # Period-time map
 # ---------------------------------------------------------------------------
-# NTNU 校本部 schedule. Period numbers match the integers stored in
-# ``BaseCourse.timeslots`` (1..15 where 11..15 = A..E). Lifted from
-# ``apps/core/management/commands/setup_schedules.py`` so the same wall
-# clock times drive both the per-course detail page and the calendar
-# export.
+# NTNU 校本部 fallback schedule. Period integers match the values stored
+# in ``BaseCourse.timeslots`` for NTNU rows (1..15 where 11..15 = A..E).
+# Adapters now accept a ``period_windows`` parameter so callers can
+# inject another school's mapping (resolved from ``SchoolPeriodSchedule``)
+# without touching this module — keeping the domain layer Django-free
+# while still supporting multi-school deployments.
+#
+# When an adapter is constructed without an explicit ``period_windows``,
+# ``NTNU_MAIN_PERIODS`` below is used. This preserves the historical
+# single-school behavior for any callsite that hasn't been updated yet.
 
 NTNU_MAIN_PERIODS: Mapping[int, tuple[time, time]] = {
     1:  (time(8, 10),  time(9, 0)),
@@ -99,6 +104,22 @@ NTNU_MAIN_PERIODS: Mapping[int, tuple[time, time]] = {
 }
 
 
+def _resolve_window(
+    slot,
+    period_windows: Mapping[int, tuple[time, time]],
+) -> tuple[time, time] | None:
+    """Pick the most reliable wall-clock pair for ``slot``.
+
+    Prefers the slot's own ``start_time`` / ``end_time`` when present
+    (e.g. populated by ``import_data`` from ``SchoolPeriodSchedule``).
+    Falls back to the adapter's injected ``period_windows`` map keyed
+    by period integer so legacy callers still work.
+    """
+    if getattr(slot, "has_wall_clock", False):
+        return slot.start_time, slot.end_time
+    return period_windows.get(slot.period)
+
+
 # ---------------------------------------------------------------------------
 # Concrete adapters
 # ---------------------------------------------------------------------------
@@ -110,11 +131,18 @@ class ConsoleCalendarSyncAdapter(CalendarSyncAdapter):
 
     Useful for unit tests and as a "dry run" preview before invoking a
     real adapter.
+
+    ``period_windows`` defaults to NTNU 校本部 to keep legacy callers
+    working; pass a different map (e.g. resolved from
+    ``apps.core.services.school_period_map``) for other schools.
     """
 
     course_lookup: Mapping[str, BaseCourse]
     log: list[str] = field(default_factory=list)
     name: str = "console"
+    period_windows: Mapping[int, tuple[time, time]] = field(
+        default_factory=lambda: dict(NTNU_MAIN_PERIODS),
+    )
 
     def sync(self, version: TimetableVersion) -> SyncReport:
         events: list[str] = []
@@ -127,7 +155,7 @@ class ConsoleCalendarSyncAdapter(CalendarSyncAdapter):
                 logger.warning("Console adapter: unknown course code %s", code)
                 continue
             for slot in course.timeslots:
-                window = NTNU_MAIN_PERIODS.get(slot.period)
+                window = _resolve_window(slot, self.period_windows)
                 clock = (
                     f"{window[0]:%H:%M}–{window[1]:%H:%M}"
                     if window else f"period {slot.period}"
@@ -166,6 +194,13 @@ class IcsExportAdapter(CalendarSyncAdapter):
     tz_name: str = "Asia/Taipei"
     prodid: str = "-//NTNU CourseHub//UC-16//ZH-TW"
     name: str = "ics"
+    # Injectable period window map so the same adapter class can emit
+    # ICS for any school. Defaults to NTNU 校本部 — pass a different
+    # mapping (built from ``apps.core.services.school_period_map``) when
+    # the version belongs to another school or campus.
+    period_windows: Mapping[int, tuple[time, time]] = field(
+        default_factory=lambda: dict(NTNU_MAIN_PERIODS),
+    )
 
     def sync(self, version: TimetableVersion) -> SyncReport:
         lines: list[str] = [
@@ -184,11 +219,12 @@ class IcsExportAdapter(CalendarSyncAdapter):
             if course is None:
                 continue
             for slot in course.timeslots:
-                window = NTNU_MAIN_PERIODS.get(slot.period)
+                window = _resolve_window(slot, self.period_windows)
                 if window is None:
-                    # Skip slots whose period isn't in the NTNU 校本部
-                    # map (林口 / other-campus periods need their own
-                    # adapter instance).
+                    # Wall clock unknown for this slot — skip rather
+                    # than emit a degenerate event. Callers can supply
+                    # an extended ``period_windows`` to recover the
+                    # missing rows.
                     continue
                 start, end = window
                 first_event_date = (
