@@ -6,12 +6,18 @@ import json
 import pytest
 from django.core.management import CommandError, call_command
 
-from apps.core.management.commands.import_data import _parse_prereq_codes
+from apps.core.management.commands.import_data import (
+    _get_or_create_teacher,
+    _parse_prereq_codes,
+    _primary_teacher_name,
+    _teacher_email,
+)
 from apps.core.models import (
     CourseOffering,
     CourseOfferingTimeSlot,
     CourseRecord,
     SchoolPeriodSchedule,
+    TeacherRecord,
 )
 
 
@@ -265,3 +271,148 @@ def test_import_data_without_schedules_seeded_errors(cache_root):
     # about running setup_schedules first.
     with pytest.raises(CommandError, match="setup_schedules"):
         call_command("import_data", "--school", "ntnu")
+
+
+# ---------------------------------------------------------------------------
+# Multi-school: teacher upsert + CourseRecord timeslots round-trip
+# ---------------------------------------------------------------------------
+
+
+class TestPrimaryTeacherName:
+    def test_picks_first_when_multiple_separated_by_zhongdian(self):
+        assert _primary_teacher_name("張三、李四") == "張三"
+
+    def test_handles_western_comma(self):
+        assert _primary_teacher_name("Alice, Bob") == "Alice"
+
+    def test_strips_whitespace(self):
+        assert _primary_teacher_name("  王老師  ") == "王老師"
+
+    def test_empty_returns_empty(self):
+        assert _primary_teacher_name("") == ""
+        assert _primary_teacher_name(None) == ""
+
+
+class TestTeacherEmail:
+    def test_email_is_ascii_even_for_chinese_name(self):
+        email = _teacher_email("王小明", "ntnu")
+        assert "@scraped.ntnu.edu.tw" in email
+        # Local part must be ASCII for Django EmailField validation.
+        local = email.split("@", 1)[0]
+        assert local.isascii() and local.isalnum()
+
+    def test_same_name_same_school_is_stable(self):
+        assert _teacher_email("林教授", "ntnu") == _teacher_email("林教授", "ntnu")
+
+    def test_same_name_different_school_differs(self):
+        assert _teacher_email("林教授", "ntnu") != _teacher_email("林教授", "nccu")
+
+
+@pytest.mark.django_db
+def test_get_or_create_teacher_is_idempotent():
+    a = _get_or_create_teacher("陳教授", "ntnu")
+    b = _get_or_create_teacher("陳教授", "ntnu")
+    assert a.pk == b.pk
+    assert TeacherRecord.objects.filter(school="ntnu", name="陳教授").count() == 1
+
+
+@pytest.mark.django_db
+def test_get_or_create_teacher_returns_none_for_empty():
+    assert _get_or_create_teacher("", "ntnu") is None
+    assert _get_or_create_teacher(None, "ntnu") is None
+
+
+@pytest.mark.django_db
+def test_import_populates_full_courserecord_fields(cache_root):
+    """After P5 the CourseRecord catalog row carries teacher FK,
+    classroom, capacity, add_rule, english_name, description, and
+    timeslots JSON with wall-clock metadata — not just the four base
+    fields."""
+    call_command("setup_schedules")
+
+    school_dir = cache_root / "ntnu"
+    (school_dir / "raw").mkdir(parents=True, exist_ok=True)
+    (school_dir / "staged").mkdir(parents=True, exist_ok=True)
+    (school_dir / "raw" / "ntnu_114_1.xls").write_bytes(b"dummy")
+
+    staged = [{
+        "serial_number": "5555",
+        "course_code": "CSC2001",
+        "name": "OOAD",
+        "english_name": "OOAD-EN",
+        "credits": 3,
+        "teacher_name": "黃老師",
+        "department": "資工系",
+        "category": "required",
+        "classroom": "誠101",
+        "campus": "校本部",
+        "capacity": 60,
+        "add_rule": "◎限資工系大三以上",
+        "description": "物件導向分析設計",
+        "timeslots": [
+            {"day": 2, "period": "3"},
+            {"day": 2, "period": "4"},
+        ],
+    }]
+    (school_dir / "staged" / "ntnu_114_1.json").write_text(
+        json.dumps(staged, ensure_ascii=False), encoding="utf-8"
+    )
+
+    call_command("import_data", "--school", "ntnu")
+
+    record = CourseRecord.objects.get(school="ntnu", code="CSC2001")
+    assert record.school == "ntnu"
+    assert record.teacher is not None
+    assert record.teacher.name == "黃老師"
+    assert record.teacher.school == "ntnu"
+    assert record.classroom == "誠101"
+    assert record.capacity == 60
+    assert record.english_name == "OOAD-EN"
+    assert record.description == "物件導向分析設計"
+
+    # Timeslots JSON carries wall-clock + period_code + school so the
+    # cross-school overlap check has the data it needs.
+    assert len(record.timeslots) == 2
+    first = record.timeslots[0]
+    assert first["day"] == 2
+    assert first["period_code"] == "3"
+    assert first["school"] == "ntnu"
+    assert first["start_time"] == "10:20"
+    assert first["end_time"] == "11:10"
+    # The integer period stays 1..15 and matches the schedule order.
+    assert first["period"] == 3
+
+
+@pytest.mark.django_db
+def test_import_idempotent_does_not_duplicate_teacher(cache_root):
+    call_command("setup_schedules")
+    school_dir = cache_root / "ntnu"
+    (school_dir / "raw").mkdir(parents=True, exist_ok=True)
+    (school_dir / "staged").mkdir(parents=True, exist_ok=True)
+    (school_dir / "raw" / "ntnu_114_1.xls").write_bytes(b"dummy")
+
+    staged = [
+        {
+            "serial_number": str(i),
+            "course_code": f"CSC{i:04d}",
+            "name": f"課程 {i}",
+            "english_name": "", "credits": 3,
+            "teacher_name": "張老師",  # shared teacher
+            "department": "", "category": "elective",
+            "classroom": "", "campus": "校本部", "capacity": 0,
+            "add_rule": "", "description": "", "timeslots": [],
+        }
+        for i in range(1, 4)
+    ]
+    (school_dir / "staged" / "ntnu_114_1.json").write_text(
+        json.dumps(staged, ensure_ascii=False), encoding="utf-8"
+    )
+
+    call_command("import_data", "--school", "ntnu")
+    # Three courses, one teacher row only.
+    assert CourseRecord.objects.filter(school="ntnu").count() == 3
+    assert TeacherRecord.objects.filter(school="ntnu", name="張老師").count() == 1
+
+    # Re-import is still idempotent.
+    call_command("import_data", "--school", "ntnu")
+    assert TeacherRecord.objects.filter(school="ntnu", name="張老師").count() == 1

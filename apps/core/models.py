@@ -15,14 +15,42 @@ class TeacherRecord(models.Model):
     office = models.CharField(max_length=64, blank=True)
     office_hours = models.CharField(max_length=64, blank=True)
     website = models.URLField(blank=True)
+    # Multi-school support — defaults to NTNU so existing rows keep their
+    # semantics after the migration runs without manual fixup.
+    school = models.CharField(max_length=16, default="ntnu")
 
     def __str__(self) -> str:
         return f"{self.name} {self.title}"
 
 
 class CourseRecord(models.Model):
-    """核心課程目錄，代表系統內建或已認證的標準課程。"""
-    code = models.CharField(max_length=16, unique=True)
+    """核心課程目錄，代表系統內建或已認證的標準課程。
+
+    ``school`` partitions the catalog so the same ``code`` value (e.g.
+    ``"GE1001"``) can exist for multiple schools without colliding on
+    the unique constraint. Pre-multi-school rows all sit under
+    ``"ntnu"``.
+
+    ``timeslots`` is a list of dicts. Old shape::
+
+        {"day": 1, "period": 3}
+
+    Extended shape (additive, optional fields)::
+
+        {
+            "day": 1,
+            "period": 3,
+            "period_code": "3",
+            "start_time": "10:20",
+            "end_time": "11:10",
+            "school": "ntnu"
+        }
+
+    ``apps.core.services._timeslot_from_dict`` reads either shape so
+    legacy fixtures keep working.
+    """
+    code = models.CharField(max_length=16)
+    school = models.CharField(max_length=16, default="ntnu")
     name = models.CharField(max_length=128)
     credits = models.PositiveSmallIntegerField()
     teacher = models.ForeignKey(
@@ -45,6 +73,17 @@ class CourseRecord(models.Model):
     external_capacity = models.PositiveSmallIntegerField(default=0)
     description = models.TextField(blank=True)
     applicable_weeks = models.CharField(max_length=32, default="1-18")
+
+    class Meta:
+        constraints = [
+            # Code is unique within a school; the same code text may
+            # legitimately appear under another school (e.g. shared
+            # cross-listed codes between universities).
+            models.UniqueConstraint(
+                fields=["school", "code"],
+                name="unique_course_per_school",
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"{self.code} {self.name}"
@@ -130,6 +169,10 @@ class StudentRecord(models.Model):
     name = models.CharField(max_length=64)
     department = models.CharField(max_length=16)
     grade = models.PositiveSmallIntegerField()
+    # Multi-school support — pins enrolment / catalog queries to the
+    # student's home school. UC-9 etc. use this to filter the catalog
+    # before listing candidates.
+    school = models.CharField(max_length=16, default="ntnu")
 
     def __str__(self) -> str:
         return f"{self.student_id} {self.name}"

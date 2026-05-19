@@ -17,6 +17,7 @@ re-parse from the raw XLS.
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 from datetime import time as dt_time
@@ -29,6 +30,7 @@ from apps.core.models import (
     CourseOfferingTimeSlot,
     CourseRecord,
     SchoolPeriodSchedule,
+    TeacherRecord,
 )
 from tools.scrapers import get_scraper, supported_schools
 from tools.scrapers.cache_manager import CacheManager
@@ -62,8 +64,74 @@ def _parse_prereq_codes(add_rule: str) -> list[str]:
     return result
 
 
+# Multiple-instructor separators commonly seen in scraped NTNU rosters.
+# Splitting on these gives us the primary teacher; co-instructors are
+# preserved in CourseOffering.teacher_name for the offerings table.
+_TEACHER_SPLIT_RE = re.compile(r"[、,，/／;；\s]+")
+
+
+def _primary_teacher_name(raw: str) -> str:
+    """Pick the first teacher from a possibly multi-name string."""
+    if not raw:
+        return ""
+    parts = [p.strip() for p in _TEACHER_SPLIT_RE.split(raw) if p.strip()]
+    return parts[0] if parts else ""
+
+
+def _teacher_email(name: str, school: str) -> str:
+    """Synthesize a stable placeholder email for a scraped teacher.
+
+    ``TeacherRecord.email`` is the unique key in our schema, but the
+    scraper output only carries a free-text name (sometimes in Chinese
+    or with co-instructor decoration). We hash the (school, name) pair
+    so:
+
+    - the same (school, name) always maps to the same row, making the
+      command idempotent across re-runs;
+    - two schools that happen to share a teacher name still get
+      distinct rows (no cross-school collision);
+    - the synthetic local-part is ASCII so it satisfies
+      ``EmailField`` validation, which rejects Chinese characters.
+    """
+    digest = hashlib.sha1(
+        f"{school}|{name}".encode(),
+    ).hexdigest()[:12]
+    return f"{digest}@scraped.{school}.edu.tw"
+
+
+def _get_or_create_teacher(name: str, school: str) -> TeacherRecord | None:
+    """Upsert a TeacherRecord keyed by the synthetic email.
+
+    Returns None when the scraper produced no teacher name — the
+    CourseRecord then leaves teacher = NULL, which the model already
+    permits.
+    """
+    primary = _primary_teacher_name(name)
+    if not primary:
+        return None
+    email = _teacher_email(primary, school)
+    record, _ = TeacherRecord.objects.update_or_create(
+        email=email,
+        defaults={
+            "name": primary,
+            "school": school,
+        },
+    )
+    return record
+
+
 class TimeConverter:
-    """Maps (campus, period_code) -> (start_time, end_time) for a school."""
+    """Maps (campus, period_code) -> (start_time, end_time) for a school.
+
+    Also exposes ``code_to_int(period_code)`` which gives the 1-based
+    period index used by ``domain.core.TimeSlot.period`` and by
+    ``CourseRecord.timeslots`` JSON. The index is derived from the
+    chronological order of periods within the default campus so it
+    stays stable as long as new periods get inserted with their proper
+    times (e.g. adding an early "0" period at 07:10 would shift the
+    existing indices — that is the desired behavior because seed data
+    is regenerated from the same source).
+    """
 
     def __init__(self, school: str):
         self.school = school
@@ -75,6 +143,38 @@ class TimeConverter:
                 f"資料庫中找不到學校 {school!r} 的節次定義。"
                 "請先執行 `python manage.py setup_schedules`。"
             )
+        # Build the canonical period_code → 1-based int from the
+        # default campus (campus=""), sorted by start_time. Schools
+        # that only seed a non-empty campus will still get a sensible
+        # ordering from whichever rows exist.
+        default_rows = [
+            (code, start, end)
+            for (campus, code), (start, end) in self.cache.items()
+            if campus == ""
+        ]
+        if not default_rows:
+            # Fall back to whichever campus has the most rows.
+            counts: dict[str, int] = {}
+            for campus, _code in self.cache:
+                counts[campus] = counts.get(campus, 0) + 1
+            preferred = max(counts, key=counts.get)
+            default_rows = [
+                (code, start, end)
+                for (campus, code), (start, end) in self.cache.items()
+                if campus == preferred
+            ]
+        # Period code "0" (e.g. NTNU's 07:10-08:00 early-bird hour) is
+        # an auxiliary slot that historically does NOT count toward
+        # the 1..15 period integer used elsewhere in the codebase
+        # (apps/courses/views.PERIOD_TO_INT, seed_data). Exclude it
+        # from the integer mapping so periods 1..10 + A..E still map
+        # to 1..15 for NTNU. The wall-clock for "0" stays available
+        # via ``get_times`` for any caller that needs it.
+        default_rows = [row for row in default_rows if row[0] != "0"]
+        default_rows.sort(key=lambda row: row[1])
+        self._code_to_int = {
+            code: idx + 1 for idx, (code, _s, _e) in enumerate(default_rows)
+        }
 
     def get_times(
         self, campus: str, period_code: str
@@ -88,6 +188,21 @@ class TimeConverter:
         raise ValueError(
             f"學校 {self.school!r} 校區 {campus!r} 未定義節次 {period_code!r}。"
         )
+
+    def code_to_int(self, period_code: str) -> int:
+        """Return the 1-based period index for the school.
+
+        Raises ``ValueError`` when the code is unknown so callers do
+        not silently emit ``period=0`` rows that violate the
+        ``1 <= period <= 15`` invariant on ``TimeSlot``.
+        """
+        try:
+            return self._code_to_int[period_code]
+        except KeyError as exc:
+            raise ValueError(
+                f"學校 {self.school!r} 未定義節次代碼 {period_code!r}，"
+                "無法產生 TimeSlot.period 整數。"
+            ) from exc
 
 
 class Command(BaseCommand):
@@ -179,14 +294,66 @@ class Command(BaseCommand):
             add_rule = item.get("add_rule", "")
             prereq_codes = _parse_prereq_codes(add_rule)
             campus_val = item.get("campus", "")
+            teacher_record = _get_or_create_teacher(
+                item.get("teacher_name", ""), school_id,
+            )
+
+            # Resolve wall-clock for every timeslot up front so the
+            # CourseRecord JSON and the CourseOfferingTimeSlot rows
+            # share one source of truth. Slots whose period code is
+            # unknown for this campus, or whose code does not have a
+            # canonical 1..15 integer (e.g. NTNU's "0" early-bird
+            # hour), are dropped from both writes.
+            resolved_slots: list[
+                tuple[int, str, int, dt_time, dt_time]
+            ] = []
+            for ts in item.get("timeslots", []):
+                try:
+                    start, end = converter.get_times(campus_val, ts["period"])
+                except ValueError:
+                    logger.warning(
+                        "Skipping unknown timeslot for %s: campus=%r period=%r",
+                        item["serial_number"], campus_val, ts.get("period"),
+                    )
+                    skipped_slots += 1
+                    continue
+                try:
+                    period_int = converter.code_to_int(ts["period"])
+                except ValueError:
+                    logger.warning(
+                        "Skipping non-canonical period for %s: period=%r",
+                        item["serial_number"], ts.get("period"),
+                    )
+                    skipped_slots += 1
+                    continue
+                resolved_slots.append((ts["day"], ts["period"], period_int, start, end))
 
             CourseRecord.objects.update_or_create(
+                school=school_id,
                 code=item["course_code"],
                 defaults={
                     "name": item["name"],
                     "credits": item["credits"],
                     "category": item["category"],
                     "prereq_codes": prereq_codes,
+                    "teacher": teacher_record,
+                    "classroom": item.get("classroom", ""),
+                    "capacity": item.get("capacity", 0),
+                    "add_rule": add_rule,
+                    "english_name": item.get("english_name", ""),
+                    "description": item.get("description", ""),
+                    "timeslots": [
+                        {
+                            "day": day,
+                            "period": period_int,
+                            "period_code": period_code,
+                            "school": school_id,
+                            "start_time": start.strftime("%H:%M"),
+                            "end_time": end.strftime("%H:%M"),
+                        }
+                        for (day, period_code, period_int, start, end)
+                        in resolved_slots
+                    ],
                 },
             )
 
@@ -214,24 +381,16 @@ class Command(BaseCommand):
             # Replace timeslots wholesale; bulk_create is one INSERT per
             # offering instead of N.
             offering.timeslots.all().delete()
-            new_slots: list[CourseOfferingTimeSlot] = []
-            for ts in item.get("timeslots", []):
-                try:
-                    start, end = converter.get_times(campus_val, ts["period"])
-                except ValueError:
-                    logger.warning(
-                        "Skipping unknown timeslot for %s: campus=%r period=%r",
-                        item["serial_number"], campus_val, ts.get("period"),
-                    )
-                    skipped_slots += 1
-                    continue
-                new_slots.append(CourseOfferingTimeSlot(
+            new_slots = [
+                CourseOfferingTimeSlot(
                     offering=offering,
-                    day=ts["day"],
-                    period_code=ts["period"],
+                    day=day,
+                    period_code=period_code,
                     start_time=start,
                     end_time=end,
-                ))
+                )
+                for (day, period_code, _period_int, start, end) in resolved_slots
+            ]
             if new_slots:
                 CourseOfferingTimeSlot.objects.bulk_create(new_slots)
                 timeslot_count += len(new_slots)
