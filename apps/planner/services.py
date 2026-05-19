@@ -92,11 +92,22 @@ def build_planner_for_student(student_record: StudentRecord) -> TimetablePlanner
 
     The planner has an empty candidate pool — caller is expected to populate
     it via add_candidate() based on whatever the user has clicked on.
+
+    The ``SimpleGraduationTracker`` here gets the full course catalog so
+    that UC-3 / UC-4 "would taking this version graduate me?" actually
+    counts the version's credits. Callers that don't need that (the
+    graduation dashboard / feasibility views, which always evaluate the
+    empty version) can construct the tracker without ``course_lookup``.
     """
     student = _student_with_enrollments(student_record)
+    course_lookup = {
+        record.code: course_record_to_domain(record)
+        for record in CourseRecord.objects.select_related("teacher").all()
+    }
     tracker = SimpleGraduationTracker(
         identities=load_student_identities(student_record),
         taken_credits=load_student_taken_credits(student_record),
+        course_lookup=course_lookup,
     )
     return TimetablePlanner(student=student, tracker=tracker)
 
