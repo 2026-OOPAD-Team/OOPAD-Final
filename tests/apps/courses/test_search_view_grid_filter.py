@@ -72,7 +72,7 @@ def test_period_3_click_filters_to_period_3_course(
     assert "GRID4" not in codes
 
 
-def test_period_label_A_maps_to_period_11(teacher: TeacherRecord) -> None:
+def test_period_label_a_maps_to_period_11(teacher: TeacherRecord) -> None:
     """The evening "A" slot is TimeSlot.period 11."""
     CourseRecord.objects.create(
         code="GRIDA",

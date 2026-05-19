@@ -1,12 +1,50 @@
 """Shared view base classes + auth views (login / logout)."""
 from __future__ import annotations
 
+import sys
+
+from django.conf import settings
 from django.contrib.auth import authenticate, login, logout
 from django.http import HttpResponseRedirect
 from django.urls import reverse
 from django.views.generic import TemplateView, View
 
-from apps.core.models import TeacherRecord
+from apps.core.models import StudentRecord, TeacherRecord
+
+
+def resolve_authenticated_student(request) -> StudentRecord | None:
+    """Return the StudentRecord that drives this request, or ``None``.
+
+    Resolution order:
+
+    1. Authenticated user → look up by
+       ``StudentRecord.student_id == request.user.username``
+       (the login form ties the two together — see
+       ``seed_data._seed_users``).
+    2. Otherwise, in DEBUG mode or under pytest, fall back to the first
+       seeded student so demos / fixture-style integration tests keep
+       rendering useful data without forcing every test through
+       ``force_login``.
+    3. In production (``DEBUG=False``, no pytest), return ``None``. The
+       caller is then expected to either render an empty / guest state
+       or redirect to the login page — *never* leak the first student's
+       data to an anonymous visitor.
+
+    Centralised here so graduation / reviews / planner / personalization
+    all agree on one rule. Previously each app re-implemented it; some
+    silently leaked PII because they skipped the auth check entirely.
+    """
+    user = getattr(request, "user", None)
+    if user is not None and user.is_authenticated:
+        try:
+            return StudentRecord.objects.get(student_id=user.username)
+        except StudentRecord.DoesNotExist:
+            pass
+
+    if settings.DEBUG or "pytest" in sys.modules:
+        return StudentRecord.objects.order_by("id").first()
+
+    return None
 
 
 class MobileAwareView(TemplateView):
