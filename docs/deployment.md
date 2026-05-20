@@ -1,5 +1,11 @@
 # Deployment — Railway backend + Cloudflare Pages static
 
+Live deployment:
+
+- Railway origin: `https://web-production-523e9.up.railway.app`
+- Custom domain: `https://ntnu-class.aioproduction.com` (CF DNS → Railway)
+- Static assets (CF Workers): `https://oopad-final.kg-cheng777.workers.dev/`
+
 Production split (matches `期末Project規格.md` Slide 3, Django MTV):
 
 ```
