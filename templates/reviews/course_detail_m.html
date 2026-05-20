@@ -40,7 +40,6 @@
 {% endblock %}
 
 {% block extra_scripts %}
-<script src="{% static 'js/mock-data.js' %}"></script>
 <script>
 document.getElementById('reviews').innerHTML = MOCK.reviewsForCS2110.slice(0,2).map(r => `
   <div class="app-card p-3">
