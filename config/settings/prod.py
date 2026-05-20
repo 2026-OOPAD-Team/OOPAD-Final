@@ -102,7 +102,18 @@ MIDDLEWARE.insert(
 # Cloudflare and Railway both terminate TLS upstream. Trust the standard
 # ``X-Forwarded-Proto`` header so request.is_secure() reports correctly.
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
-SECURE_SSL_REDIRECT = True
+# Django-level HTTPS redirect is OFF by default because Railway's edge
+# (and Cloudflare in front of it when proxied) already 301 HTTP → HTTPS.
+# Leaving it ON broke Railway's internal health check, which talks
+# plain HTTP to the gunicorn container without `X-Forwarded-Proto:
+# https`, so Django saw HTTP and 301'd every probe — Railway treats
+# 301 on the health check as failed and the deployment never goes
+# Active. Set DJANGO_SECURE_SSL_REDIRECT=true to opt back in if the
+# edge stack ever changes and belt-and-suspenders enforcement is
+# needed at the Django layer too.
+SECURE_SSL_REDIRECT = os.environ.get(
+    "DJANGO_SECURE_SSL_REDIRECT", "false",
+).lower() in ("1", "true", "yes")
 SESSION_COOKIE_SECURE = True
 CSRF_COOKIE_SECURE = True
 # HSTS — start short so a misconfigured cert doesn't lock browsers out.
