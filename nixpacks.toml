@@ -1,13 +1,19 @@
 # Railway build via Nixpacks.
 #
 # Sequence:
-#   1. setup     : provision Python 3.12
-#   2. install   : install uv, sync prod-only deps from pyproject.toml
-#   3. build     : run collectstatic so STATIC_ROOT is populated and
-#                  the manifest matches whatever the CF Pages site
-#                  also ships (both are produced from the same commit)
-#   4. (release) : Procfile's `release:` runs `manage.py migrate`
-#   5. (start)   : Procfile's `web:` boots gunicorn
+#   1. setup       : provision Python 3.12 + uv from Nix
+#   2. install     : uv sync prod-only deps from pyproject.toml
+#   3. build       : collectstatic populates STATIC_ROOT so the manifest
+#                    matches whatever the CF Pages site ships (both are
+#                    produced from the same commit)
+#   4. preDeploy   : railway.json's `preDeployCommand` runs `migrate`.
+#                    This is a Railway-native deploy hook (NOT a
+#                    nixpacks build phase), so DATABASE_URL is in scope
+#                    when it fires. Earlier the Procfile `release:` line
+#                    caused nixpacks to bake migrate into the image as
+#                    a RUN step where DATABASE_URL was unset, dying at
+#                    "settings.DATABASES is improperly configured".
+#   5. start       : Procfile's `web:` boots gunicorn
 
 [phases.setup]
 # Pull `uv` straight from nixpkgs instead of bootstrapping pip first.
@@ -32,7 +38,7 @@ cmds = [
 
 [variables]
 # Settings module must be explicit — Django's default is unset and the
-# Procfile's `web:` / `release:` commands don't reach into Nixpacks env.
+# Procfile's `web:` command does not reach into Nixpacks env.
 DJANGO_SETTINGS_MODULE = "config.settings.prod"
 # Skip Playwright's browser auto-download at install time. The scraper
 # is a management command run locally, not at request time, so the
