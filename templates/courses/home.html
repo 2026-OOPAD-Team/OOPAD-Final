@@ -204,7 +204,9 @@
 {% endblock %}
 
 {% block extra_scripts %}
-<script src="{% static 'js/mock-data.js' %}"></script>
+{# mock-data.js was deleted in PR #37's dead-code cleanup. The home #}
+{# page renders fine without it because everything below uses window.icon #}
+{# from icons.js (which base.html loads). #}
 <script>
 document.getElementById('qa-search').innerHTML = window.icon('search','w-4 h-4');
 document.getElementById('qa-cal').innerHTML = window.icon('cal','w-4 h-4');

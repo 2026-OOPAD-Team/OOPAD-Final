@@ -144,7 +144,6 @@
 {% endblock %}
 {% block extra_scripts %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-<script src="{% static 'js/mock-data.js' %}"></script>
 <script src="{% static 'js/petition.js' %}"></script>
 {# Petition config rendered via Django's ``json_script`` filter — it
    HTML-escapes the JSON safely for ``<script type="application/json">``.
