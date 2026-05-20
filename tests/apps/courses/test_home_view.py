@@ -1,0 +1,156 @@
+"""Smoke tests for the redesigned HomeView (0-mock rewrite).
+
+The previous home page rendered hardcoded HTML cards ("張教授", "資料結構
+A+ 42%"). The rewrite drives every card section from real ORM rows via
+``_build_home_payload``. These tests pin the contract that the React-
+adjacent home template depends on.
+"""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from apps.core.models import (
+    CourseRecord,
+    StudentCourseEnrollmentRecord,
+    StudentRecord,
+    TeacherRecord,
+)
+
+pytestmark = pytest.mark.django_db
+
+
+def _seed_student_with_one_course() -> StudentRecord:
+    teacher = TeacherRecord.objects.create(
+        name="林教授",
+        email="lin@ntnu.edu.tw",
+        department="CSIE",
+        title="教授",
+    )
+    course = CourseRecord.objects.create(
+        code="CSIE2110",
+        name="資料結構",
+        credits=3,
+        teacher=teacher,
+        category="required",
+        timeslots=[{"day": 1, "period": 3}],
+        capacity=40,
+    )
+    student = StudentRecord.objects.create(
+        student_id="s001",
+        name="黃以謙",
+        department="CSIE",
+        grade=2,
+    )
+    StudentCourseEnrollmentRecord.objects.create(
+        student=student,
+        course=course,
+        semester="2026-1",
+        status=StudentCourseEnrollmentRecord.Status.ENROLLED,
+    )
+    return student
+
+
+def test_anonymous_payload_marks_unavailable(client) -> None:
+    """Anonymous + no DEBUG fallback → page renders but available=False."""
+    response = client.get("/")
+    assert response.status_code == 200
+    payload = json.loads(response.context["home_payload_json"])
+    # In DEBUG/pytest the resolve_authenticated_student helper falls
+    # back to the first seeded student. Without a student in the DB
+    # the payload should advertise unavailable instead of crashing.
+    assert payload["available"] is False
+    # Empty lists, not missing keys — the template loops over them.
+    assert payload["recommendations"] == []
+    assert payload["week_events"] == []
+    assert payload["following_teachers"] == []
+    assert payload["conflicts"] == []
+    # Key dates are constant data, NOT per-student, so they're always
+    # populated regardless of auth state.
+    assert len(payload["key_dates"]) > 0
+
+
+def test_payload_for_enrolled_student_includes_teacher_and_week_event(client) -> None:
+    student = _seed_student_with_one_course()
+    response = client.get("/")
+    assert response.status_code == 200
+    payload = json.loads(response.context["home_payload_json"])
+
+    assert payload["available"] is True
+    assert payload["student"]["student_id"] == student.student_id
+    assert payload["student"]["name"] == "黃以謙"
+
+    # Stats reflect the one enrolled 3-credit course.
+    assert payload["stats"]["course_count"] == 1
+    assert payload["stats"]["current_credits"] == 3
+    # No PLANNED rows → candidate_pool is 0; no TimetableVersionRecord
+    # rows → version_count is 0.
+    assert payload["stats"]["candidate_pool"] == 0
+    assert payload["stats"]["version_count"] == 0
+
+    # Week event includes the enrolled course on Monday period 3.
+    weekday_events = [
+        e for e in payload["week_events"] if e["day"] == 1
+    ]
+    assert any(e["course_code"] == "CSIE2110" for e in weekday_events)
+
+    # Following-teachers proxy from enrolled courses.
+    teacher_names = [t["name"] for t in payload["following_teachers"]]
+    assert "林教授" in teacher_names
+
+
+def test_payload_flags_conflicts_in_alert_card(client) -> None:
+    """Two enrolled courses sharing day+period produce a conflict entry."""
+    teacher = TeacherRecord.objects.create(
+        name="陳教授", email="chen@ntnu.edu.tw",
+        department="CSIE", title="教授",
+    )
+    course_a = CourseRecord.objects.create(
+        code="CSIE3010",
+        name="演算法",
+        credits=3,
+        teacher=teacher,
+        category="required",
+        timeslots=[{"day": 2, "period": 5}],
+        capacity=40,
+    )
+    course_b = CourseRecord.objects.create(
+        code="CSIE3020",
+        name="機器學習",
+        credits=3,
+        teacher=teacher,
+        category="elective",
+        timeslots=[{"day": 2, "period": 5}],
+        capacity=40,
+    )
+    student = StudentRecord.objects.create(
+        student_id="s002", name="同學", department="CSIE", grade=3,
+    )
+    for course in (course_a, course_b):
+        StudentCourseEnrollmentRecord.objects.create(
+            student=student, course=course, semester="2026-1",
+            status=StudentCourseEnrollmentRecord.Status.ENROLLED,
+        )
+
+    response = client.get("/")
+    payload = json.loads(response.context["home_payload_json"])
+    assert payload["conflicts"], "expected a conflict entry"
+    first = payload["conflicts"][0]
+    assert {first["a_code"], first["b_code"]} == {"CSIE3010", "CSIE3020"}
+    # The to-do list surfaces the conflict as a danger-toned item.
+    first_todo = payload["todos"][0]
+    assert first_todo["tone"] == "danger"
+
+
+def test_template_renders_real_student_name_no_hardcoded_wang(client) -> None:
+    """Hero greeting must use the real student name; no leftover '王同學'."""
+    _seed_student_with_one_course()
+    response = client.get("/")
+    body = response.content.decode("utf-8")
+    assert "黃以謙" in body
+    # The literal '王同學' that used to live in the template should be gone.
+    assert "王同學" not in body
+    # Hardcoded "張教授 A+ 42%" demo card was deleted.
+    assert "張教授" not in body
+    assert "A+ 42%" not in body

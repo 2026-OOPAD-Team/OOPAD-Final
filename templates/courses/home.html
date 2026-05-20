@@ -4,36 +4,64 @@
 
 {% block content %}
 <div class="max-w-[1280px] mx-auto px-6 py-6">
+  {% with payload=home_payload %}
   <!-- Hero greeting + status row -->
   <div class="flex items-end justify-between mb-6">
     <div>
-      <p class="text-xs mb-1" style="color: var(--text-muted); font-family: var(--font-mono); letter-spacing:.04em;">114 學年度 · 春季學期 · 第 2 階段選課中</p>
-      <h1 class="text-[28px] font-bold tracking-tight">早安，王同學</h1>
-      <p class="text-sm mt-1" style="color: var(--text-muted)">距離下一個關鍵日 <strong style="color: var(--accent-700)">3 月 8 日 加退選截止</strong> 還有 <strong style="color:var(--text)">12 天</strong>。</p>
+      <p class="text-xs mb-1" style="color: var(--text-muted); font-family: var(--font-mono); letter-spacing:.04em;">
+        {{ payload.semester_label }}
+      </p>
+      {% if payload.available %}
+        <h1 class="text-[28px] font-bold tracking-tight">早安，{{ payload.student.name }}</h1>
+        <p class="text-sm mt-1" style="color: var(--text-muted)">
+          {{ payload.student.department }} · {{ payload.student.grade }} 年級 · 學號 {{ payload.student.student_id }}
+        </p>
+      {% else %}
+        <h1 class="text-[28px] font-bold tracking-tight">歡迎使用 NTNU CourseHub</h1>
+        <p class="text-sm mt-1" style="color: var(--text-muted)">
+          <a href="{% url 'core:login' %}" style="color: var(--primary-700)">登入</a> 後即可看到個人化的課表、推薦與評價。
+        </p>
+      {% endif %}
     </div>
-    <span class="text-xs" style="color: var(--text-muted); font-family: var(--font-mono);">P2 · UC-2</span>
+    <span class="text-xs" style="color: var(--text-muted); font-family: var(--font-mono);">Home · UC-2</span>
   </div>
 
   <!-- Top stat strip -->
   <div class="grid grid-cols-4 gap-3 mb-6">
     <div class="app-card p-4 hot" data-hot="stat-credits">
       <p class="text-xs mb-2" style="color: var(--text-muted); letter-spacing: .04em;">本學期學分</p>
-      <p class="text-[22px] font-bold" style="font-variant-numeric: tabular-nums">14<span class="text-sm font-medium" style="color: var(--text-soft)"> / 25</span></p>
-      <div class="progress-track mt-2"><div class="progress-fill" style="width:56%; background: var(--primary-700)"></div></div>
+      <p class="text-[22px] font-bold" style="font-variant-numeric: tabular-nums">
+        {{ payload.stats.current_credits }}<span class="text-sm font-medium" style="color: var(--text-soft)"> / 25</span>
+      </p>
+      <div class="progress-track mt-2">
+        <div class="progress-fill" style="width:{% widthratio payload.stats.current_credits 25 100 %}%; background: var(--primary-700)"></div>
+      </div>
     </div>
     <div class="app-card p-4">
       <p class="text-xs mb-2" style="color: var(--text-muted); letter-spacing: .04em;">已加入</p>
-      <p class="text-[22px] font-bold" style="font-variant-numeric: tabular-nums">5 <span class="text-sm font-medium" style="color: var(--text-soft)">門</span></p>
-      <p class="text-xs mt-2" style="color: var(--text-muted)">候選池還有 <strong style="color: var(--accent-700)">3 門</strong> 待決定</p>
+      <p class="text-[22px] font-bold" style="font-variant-numeric: tabular-nums">
+        {{ payload.stats.course_count }} <span class="text-sm font-medium" style="color: var(--text-soft)">門</span>
+      </p>
+      <p class="text-xs mt-2" style="color: var(--text-muted)">
+        {% if payload.stats.candidate_pool > 0 %}
+          候選池還有 <strong style="color: var(--accent-700)">{{ payload.stats.candidate_pool }} 門</strong> 待決定
+        {% else %}
+          候選池目前為空
+        {% endif %}
+      </p>
     </div>
     <div class="app-card p-4">
       <p class="text-xs mb-2" style="color: var(--text-muted); letter-spacing: .04em;">畢業進度</p>
-      <p class="text-[22px] font-bold" style="font-variant-numeric: tabular-nums">90<span class="text-sm font-medium" style="color: var(--text-soft)"> / 128</span></p>
-      <p class="text-xs mt-2" style="color: var(--text-muted)">主修 70% · 預計 大四下</p>
+      <p class="text-[22px] font-bold" style="font-variant-numeric: tabular-nums">
+        {{ payload.stats.credits_done }}<span class="text-sm font-medium" style="color: var(--text-soft)"> / {{ payload.stats.credits_target }}</span>
+      </p>
+      <p class="text-xs mt-2" style="color: var(--text-muted)">完成 {{ payload.stats.credits_target_percent }}%</p>
     </div>
     <div class="app-card p-4">
       <p class="text-xs mb-2" style="color: var(--text-muted); letter-spacing: .04em;">儲存方案</p>
-      <p class="text-[22px] font-bold" style="font-variant-numeric: tabular-nums">4 <span class="text-sm font-medium" style="color: var(--text-soft)">套</span></p>
+      <p class="text-[22px] font-bold" style="font-variant-numeric: tabular-nums">
+        {{ payload.stats.version_count }} <span class="text-sm font-medium" style="color: var(--text-soft)">套</span>
+      </p>
       <p class="text-xs mt-2"><a href="{% url 'planner:compare' %}" style="color: var(--primary-700)">並排比較 →</a></p>
     </div>
   </div>
@@ -46,46 +74,70 @@
       <section class="app-card p-5 hot" data-hot="this-week">
         <div class="flex items-baseline justify-between mb-4">
           <h2 class="text-[16px] font-semibold">本週行程</h2>
-          <div class="flex items-center gap-2 text-xs" style="color: var(--text-muted)">
-            <span>3/3 一 — 3/9 日</span>
-            <button class="btn btn-ghost btn-sm" id="weeknav"></button>
-          </div>
+          <span class="text-xs" style="color: var(--text-muted)">已加入課程 × {{ payload.stats.course_count }} 門</span>
         </div>
-        <div id="week-grid"></div>
+        {% if payload.week_events %}
+          <div style="display:grid; grid-template-columns: repeat(5, 1fr); gap: 8px;">
+            {% for d in "12345" %}
+              {% with day_int=forloop.counter %}
+              <div style="border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; background: var(--bg);">
+                <div style="display:flex; align-items:baseline; justify-content:space-between; margin-bottom:8px;">
+                  <span style="font-size:13px; font-weight:600;">週{% if day_int == 1 %}一{% elif day_int == 2 %}二{% elif day_int == 3 %}三{% elif day_int == 4 %}四{% elif day_int == 5 %}五{% endif %}</span>
+                </div>
+                {% with day_events=payload.week_events|dictsort:"day" %}
+                  {% with has_event=False %}
+                    {% for ev in payload.week_events %}
+                      {% if ev.day == day_int %}
+                        <div style="background:{% if ev.is_conflict %}rgba(217,119,6,.12){% else %}rgba(58,97,144,.12){% endif %}; border-left: 3px solid {% if ev.is_conflict %}rgba(217,119,6,.3){% else %}rgba(58,97,144,.3){% endif %}; padding: 6px 8px; margin-bottom:4px; border-radius:4px;">
+                          <p style="font-size:11px; font-family: var(--font-mono); color: {% if ev.is_conflict %}var(--accent-700){% else %}var(--primary-700){% endif %}; margin-bottom:2px;">
+                            第 {{ ev.period_label }} 節
+                          </p>
+                          <p style="font-size:12.5px; font-weight:600; color: var(--text);">
+                            {{ ev.course_name }}
+                            {% if ev.is_conflict %}<span style="color: var(--danger-600); font-weight:500; font-size:10px;">⚠ 衝堂</span>{% endif %}
+                          </p>
+                        </div>
+                      {% endif %}
+                    {% empty %}
+                    {% endfor %}
+                  {% endwith %}
+                {% endwith %}
+              </div>
+              {% endwith %}
+            {% endfor %}
+          </div>
+        {% else %}
+          <p class="text-sm" style="color: var(--text-muted)">
+            {% if payload.available %}
+              你目前的課表是空的，先到 <a href="{% url 'courses:search' %}" style="color: var(--primary-700)">課程搜尋</a> 加幾門課。
+            {% else %}
+              登入後可以看到本週課表。
+            {% endif %}
+          </p>
+        {% endif %}
       </section>
 
       <!-- To-do strip -->
       <section class="app-card p-5 hot" data-hot="todo">
         <div class="flex items-baseline justify-between mb-4">
           <h2 class="text-[16px] font-semibold">待辦</h2>
-          <span class="text-xs" style="color: var(--text-muted)">5 項 · <span style="color: var(--accent-700)">2 項急</span></span>
+          <span class="text-xs" style="color: var(--text-muted)">{{ payload.todos|length }} 項</span>
         </div>
         <ul class="divide-y" style="border-color: var(--border)">
-          <li class="flex items-center gap-3 py-3 first:pt-0">
-            <span class="badge" style="background: var(--danger-100); color: var(--danger-700)">急 · 今日</span>
-            <span class="text-sm flex-1">確認候選池中 <strong>機器學習導論</strong> 的時段衝突</span>
-            <a href="{% url 'planner:planner' %}" class="btn btn-ghost btn-sm" style="color: var(--primary-700)">前往課表 →</a>
-          </li>
-          <li class="flex items-center gap-3 py-3">
-            <span class="badge" style="background: var(--danger-100); color: var(--danger-700)">急 · 3/8</span>
-            <span class="text-sm flex-1">第 2 階段加退選截止</span>
-            <span class="text-xs" style="color: var(--text-muted)">還有 12 天</span>
-          </li>
-          <li class="flex items-center gap-3 py-3">
-            <span class="badge" style="background: var(--accent-100); color: var(--accent-700)">3/15</span>
-            <span class="text-sm flex-1">寫上學期 <strong>資料結構</strong> 課程評價（剩 3 篇可換 5 學分點）</span>
-            <a href="{% url 'reviews:write' %}" class="btn btn-ghost btn-sm" style="color: var(--accent-700)">寫評價 →</a>
-          </li>
-          <li class="flex items-center gap-3 py-3">
-            <span class="badge">3/20</span>
-            <span class="text-sm flex-1">學分試算與抵免申請最後送件日</span>
-            <a href="{% url 'graduation:credit-transfer' %}" class="btn btn-ghost btn-sm" style="color: var(--primary-700)">前往 →</a>
-          </li>
-          <li class="flex items-center gap-3 py-3 last:pb-0">
-            <span class="badge">本學期</span>
-            <span class="text-sm flex-1">完成 雙主修 · 數學系 機率論 (差 3 學分)</span>
-            <span class="text-xs" style="color: var(--text-muted)">已加入</span>
-          </li>
+          {% for todo in payload.todos %}
+            <li class="flex items-center gap-3 py-3 {% if forloop.first %}first:pt-0{% endif %} {% if forloop.last %}last:pb-0{% endif %}">
+              <span class="badge" style="
+                background: {% if todo.tone == 'danger' %}var(--danger-100){% elif todo.tone == 'warn' %}var(--accent-100){% else %}var(--gray-100){% endif %};
+                color: {% if todo.tone == 'danger' %}var(--danger-700){% elif todo.tone == 'warn' %}var(--accent-700){% else %}var(--text-soft){% endif %};
+              ">{{ todo.badge }}</span>
+              <span class="text-sm flex-1">{{ todo.label }}</span>
+              {% if todo.target_url %}
+                <a href="{{ todo.target_url }}" class="btn btn-ghost btn-sm" style="color: var(--primary-700)">{{ todo.target_label }}</a>
+              {% else %}
+                <span class="text-xs" style="color: var(--text-muted)">{{ todo.target_label }}</span>
+              {% endif %}
+            </li>
+          {% endfor %}
         </ul>
       </section>
 
@@ -93,14 +145,35 @@
       <section class="app-card p-5 hot" data-hot="recommended">
         <div class="flex items-baseline justify-between mb-4">
           <h2 class="text-[16px] font-semibold">為你推薦</h2>
-          <div class="flex items-center gap-2 text-xs">
-            <span class="chip" data-selected="true">符合畢業進度</span>
-            <span class="chip">同學選最多</span>
-            <span class="chip">高 A+ 率</span>
-          </div>
+          {% if payload.recommendations %}
+            <a href="{% url 'planner:empty-slots' %}" class="text-xs" style="color: var(--primary-700)">完整列表 →</a>
+          {% endif %}
         </div>
-        <p class="text-xs mb-3" style="color: var(--text-muted)">這 4 門課同時：① 你目前空堂內可上 ② 補足主修必選缺口 ③ 同屆 60% 以上選</p>
-        <div class="grid grid-cols-2 gap-3" id="rec-list"></div>
+        <p class="text-xs mb-3" style="color: var(--text-muted)">
+          {% if payload.recommendations %}
+            這幾門課同時符合：你目前空堂內可上、按平均評價排序。
+          {% else %}
+            目前沒有推薦的課程（可能因為你已經修滿，或還沒登入）。
+          {% endif %}
+        </p>
+        {% if payload.recommendations %}
+          <div class="grid grid-cols-2 gap-3">
+            {% for rec in payload.recommendations %}
+              <a href="{% url 'reviews:detail' course_code=rec.code %}" class="app-card app-card-hover p-3 block">
+                <div class="flex items-start justify-between gap-2 mb-1">
+                  <span class="text-xs font-mono" style="color: var(--text-muted)">{{ rec.code }}</span>
+                  <span class="text-[10px] font-semibold" style="color: var(--success-600); font-family: var(--font-mono);">符合 {{ rec.match_score }}%</span>
+                </div>
+                <p class="font-semibold text-[14px]">{{ rec.name }}</p>
+                <p class="text-[11px] mt-0.5" style="color: var(--text-muted)">{{ rec.teacher }} · {{ rec.credits }} 學分 · {{ rec.slot_label }}</p>
+                <p class="text-[11px] mt-2 flex items-center gap-1" style="color: var(--accent-700)">
+                  <span style="display:inline-block; width:4px; height:4px; border-radius:50%; background: var(--accent-500);"></span>
+                  {{ rec.category }} · 平均評分 {{ rec.rating }}
+                </p>
+              </a>
+            {% endfor %}
+          </div>
+        {% endif %}
       </section>
 
       <!-- Recent reviews preview -->
@@ -109,7 +182,24 @@
           <h2 class="text-[16px] font-semibold">最近的課程評價</h2>
           <a href="{% url 'reviews:feed' %}" class="text-xs" style="color: var(--primary-700)">查看全部 →</a>
         </div>
-        <div class="grid grid-cols-3 gap-3" id="review-strip"></div>
+        {% if payload.recent_reviews %}
+          <div class="grid grid-cols-3 gap-3">
+            {% for review in payload.recent_reviews %}
+              <a href="{% url 'reviews:detail' course_code=review.course_code %}" class="app-card app-card-hover p-3 block">
+                <div class="flex items-start justify-between gap-2 mb-1">
+                  <p class="font-semibold text-[13px]">{{ review.course_name }}</p>
+                  <span class="text-[10px] font-semibold" style="font-family:var(--font-mono); color: var(--success-600)">★ {{ review.rating }}</span>
+                </div>
+                <p class="text-[11px] mb-2" style="color: var(--text-muted)">
+                  {% if review.is_anonymous %}匿名同學{% else %}已具名{% endif %}
+                </p>
+                <p class="text-[12px]" style="color: var(--text); line-height: 1.5;">{{ review.snippet|default:"(尚未填寫文字評論)" }}</p>
+              </a>
+            {% endfor %}
+          </div>
+        {% else %}
+          <p class="text-sm" style="color: var(--text-muted)">尚未有評論資料。</p>
+        {% endif %}
       </section>
     </main>
 
@@ -129,43 +219,41 @@
       <!-- Following teachers -->
       <section class="app-card p-4 hot" data-hot="following-teachers">
         <div class="flex items-baseline justify-between mb-2">
-          <p class="text-xs font-semibold" style="color: var(--text-muted); letter-spacing: .04em;">追蹤的教師</p>
-          <a href="#" class="text-xs" style="color: var(--primary-700)">管理 →</a>
+          <p class="text-xs font-semibold" style="color: var(--text-muted); letter-spacing: .04em;">本學期任課教師</p>
+          {% if payload.following_teachers %}
+            <span class="text-xs" style="color: var(--text-muted)">{{ payload.following_teachers|length }} 位</span>
+          {% endif %}
         </div>
-        <ul class="space-y-2.5">
-          <li class="flex items-center gap-2.5">
-            <span class="avatar avatar-sm">張</span>
-            <div class="flex-1">
-              <p class="text-[13px] font-medium">張教授 · 資工系</p>
-              <p class="text-[11px]" style="color: var(--text-muted)">下學期開 <strong style="color: var(--text)">資料結構</strong></p>
-            </div>
-            <span class="badge badge-aplus">A+ 42%</span>
-          </li>
-          <li class="flex items-center gap-2.5">
-            <span class="avatar avatar-sm" style="background: var(--accent-100); color: var(--accent-700)">李</span>
-            <div class="flex-1">
-              <p class="text-[13px] font-medium">李教授 · 資工系</p>
-              <p class="text-[11px]" style="color: var(--text-muted)">下學期開 <strong style="color: var(--text)">機器學習</strong>、<strong style="color: var(--text)">人工智慧</strong></p>
-            </div>
-            <span class="badge badge-aplus">A+ 55%</span>
-          </li>
-          <li class="flex items-center gap-2.5">
-            <span class="avatar avatar-sm" style="background: var(--gray-200); color: var(--gray-700)">蔡</span>
-            <div class="flex-1">
-              <p class="text-[13px] font-medium">蔡副教授 · 數學系</p>
-              <p class="text-[11px]" style="color: var(--text-muted)">下學期 <strong style="color: var(--danger-600)">未開課</strong></p>
-            </div>
-          </li>
-        </ul>
+        {% if payload.following_teachers %}
+          <ul class="space-y-2.5">
+            {% for teacher in payload.following_teachers %}
+              <li class="flex items-center gap-2.5">
+                <span class="avatar avatar-sm">{{ teacher.avatar_initial }}</span>
+                <div class="flex-1 min-w-0">
+                  <p class="text-[13px] font-medium truncate">{{ teacher.name }} · {{ teacher.department|default:"—" }}</p>
+                  <p class="text-[11px] truncate" style="color: var(--text-muted)">{{ teacher.courses_str }}</p>
+                </div>
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="text-xs" style="color: var(--text-muted)">尚未加入任何課程。</p>
+        {% endif %}
       </section>
 
-      <!-- Conflict alerts -->
-      <section class="app-card p-4" style="border-color: var(--danger-200); background: var(--danger-50);">
-        <p class="text-xs font-semibold mb-2" style="color: var(--danger-700); letter-spacing: .04em;">⚠ 衝堂提示</p>
-        <p class="text-sm font-semibold mb-1" style="color: var(--text)">機器學習導論 vs 資料結構</p>
-        <p class="text-[11px] mb-3" style="color: var(--danger-700)">週二第 6–8 節 與 已加入課程衝堂</p>
-        <a href="{% url 'planner:conflict' %}" class="btn btn-secondary btn-sm w-full" style="background: var(--bg-elevated)">看替代方案 →</a>
-      </section>
+      <!-- Conflict alerts (only when there is a real conflict) -->
+      {% if payload.conflicts %}
+        <section class="app-card p-4" style="border-color: var(--danger-200); background: var(--danger-50);">
+          <p class="text-xs font-semibold mb-2" style="color: var(--danger-700); letter-spacing: .04em;">⚠ 衝堂提示</p>
+          {% with first=payload.conflicts.0 %}
+            <p class="text-sm font-semibold mb-1" style="color: var(--text)">{{ first.a_name }} vs {{ first.b_name }}</p>
+            <p class="text-[11px] mb-3" style="color: var(--danger-700)">
+              週{{ first.day_label }}第 {{ first.period_label }} 節 與 已加入課程衝堂
+            </p>
+          {% endwith %}
+          <a href="{% url 'planner:conflict' %}" class="btn btn-secondary btn-sm w-full" style="background: var(--bg-elevated)">看替代方案 →</a>
+        </section>
+      {% endif %}
 
       <!-- Calendar mini -->
       <section class="app-card p-4">
@@ -173,122 +261,39 @@
           <p class="text-xs font-semibold" style="color: var(--text-muted); letter-spacing: .04em;">學期關鍵日</p>
         </div>
         <ul class="space-y-1.5 text-[12.5px]">
-          <li class="flex justify-between items-center">
-            <span style="font-family: var(--font-mono); color: var(--text-soft); width: 50px;">2/24</span>
-            <span class="flex-1">第 1 階段選課</span>
-            <span class="text-[10px]" style="color: var(--success-600)">已結束</span>
-          </li>
-          <li class="flex justify-between items-center">
-            <span style="font-family: var(--font-mono); color: var(--text); width: 50px;">3/3</span>
-            <span class="flex-1 font-medium">本週開學</span>
-            <span class="badge" style="background: var(--primary-100); color: var(--primary-700); padding: 0 6px;">今日</span>
-          </li>
-          <li class="flex justify-between items-center">
-            <span style="font-family: var(--font-mono); color: var(--accent-700); width: 50px;">3/8</span>
-            <span class="flex-1 font-medium">加退選截止</span>
-            <span class="text-[10px]" style="color: var(--accent-700)">12 天</span>
-          </li>
-          <li class="flex justify-between items-center">
-            <span style="font-family: var(--font-mono); color: var(--text-soft); width: 50px;">4/15</span>
-            <span class="flex-1">期中考週</span>
-          </li>
-          <li class="flex justify-between items-center">
-            <span style="font-family: var(--font-mono); color: var(--text-soft); width: 50px;">6/24</span>
-            <span class="flex-1">期末考結束</span>
-          </li>
+          {% for entry in payload.key_dates %}
+            <li class="flex justify-between items-center">
+              <span style="font-family: var(--font-mono); color:
+                {% if entry.kind == 'warn' %}var(--accent-700)
+                {% elif entry.is_today %}var(--text)
+                {% else %}var(--text-soft){% endif %};
+                width: 50px;">{{ entry.date_label }}</span>
+              <span class="flex-1 {% if entry.is_today %}font-medium{% endif %}">{{ entry.label }}</span>
+              {% if entry.is_past %}
+                <span class="text-[10px]" style="color: var(--success-600)">已結束</span>
+              {% elif entry.is_today %}
+                <span class="badge" style="background: var(--primary-100); color: var(--primary-700); padding: 0 6px;">今日</span>
+              {% elif entry.kind == 'warn' %}
+                <span class="text-[10px]" style="color: var(--accent-700)">即將到來</span>
+              {% endif %}
+            </li>
+          {% endfor %}
         </ul>
       </section>
     </aside>
   </div>
+  {% endwith %}
 </div>
 {% endblock %}
 
 {% block extra_scripts %}
-{# mock-data.js was deleted in PR #37's dead-code cleanup. The home #}
-{# page renders fine without it because everything below uses window.icon #}
-{# from icons.js (which base.html loads). #}
+{# Wire the quick-action icons. Everything else on this page is now #}
+{# server-rendered from the home_payload context — no mock JS data. #}
+<script id="home-payload" type="application/json">{{ home_payload_json|safe }}</script>
 <script>
 document.getElementById('qa-search').innerHTML = window.icon('search','w-4 h-4');
 document.getElementById('qa-cal').innerHTML = window.icon('cal','w-4 h-4');
 document.getElementById('qa-layers').innerHTML = window.icon('layers','w-4 h-4');
 document.getElementById('qa-cap').innerHTML = window.icon('cap','w-4 h-4');
-document.getElementById('weeknav').innerHTML = window.icon('chevRight','w-4 h-4');
-
-// ── Week grid (5 days × upcoming events) ─────────────────────
-const days = ['一','二','三','四','五'];
-const dates = ['3/3','3/4','3/5','3/6','3/7'];
-const events = {
-  // d:p:[]
-  0: [{p:'2-3', name:'資料結構', room:'S101', tone:'primary'}, {p:'8-9', name:'資料庫系統', room:'S301', tone:'primary'}],
-  1: [{p:'2-3', name:'演算法概論', room:'S202', tone:'primary'}, {p:'6-8', name:'機器學習', room:'S301', tone:'accent', warn:'衝堂'}],
-  2: [{p:'2-3', name:'資料結構', room:'S101', tone:'primary'}, {p:'5-6', name:'演算法概論', room:'S202', tone:'primary'}],
-  3: [{p:'5-7', name:'線性代數', room:'M203', tone:'success'}],
-  4: [{p:'3-4', name:'人工智慧', room:'S301', tone:'primary', tag:'候選'}],
-};
-let h = `<div style="display:grid; grid-template-columns: repeat(5, 1fr); gap: 8px;">`;
-for (let d=0; d<5; d++) {
-  const isToday = d === 0;
-  h += `<div style="border: 1px solid ${isToday?'var(--primary-300)':'var(--border)'}; border-radius: var(--radius); padding: 10px; background: ${isToday?'var(--primary-50)':'var(--bg)'};">
-    <div style="display:flex; align-items:baseline; justify-content:space-between; margin-bottom:8px;">
-      <span style="font-size:13px; font-weight:600;">週${days[d]}</span>
-      <span style="font-size:11px; font-family: var(--font-mono); color: var(--text-soft)">${dates[d]}</span>
-    </div>`;
-  const evs = events[d] || [];
-  if (evs.length === 0) {
-    h += `<p style="font-size:11px; color: var(--text-soft); padding: 16px 4px; text-align:center;">無課</p>`;
-  } else {
-    h += evs.map(e => {
-      const bg = e.tone === 'accent' ? 'rgba(217,119,6,.12)' : e.tone === 'success' ? 'rgba(21,128,61,.12)' : 'rgba(58,97,144,.12)';
-      const fg = e.tone === 'accent' ? 'var(--accent-700)' : e.tone === 'success' ? 'var(--success-600)' : 'var(--primary-700)';
-      const bd = e.tone === 'accent' ? 'rgba(217,119,6,.3)' : e.tone === 'success' ? 'rgba(21,128,61,.3)' : 'rgba(58,97,144,.3)';
-      return `<div style="background:${bg}; border-left: 3px solid ${bd}; padding: 6px 8px; margin-bottom:4px; border-radius:4px;">
-        <p style="font-size:11px; font-family: var(--font-mono); color: ${fg}; margin-bottom:2px;">${e.p} 節 · ${e.room}${e.tag?` · <span style="background: var(--accent-100); color: var(--accent-700); padding: 0 4px; border-radius:2px; font-size:9px;">${e.tag}</span>`:''}</p>
-        <p style="font-size:12.5px; font-weight:600; color: var(--text);">${e.name} ${e.warn?`<span style="color: var(--danger-600); font-weight:500; font-size:10px;">⚠ ${e.warn}</span>`:''}</p>
-      </div>`;
-    }).join('');
-  }
-  h += `</div>`;
-}
-h += `</div>`;
-document.getElementById('week-grid').innerHTML = h;
-
-// ── Recommended courses (4) ──────────────────────────────────
-const recs = [
-  { c: MOCK_HELPERS.byId('CSIE3110'), reason: '主修必修缺口 · 同屆 78% 修', match: 92 },
-  { c: MOCK_HELPERS.byId('CSIE4130'), reason: '李教授 · 你追蹤中', match: 88 },
-  { c: MOCK_HELPERS.byId('MATH2030'), reason: '雙主修必修 · 可抵免', match: 85 },
-  { c: MOCK_HELPERS.byId('CSIE3220'), reason: '主修必選 · 高 A+ 率', match: 81 },
-];
-document.getElementById('rec-list').innerHTML = recs.map(({c, reason, match}) => `
-  <a href="/reviews/${c.id}/" class="app-card app-card-hover p-3 block">
-    <div class="flex items-start justify-between gap-2 mb-1">
-      <span class="text-xs font-mono" style="color: var(--text-muted)">${c.id}</span>
-      <span class="text-[10px] font-semibold" style="color: var(--success-600); font-family: var(--font-mono);">符合 ${match}%</span>
-    </div>
-    <p class="font-semibold text-[14px]">${c.name}</p>
-    <p class="text-[11px] mt-0.5" style="color: var(--text-muted)">${c.teacher} · ${c.credits} 學分 · ${MOCK_HELPERS.fmtSlots(c)}</p>
-    <p class="text-[11px] mt-2 flex items-center gap-1" style="color: var(--accent-700)">
-      <span style="display:inline-block; width:4px; height:4px; border-radius:50%; background: var(--accent-500);"></span>
-      ${reason}
-    </p>
-  </a>
-`).join('');
-
-// ── Recent reviews strip ──────────────────────────────────────
-const recents = [
-  { course: '機器學習導論', author: '匿名同學', sem: '本學期', rating: 4.7, snippet: '李教授講課條理分明，作業偏多但學到的都會考。' },
-  { course: '離散數學', author: '王小明', sem: '本學期', rating: 4.0, snippet: '陳教授給分公道，但內容對非資工背景偏難。' },
-  { course: '臺灣文學概論', author: '匿名學妹', sem: '本學期', rating: 4.4, snippet: '輕鬆 GPA 救星，每週讀小說寫感想。' },
-];
-document.getElementById('review-strip').innerHTML = recents.map(r => `
-  <div class="app-card p-3">
-    <div class="flex items-start justify-between gap-2 mb-1">
-      <p class="font-semibold text-[13px]">${r.course}</p>
-      <span class="text-[10px] font-semibold" style="font-family:var(--font-mono); color: var(--success-600)">★ ${r.rating}</span>
-    </div>
-    <p class="text-[11px] mb-2" style="color: var(--text-muted)">${r.author} · ${r.sem}</p>
-    <p class="text-[12px]" style="color: var(--text); line-height: 1.5;">${r.snippet}</p>
-  </div>
-`).join('');
 </script>
 {% endblock %}

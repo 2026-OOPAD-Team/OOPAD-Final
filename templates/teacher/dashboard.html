@@ -584,31 +584,5 @@ if (viewAnalysisButton && reviewAnalysisSection) {
     }, 1600);
   });
 }
-/*
-// Recent reviews
-const reviews = [
-  { semester: '113-1', course: 'CSIE3170 機器學習', rating: 5, time: '2 天前', body: '林老師的數學推導非常紮實，每次上完課都覺得對 ML 有更深入的理解。投影片做得很用心，課後作業雖然多但都很有幫助。對想念研究所的人來說是必修。', helpful: 28 },
-  { semester: '113-1', course: 'CSIE5043 機器學習實作', rating: 4, time: '5 天前', body: '實作課很扎實，從零實作 SVM 那次最印象深刻。但作業時間真的吃緊，建議至少花一週。助教 group 很好，會耐心解釋。', helpful: 19 },
-  { semester: '112-2', course: 'CSIE5440 推薦系統', rating: 5, time: '3 個月前', body: '老師會分享業界經驗 (FB 實習回來那次最讚)，期末專題用真實資料做出來成就感很大。', helpful: 42 },
-];
-
-document.getElementById('reviews-list').innerHTML = reviews.map(r => `
-  <div class="quote-card">
-    <div class="flex items-center justify-between mb-2">
-      <div class="flex items-center gap-2">
-        <span style="color: var(--accent-600); font-size: 13px;">${'★'.repeat(r.rating)}<span style="color: var(--border-strong);">${'★'.repeat(5-r.rating)}</span></span>
-        <span class="text-[11px]" style="color: var(--text-muted)">${r.semester} · ${r.course}</span>
-      </div>
-      <span class="text-[11px]" style="color: var(--text-muted)">${r.time}</span>
-    </div>
-    <p class="text-[13.5px]" style="line-height: 1.65;">${r.body}</p>
-    <div class="flex items-center gap-3 mt-3 text-[11px]" style="color: var(--text-muted);">
-      <button class="hover:underline">👍 有幫助 · ${r.helpful}</button>
-      <button class="hover:underline">回應</button>
-      <button class="hover:underline">檢舉</button>
-    </div>
-  </div>
-`).join('');
-*/
 </script>
 {% endblock %}
