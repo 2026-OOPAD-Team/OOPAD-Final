@@ -3,13 +3,21 @@
 Owner: 呂益鈞
 """
 import json
+from datetime import date
 
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db.models import Count, Q
 
 from apps.core.models import CourseRecord, StudentCourseEnrollmentRecord, StudentRecord
 from apps.core.services import course_record_to_domain, school_period_map
-from apps.core.views import MobileAwareView
+from apps.core.views import MobileAwareView, resolve_authenticated_student
+from apps.planner.models import TimetableVersionRecord
+from apps.planner.services import (
+    _student_with_enrollments,
+    empty_slots_for_student,
+    slot_recommender_for_student,
+)
+from apps.reviews.models import ReviewRecord
 from domain.core.student import Student
 from domain.core.timeslot import TimeSlot
 from domain.search.filter_strategy import (
@@ -190,9 +198,436 @@ def _annotated_courses_with_stats():
     return domain_courses, stats
 
 
+# ---------------------------------------------------------------------------
+# Home page constants
+# ---------------------------------------------------------------------------
+# Semester calendar entries surfaced on the home page. There is no
+# AcademicCalendarRecord model yet, so the data lives as a Python
+# constant rather than as hardcoded HTML in the template. When the
+# project grows an AcademicCalendarRecord this dict is what the
+# fixture should seed.
+NTNU_113_2_KEY_DATES: tuple[dict, ...] = (
+    {"date": date(2026, 2, 24), "label": "第 1 階段選課", "kind": "past"},
+    {"date": date(2026, 3, 3),  "label": "本週開學",       "kind": "today"},
+    {"date": date(2026, 3, 8),  "label": "加退選截止",     "kind": "warn"},
+    {"date": date(2026, 4, 15), "label": "期中考週",       "kind": "neutral"},
+    {"date": date(2026, 6, 24), "label": "期末考結束",     "kind": "neutral"},
+)
+# Single source of truth for the active semester label rendered in the
+# hero greeting and on the per-version rows downstream. Update here when
+# the term rolls over.
+CURRENT_SEMESTER_LABEL = "114 學年度 · 春季學期"
+# NTNU CSIE undergraduate minimum credit threshold for graduation.
+# Used by the dashboard progress bar; can be overridden per-identity
+# via the graduation module once that's hooked up here.
+GRADUATION_CREDIT_TARGET = 128
+
+
+def _build_home_payload(
+    student_record: StudentRecord | None,
+) -> dict:
+    """Aggregate every block the home page renders into one payload.
+
+    The view passes the JSON form into the template under
+    ``home_payload_json`` so the same data is available for inline JS
+    enhancements; the structured Python dict is also kept on the
+    context so Django can render the page server-side without
+    JavaScript.
+
+    Returns a dict shaped like::
+
+        {
+            "available": bool,
+            "student": {name, department, grade, student_id} | None,
+            "stats": {credits_done, credits_target, course_count, ...},
+            "week_events": [{day, period_label, course_code, course_name, ...}],
+            "todos": [{kind, label, target_url}],
+            "recommendations": [{code, name, teacher, credits, period_label, ...}],
+            "recent_reviews": [{course_code, course_name, rating, body, ...}],
+            "following_teachers": [{name, department, courses_str, a_plus_pct}],
+            "conflicts": [{a_name, b_name, day, period_label}],
+            "key_dates": [{date_label, label, kind, is_past, is_today}],
+            "semester_label": "...",
+        }
+
+    When ``student_record`` is None we return ``available=False`` and
+    empty lists so the template still renders cleanly.
+    """
+    today = date.today()
+    key_dates = [
+        {
+            "date_label": f"{d['date'].month}/{d['date'].day}",
+            "label": d["label"],
+            "kind": d["kind"],
+            "is_past": d["date"] < today,
+            "is_today": d["date"] == today,
+        }
+        for d in NTNU_113_2_KEY_DATES
+    ]
+
+    if student_record is None:
+        return {
+            "available": False,
+            "student": None,
+            "stats": {
+                "credits_done": 0,
+                "credits_target": GRADUATION_CREDIT_TARGET,
+                "credits_target_percent": 0,
+                "current_credits": 0,
+                "course_count": 0,
+                "candidate_pool": 0,
+                "version_count": 0,
+            },
+            "week_events": [],
+            "todos": [],
+            "recommendations": [],
+            "recent_reviews": _recent_reviews_snapshot(),
+            "following_teachers": [],
+            "conflicts": [],
+            "key_dates": key_dates,
+            "semester_label": CURRENT_SEMESTER_LABEL,
+        }
+
+    student = _student_with_enrollments(student_record)
+    enrolled = student.enrolled_courses
+    current_credits = sum(course.credits for course in enrolled)
+
+    enrollment_rows = list(
+        StudentCourseEnrollmentRecord.objects
+        .filter(student=student_record)
+        .values_list("status", flat=True)
+    )
+    candidate_pool = sum(
+        1 for status in enrollment_rows
+        if status == StudentCourseEnrollmentRecord.Status.PLANNED
+    )
+
+    # Graduation progress — sum of bucket credits the student has
+    # actually completed via the existing helper, falls back to 0 on
+    # any failure so the page still renders if the graduation app
+    # hasn't been seeded.
+    try:
+        from apps.graduation.services import load_student_taken_credits
+
+        credits_done = sum(load_student_taken_credits(student_record).values())
+    except Exception:  # noqa: BLE001 — defensive on the dashboard
+        credits_done = 0
+    credits_target = GRADUATION_CREDIT_TARGET
+    credits_target_percent = (
+        int(min(100, round(credits_done / credits_target * 100)))
+        if credits_target else 0
+    )
+
+    version_count = TimetableVersionRecord.objects.filter(
+        student=student_record,
+    ).count()
+
+    # Pair-wise conflict detection on whatever the student already has
+    # on the schedule. Surfaces the first detected clash to the alert
+    # card; the planner page does the full UI for resolving them.
+    conflicts: list[dict] = []
+    for i in range(len(enrolled)):
+        for j in range(i + 1, len(enrolled)):
+            if enrolled[i].conflicts(enrolled[j]):
+                clash_slot = _first_overlapping_slot(enrolled[i], enrolled[j])
+                conflicts.append(
+                    {
+                        "a_code": enrolled[i].code,
+                        "a_name": enrolled[i].name,
+                        "b_code": enrolled[j].code,
+                        "b_name": enrolled[j].name,
+                        "day_label": _DAY_LABEL.get(clash_slot.day, "?") if clash_slot else "",
+                        "period_label": _period_label(clash_slot.period) if clash_slot else "",
+                    }
+                )
+
+    # Week grid — group the student's enrolled course timeslots by day.
+    week_events = _week_events_from_enrolled(enrolled, conflicts)
+
+    # Recommendations — feed the student's empty slots into the
+    # SlotRecommender, take the top 4 by rating.
+    recommender = slot_recommender_for_student(student)
+    free_slots = empty_slots_for_student(student)
+    enrolled_codes = {c.code for c in enrolled}
+    rec_courses = [
+        c for c in recommender.recommend(student, free_slots)
+        if c.code not in enrolled_codes
+    ][:4]
+    recommendations = [
+        {
+            "code": c.code,
+            "name": c.name,
+            "teacher": c.teacher.name if c.teacher else "",
+            "credits": c.credits,
+            "slot_label": _slot_summary(c),
+            "category": c.category_label(),
+            "rating": round(c.get_avg_rating(), 1),
+            # Match-score is a soft heuristic: rating share + a small
+            # boost for shorter timeslot lists (single-slot courses
+            # land in a free hour with no spill). Not displayed as a
+            # firm number — used to sort the cards.
+            "match_score": _match_score(c, enrolled),
+        }
+        for c in rec_courses
+    ]
+
+    # Following teachers — proxy "follow" as "teaches a course the
+    # student is currently taking", until a real Follow model exists.
+    following_teachers = _followed_teachers(enrolled)
+
+    todos = _build_todos(
+        student_record=student_record,
+        conflicts=conflicts,
+        candidate_pool=candidate_pool,
+        key_dates=NTNU_113_2_KEY_DATES,
+        today=today,
+    )
+
+    return {
+        "available": True,
+        "student": {
+            "student_id": student.student_id,
+            "name": student.name,
+            "department": student.department,
+            "grade": student.grade,
+        },
+        "stats": {
+            "credits_done": credits_done,
+            "credits_target": credits_target,
+            "credits_target_percent": credits_target_percent,
+            "current_credits": current_credits,
+            "course_count": len(enrolled),
+            "candidate_pool": candidate_pool,
+            "version_count": version_count,
+        },
+        "week_events": week_events,
+        "todos": todos,
+        "recommendations": recommendations,
+        "recent_reviews": _recent_reviews_snapshot(),
+        "following_teachers": following_teachers,
+        "conflicts": conflicts,
+        "key_dates": key_dates,
+        "semester_label": CURRENT_SEMESTER_LABEL,
+    }
+
+
+_DAY_LABEL = {1: "一", 2: "二", 3: "三", 4: "四", 5: "五", 6: "六", 7: "日"}
+_PERIOD_LABEL_BY_INT = {i + 1: code for i, code in enumerate(NTNU_DEFAULT_PERIODS)}
+
+
+def _period_label(period_int: int) -> str:
+    """Render the 1..15 period integer as the school's period code ("3" / "A")."""
+    return _PERIOD_LABEL_BY_INT.get(period_int, str(period_int))
+
+
+def _slot_summary(course) -> str:
+    if not course.timeslots:
+        return "—"
+    parts = []
+    for slot in course.timeslots:
+        parts.append(
+            f"週{_DAY_LABEL.get(slot.day, slot.day)}{_period_label(slot.period)}",
+        )
+    return " · ".join(parts)
+
+
+def _first_overlapping_slot(a, b):
+    for sa in a.timeslots:
+        for sb in b.timeslots:
+            if sa.overlaps(sb):
+                return sa
+    return None
+
+
+def _match_score(course, enrolled) -> int:
+    """Rough 0-100 score for the recommendation card sort.
+
+    Pure heuristic — the cards are already filtered to overlap a free
+    slot and the list is rating-sorted upstream. This just hints
+    visually that the top card is "better" than the bottom.
+    """
+    rating = course.get_avg_rating() or 0.0
+    base = int(rating / 5 * 80)
+    bonus = 20 if len(course.timeslots) == 1 else 10 if len(course.timeslots) == 2 else 0
+    return min(100, base + bonus)
+
+
+def _week_events_from_enrolled(enrolled, conflicts) -> list[dict]:
+    """Flatten enrolled courses into [{day, period_label, ...}] rows.
+
+    The home grid only shows weekdays 1..5 — Sat/Sun courses are not
+    rendered (they would need a wider grid, and the demo flow doesn't
+    feature weekend courses).
+    """
+    conflict_pairs = {
+        tuple(sorted([c["a_code"], c["b_code"]]))
+        for c in conflicts
+    }
+    conflict_codes: set[str] = set()
+    for c in conflicts:
+        conflict_codes.add(c["a_code"])
+        conflict_codes.add(c["b_code"])
+    rows: list[dict] = []
+    for course in enrolled:
+        warning = any(
+            tuple(sorted([course.code, other_code])) in conflict_pairs
+            for other_code in conflict_codes
+        )
+        for slot in course.timeslots:
+            if slot.day < 1 or slot.day > 5:
+                continue
+            rows.append(
+                {
+                    "day": slot.day,
+                    "day_label": _DAY_LABEL.get(slot.day, "?"),
+                    "period_int": slot.period,
+                    "period_label": _period_label(slot.period),
+                    "course_code": course.code,
+                    "course_name": course.name,
+                    "teacher": course.teacher.name if course.teacher else "",
+                    "is_conflict": warning,
+                }
+            )
+    rows.sort(key=lambda r: (r["day"], r["period_int"]))
+    return rows
+
+
+def _followed_teachers(enrolled) -> list[dict]:
+    """Distinct teachers across the student's enrolled courses, with the
+    list of course names they currently teach for the student."""
+    seen: dict[str, dict] = {}
+    for course in enrolled:
+        if not course.teacher:
+            continue
+        key = course.teacher.email or course.teacher.name
+        entry = seen.setdefault(
+            key,
+            {
+                "name": course.teacher.name,
+                "department": course.teacher.department,
+                "title": course.teacher.title,
+                "courses": [],
+            },
+        )
+        entry["courses"].append(course.name)
+    rows = []
+    for entry in seen.values():
+        rows.append(
+            {
+                "name": entry["name"],
+                "department": entry["department"],
+                "title": entry["title"],
+                "courses_str": " · ".join(entry["courses"]),
+                # Avatar initial — first character of the teacher's
+                # display name. Pure cosmetic so an empty name still
+                # renders something.
+                "avatar_initial": entry["name"][:1] if entry["name"] else "·",
+            }
+        )
+    return rows
+
+
+def _recent_reviews_snapshot(limit: int = 3) -> list[dict]:
+    """Latest review rows, joined to the course they're for."""
+    rows = []
+    for review in (
+        ReviewRecord.objects.select_related("course").order_by("-id")[:limit]
+    ):
+        body = (review.body or "").strip()
+        rows.append(
+            {
+                "course_code": review.course.code if review.course_id else "",
+                "course_name": review.course.name if review.course_id else "未知課程",
+                "rating": review.rating,
+                "snippet": body[:60] + ("…" if len(body) > 60 else ""),
+                "is_anonymous": review.is_anonymous,
+            }
+        )
+    return rows
+
+
+def _build_todos(
+    *, student_record, conflicts, candidate_pool, key_dates, today,
+) -> list[dict]:
+    """Surface the actionable items for the home to-do list."""
+    todos: list[dict] = []
+    if conflicts:
+        first = conflicts[0]
+        todos.append(
+            {
+                "tone": "danger",
+                "badge": "急 · 今日",
+                "label": (
+                    f"解決 {first['a_name']} 與 {first['b_name']} 的時段衝堂"
+                ),
+                "target_url": "/planner/",
+                "target_label": "前往課表 →",
+            }
+        )
+
+    if candidate_pool > 0:
+        todos.append(
+            {
+                "tone": "warn",
+                "badge": "候選池",
+                "label": (
+                    f"候選池中還有 {candidate_pool} 門課待決定"
+                ),
+                "target_url": "/planner/",
+                "target_label": "決定加入 →",
+            }
+        )
+
+    for entry in key_dates:
+        if entry["date"] < today:
+            continue
+        days_left = (entry["date"] - today).days
+        if days_left > 30:
+            continue
+        todos.append(
+            {
+                "tone": "warn" if days_left <= 7 else "neutral",
+                "badge": f"{entry['date'].month}/{entry['date'].day}",
+                "label": entry["label"],
+                "target_url": None,
+                "target_label": f"還有 {days_left} 天" if days_left else "今日",
+            }
+        )
+
+    if not todos:
+        todos.append(
+            {
+                "tone": "neutral",
+                "badge": "本學期",
+                "label": "目前沒有待辦事項",
+                "target_url": None,
+                "target_label": "",
+            }
+        )
+    return todos
+
+
 class HomeView(MobileAwareView):
-    """P0 home / dashboard."""
+    """P0 home / dashboard.
+
+    Renders the personalized landing page for a logged-in student.
+    All data comes from the live ORM via ``_build_home_payload``;
+    anonymous viewers see the same layout in a "not yet logged in"
+    state with empty lists rather than a redirect, so the page is
+    still useful as a landing target.
+    """
+
     template_name = "courses/home.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        student_record = resolve_authenticated_student(self.request)
+        payload = _build_home_payload(student_record)
+        context["home_payload"] = payload
+        context["home_payload_json"] = json.dumps(
+            payload, cls=DjangoJSONEncoder, ensure_ascii=False,
+        )
+        return context
 
 
 class BaseCourseView(MobileAwareView):
