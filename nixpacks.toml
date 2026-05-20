@@ -10,11 +10,19 @@
 #   5. (start)   : Procfile's `web:` boots gunicorn
 
 [phases.setup]
-nixPkgs = ["python312"]
+# python312Packages.pip is required because Nix's bare `python312` does
+# not expose a top-level `pip` command on PATH — only `python3 -m pip`
+# works, and even that needs the pip package to be installed alongside
+# the interpreter. Without it Railway's nixpacks build dies at the
+# install phase with `pip: command not found`.
+nixPkgs = ["python312", "python312Packages.pip"]
 
 [phases.install]
 cmds = [
-    "pip install --upgrade pip uv",
+    # Invoke pip via `python3 -m pip` rather than a bare `pip` so the
+    # build works regardless of whether the pip script lands on PATH
+    # in a given Nix profile.
+    "python3 -m pip install --upgrade pip uv",
     "uv sync --frozen --no-dev",
 ]
 
