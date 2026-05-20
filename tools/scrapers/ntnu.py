@@ -101,16 +101,23 @@ class NTNUScraper(BaseScraper):
                     cofopd_frame.evaluate(f"Ext.getCmp('term1').setValue('{term}')")
 
                     logger.info("Triggering export and waiting for POST...")
-                    with page.expect_request(
-                        lambda req: EXPORT_ENDPOINT in req.url,
-                        timeout=30_000,
-                    ):
-                        frame.locator("#btn_1-btnEl").click()
-
+                    # The export POST originates from the iframe, not the
+                    # top-level page. page.expect_request listens only at
+                    # the page scope and misses iframe-initiated requests
+                    # — context.on('request', ...) registered above is
+                    # what catches them. Click the button, then poll the
+                    # shared capture list for up to 30s.
+                    frame.locator("#btn_1-btnEl").click()
+                    deadline = time.time() + 30
+                    while not captured_post_data and time.time() < deadline:
+                        page.wait_for_timeout(250)
                     if not captured_post_data:
                         return ScraperResult(
                             success=False,
-                            error_message="未攔截到 POST Body。",
+                            error_message=(
+                                "30 秒內未攔截到匯出 POST。NTNU 系統可能變動，"
+                                "請檢查 #btn_1-btnEl 點擊是否仍會觸發匯出。"
+                            ),
                         )
 
                     post_body = captured_post_data[0]

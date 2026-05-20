@@ -37,7 +37,10 @@ class WeekParity(Enum):
     EVEN = "even"
 
 
-_DAY_LABELS = {1: "週一", 2: "週二", 3: "週三", 4: "週四", 5: "週五"}
+_DAY_LABELS = {
+    1: "週一", 2: "週二", 3: "週三", 4: "週四", 5: "週五",
+    6: "週六", 7: "週日",
+}
 
 
 @dataclass(frozen=True)
@@ -45,7 +48,9 @@ class TimeSlot:
     """A single weekday × period × parity tuple.
 
     Args:
-        day: 1 (Monday) – 5 (Friday).
+        day: 1 (Monday) – 7 (Sunday). NTNU's in-service / EMBA programs
+            schedule weekend classes, so the week needs the full range
+            even though the UC-1 grid template only renders Mon–Fri.
         period: 1 – 15 (school's local period index).
         week_parity: BOTH / ODD / EVEN.
         school: short school identifier — ``"ntnu"`` by default. Two slots
@@ -68,8 +73,8 @@ class TimeSlot:
     end_time: time | None = field(default=None)
 
     def __post_init__(self) -> None:
-        if not 1 <= self.day <= 5:
-            raise ValueError(f"day must be in 1..5, got {self.day}")
+        if not 1 <= self.day <= 7:
+            raise ValueError(f"day must be in 1..7, got {self.day}")
         if not 1 <= self.period <= 15:
             raise ValueError(f"period must be in 1..15, got {self.period}")
         if (self.start_time is None) != (self.end_time is None):

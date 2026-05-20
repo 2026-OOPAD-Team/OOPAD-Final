@@ -21,6 +21,7 @@ dependencies = [
     "gunicorn>=21.2",
     "whitenoise[brotli]>=6.6",
     "dj-database-url>=2.1",
+    "xlrd>=2.0.2",
 ]
 
 [dependency-groups]

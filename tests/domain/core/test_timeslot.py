@@ -36,7 +36,15 @@ def test_invalid_day_rejected() -> None:
     with pytest.raises(ValueError):
         TimeSlot(day=0, period=3, week_parity=WeekParity.BOTH)
     with pytest.raises(ValueError):
-        TimeSlot(day=6, period=3, week_parity=WeekParity.BOTH)
+        TimeSlot(day=8, period=3, week_parity=WeekParity.BOTH)
+
+
+def test_weekend_days_accepted() -> None:
+    # NTNU's in-service / EMBA classes schedule on Sat / Sun; the
+    # domain must accept these even though the UC-1 grid template
+    # only paints Mon-Fri.
+    TimeSlot(day=6, period=3)
+    TimeSlot(day=7, period=3)
 
 
 def test_invalid_period_rejected() -> None:
