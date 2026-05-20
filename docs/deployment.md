@@ -141,6 +141,23 @@ In **CF Pages → Custom domains**: add `static.yourdomain.com`.
 
 Both pipelines run independently from the same commit; no shared state.
 
+## Troubleshooting
+
+- **Build dies at `nix-env -if` with `No space left on device`**: the
+  Metal build worker's local Nix store filled up (usually after a
+  Railway platform incident leaves stale builds behind). Retry the
+  deploy — Railway round-robins onto a fresh worker. If 2-3 retries
+  in the same region all fail, switch region in
+  Settings → Networking or wait 15-30 min for the pool to recover.
+- **Health check returns 301 / service never goes Active**: Django
+  is HTTPS-redirecting the internal HTTP probe. Make sure
+  `DJANGO_SECURE_SSL_REDIRECT` is unset or `false`; the edge already
+  upgrades HTTP → HTTPS for real user traffic.
+- **`No DATABASE_URL environment variable set`** during preDeploy:
+  the Postgres reference variable is not linked. In the web service
+  Variables tab, ensure `DATABASE_URL = ${{Postgres.DATABASE_URL}}`
+  exists as a reference, not a hardcoded string.
+
 ## How the static path actually works
 
 1. `manage.py collectstatic` copies everything under `static/` into
