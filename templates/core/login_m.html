@@ -1,6 +1,6 @@
 {% extends "base_mobile.html" %}
 {% load static %}
-{% block title %}登入 / 註冊 · NTNU CourseHub{% endblock %}
+{% block title %}登入 · NTNU CourseHub{% endblock %}
 {% block mobile_title %}登入{% endblock %}
 
 {% block extra_head %}
@@ -8,9 +8,6 @@
   .auth-bg { background: linear-gradient(180deg, var(--primary-50) 0%, var(--bg) 50%); }
   [data-theme="dark"] .auth-bg { background: linear-gradient(180deg, rgba(58,97,144,.12) 0%, var(--bg) 50%); }
   .ntnu-mark { width: 64px; height: 64px; border-radius: 14px; background: linear-gradient(135deg, var(--primary-500), var(--primary-700)); display:flex; align-items:center; justify-content:center; color:white; font-size:26px; font-weight:800; letter-spacing:1px; margin: 0 auto 14px; }
-  .scope-row { display:flex; gap:10px; padding: 10px 12px; background:var(--bg-elevated); border:1px solid var(--border); border-radius: 10px; margin-bottom: 8px; align-items:flex-start; }
-  .scope-icon { width:28px; height:28px; border-radius:6px; background:var(--primary-50); color:var(--primary-700); display:flex; align-items:center; justify-content:center; font-size:14px; flex-shrink:0; }
-  [data-theme="dark"] .scope-icon { background: rgba(58,97,144,.18); }
 </style>
 {% endblock %}
 
@@ -28,33 +25,35 @@
       <h2 class="text-[18px] font-bold mb-1">登入您的帳號</h2>
       <p class="text-[11.5px] mb-3" style="color: var(--text-muted)">建議使用師大信箱以驗證學生身份</p>
 
-      <form action="#" method="post">
+      <form action="{% url 'core:login' %}" method="post">
         {% csrf_token %}
+        {% if request.GET.next %}<input type="hidden" name="next" value="{{ request.GET.next }}">{% endif %}
+        {% if error %}
+          <p class="text-[12px] mb-2 px-3 py-2 rounded" style="background: var(--danger-50); color: var(--danger-700); border:1px solid var(--danger-200)">
+            {{ error }}
+          </p>
+        {% endif %}
         <div class="space-y-2">
-          <input class="w-full px-3 py-2.5 border rounded-md text-[13.5px]" style="border-color:var(--border); background:var(--bg-elevated)" placeholder="電子信箱" type="email" name="email"/>
-          <input class="w-full px-3 py-2.5 border rounded-md text-[13.5px]" style="border-color:var(--border); background:var(--bg-elevated)" placeholder="密碼" type="password" name="password"/>
+          <input class="w-full px-3 py-2.5 border rounded-md text-[13.5px]" style="border-color:var(--border); background:var(--bg-elevated)" placeholder="學號（學生）或師大信箱（教師）" type="text" name="username" required/>
+          <input class="w-full px-3 py-2.5 border rounded-md text-[13.5px]" style="border-color:var(--border); background:var(--bg-elevated)" placeholder="密碼" type="password" name="password" required/>
           <div class="flex items-center justify-between text-[11.5px]">
             <label class="flex items-center gap-1.5" style="color:var(--text-muted)"><input type="checkbox" name="remember" checked/> 保持登入</label>
             <a class="underline" style="color:var(--primary-700)" href="#">忘記密碼？</a>
           </div>
           <button class="btn btn-primary w-full mt-2" style="height:44px; font-size:14px" type="submit">登入</button>
-          <button class="btn btn-secondary w-full" type="button">建立新帳號</button>
         </div>
+        <p class="text-[11px] mt-3" style="color: var(--text-soft)">
+          Demo 帳號：<code>41143203s</code> / <code>demo1234</code>。
+        </p>
       </form>
 
-      <p class="text-[10.5px] mt-4 pt-3 border-t" style="border-color:var(--border); color: var(--text-soft)">
-        註冊即表示同意 <span class="underline">服務條款</span>。
+      <p class="text-xs text-center mt-4" style="color: var(--text-muted)">
+        目前僅開放校內帳號登入，註冊功能尚未開放。
       </p>
-    </div>
 
-    <div class="app-card p-4 mt-4" style="background:var(--accent-50); border-color: rgba(217,119,6,.25)">
-      <p class="text-[12px] font-semibold mb-2" style="color: var(--accent-700)">登入後將引導您：</p>
-      <ol class="text-[11.5px] space-y-1 ml-3" style="list-style:decimal; color:var(--text-muted)">
-        <li>選擇學系與年級</li>
-        <li>匯入已修課程</li>
-        <li>連結 Google Calendar (選用)</li>
-        <li>設定畢業目標</li>
-      </ol>
+      <p class="text-[10.5px] mt-4 pt-3 border-t" style="border-color:var(--border); color: var(--text-soft)">
+        登入即表示同意 <span class="underline">服務條款</span>。
+      </p>
     </div>
 
     <p class="text-center text-[10.5px] mt-6" style="color: var(--text-soft)">
