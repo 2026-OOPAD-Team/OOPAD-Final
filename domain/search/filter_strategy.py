@@ -275,8 +275,11 @@ class NLQueryCommand(FilterStrategy):
     ``context.extras`` so the downstream Strategy chain (TimeSlotGridFilter,
     CategoryFilter, DepartmentFilter, …) can do the actual filtering.
 
-    MLService is imported lazily so the module's import cost stays low for
-    callers that never run NL search.
+    Legacy path: uses :class:`MLService` (KeyBERT). The newer hybrid
+    pipeline goes through :class:`NLQueryDispatcher` and writes its
+    :class:`ParsedQuery` into ``context.extras`` directly at the view
+    layer; this strategy stays for back-compat with the
+    ``DJANGO_ENABLE_ML_SEARCH`` path.
     """
 
     def apply(
@@ -289,3 +292,94 @@ class NLQueryCommand(FilterStrategy):
             extracted = MLService.extract_params(query)
             context.extras.update(extracted)
         return courses
+
+
+class DayFilter(FilterStrategy):
+    """Keep courses whose any timeslot.day appears in ``extras['days']``.
+
+    ``days`` is a tuple of 1..7 weekday integers. An empty / missing
+    value passes every course through (no filter applied).
+    """
+
+    def apply(
+        self, courses: list[BaseCourse], context: SearchContext,
+    ) -> list[BaseCourse]:
+        days_raw = context.extras.get("days") or ()
+        if not days_raw:
+            return courses
+        days = frozenset(days_raw)
+        return [
+            c for c in courses
+            if any(slot.day in days for slot in c.timeslots)
+        ]
+
+
+class PeriodRangeFilter(FilterStrategy):
+    """Keep courses with any timeslot in ``extras['period_range']`` (lo..hi)."""
+
+    def apply(
+        self, courses: list[BaseCourse], context: SearchContext,
+    ) -> list[BaseCourse]:
+        rng = context.extras.get("period_range")
+        if not rng:
+            return courses
+        try:
+            lo, hi = rng
+            lo = int(lo)
+            hi = int(hi)
+        except (TypeError, ValueError):
+            return courses
+        return [
+            c for c in courses
+            if any(lo <= slot.period <= hi for slot in c.timeslots)
+        ]
+
+
+class GradingSweetnessFilter(FilterStrategy):
+    """Keep courses whose A+ rate suggests at least the requested sweetness.
+
+    We don't have a first-class "grading sweetness" field yet — the
+    closest proxy is the historical A+ percentage from
+    ``GradeDistRecord``. The conversion is ``sweetness = a_plus_pct /
+    20`` (so 100% A+ ≈ 5.0 "very sweet").
+
+    Inclusive on unrated courses: a course with no grade history
+    (``a_plus_pct == 0``) is treated as "unknown" and kept, mirroring
+    the same convention as :func:`_filter_by_rating_inclusive` in the
+    view layer. Without this, every course in the live catalog would be
+    filtered out because GradeDistRecord is sparsely populated.
+
+    TODO: wire to a real ReviewRecord aggregation once the grading-sweetness
+    dimension is added to the review model.
+    """
+
+    def apply(
+        self, courses: list[BaseCourse], context: SearchContext,
+    ) -> list[BaseCourse]:
+        min_sw = context.extras.get("grading_sweetness_min")
+        if min_sw is None:
+            return courses
+        try:
+            threshold = float(min_sw)
+        except (TypeError, ValueError):
+            return courses
+
+        result: list[BaseCourse] = []
+        for c in courses:
+            grade_dist = c.get_grade_dist()
+            a_plus_pct = 0.0
+            if hasattr(grade_dist, "a_plus_pct") and grade_dist.a_plus_pct is not None:
+                try:
+                    a_plus_pct = float(grade_dist.a_plus_pct)
+                except (TypeError, ValueError):
+                    a_plus_pct = 0.0
+            elif isinstance(grade_dist, dict) and "A+" in grade_dist:
+                try:
+                    a_plus_pct = float(grade_dist["A+"])
+                except (TypeError, ValueError):
+                    a_plus_pct = 0.0
+            sweetness = a_plus_pct / 20.0
+            # Unrated courses ride through; rated courses must meet threshold.
+            if a_plus_pct == 0.0 or sweetness >= threshold:
+                result.append(c)
+        return result

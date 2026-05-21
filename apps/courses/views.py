@@ -31,13 +31,19 @@ from domain.search.filter_strategy import (
     CategoryFilter,
     ConflictFilter,
     CreditsFilter,
+    DayFilter,
     DepartmentFilter,
     GradeDistFilter,
+    GradingSweetnessFilter,
     NLQueryCommand,
+    PeriodRangeFilter,
     RatingFilter,
     SearchContext,
     TimeSlotGridFilter,
 )
+from domain.search.llm_parser import AnthropicLLMParser
+from domain.search.mlservice import NLQueryDispatcher
+from domain.search.nl_parser import ParsedQuery, RuleBasedNLParser
 from domain.search.search_facade import SearchFacade
 
 # Default page size for the search result grids. Keeps the rendered HTML
@@ -1025,6 +1031,176 @@ def _ml_search_enabled() -> bool:
     )
 
 
+def _nl_provider() -> str:
+    """Read the configured NL parsing strategy from the environment.
+
+    Recognised values: ``rules`` / ``llm`` / ``hybrid`` / ``none``.
+    Defaults to ``hybrid`` in prod so the rule-based path covers the
+    common queries and the LLM picks up the long tail. Tests set
+    ``DJANGO_NL_PROVIDER=rules`` so they never hit the network.
+    """
+    value = os.environ.get("DJANGO_NL_PROVIDER", "").strip().lower()
+    if value in {"rules", "llm", "hybrid", "none"}:
+        return value
+    return "hybrid"
+
+
+def _live_dept_resolver(alias: str) -> list[str]:
+    """Map a Chinese department alias to canonical strings present in DB.
+
+    Reads distinct ``CourseOffering.department`` values and returns
+    only those that match the alias's static synonyms. This way the
+    parser's department output is guaranteed to filter to a non-empty
+    set when the alias matches at least one real catalog entry.
+    """
+    candidates = RuleBasedNLParser.DEPT_ALIASES.get(alias, ())
+    if not candidates:
+        return []
+    live = set(
+        CourseOffering.objects
+        .exclude(department="")
+        .values_list("department", flat=True)
+        .distinct(),
+    )
+    return [c for c in candidates if c in live]
+
+
+def _anthropic_call(prompt: str) -> str:
+    """Forward ``prompt`` to Anthropic Claude Haiku and return the raw text.
+
+    Imports the SDK lazily so envs without ``anthropic`` installed (or
+    without ``ANTHROPIC_API_KEY`` set) still load the view module. The
+    dispatcher catches any exception this raises and falls back to the
+    rule result.
+    """
+    import anthropic  # noqa: PLC0415 — lazy import keeps optional dep optional
+
+    api_key = os.environ.get("ANTHROPIC_API_KEY")
+    if not api_key:
+        raise RuntimeError("ANTHROPIC_API_KEY is not set")
+    client = anthropic.Anthropic(api_key=api_key)
+    msg = client.messages.create(
+        model="claude-haiku-4-5",
+        max_tokens=400,
+        system=AnthropicLLMParser.SYSTEM_PROMPT,
+        messages=[{"role": "user", "content": prompt}],
+    )
+    # The SDK returns a list of content blocks; the system prompt
+    # explicitly asks for JSON-only so we read the first block's text.
+    if not msg.content:
+        return ""
+    block = msg.content[0]
+    text = getattr(block, "text", "")
+    return text or ""
+
+
+def _build_dispatcher() -> NLQueryDispatcher:
+    """Construct a configured :class:`NLQueryDispatcher` for the current env.
+
+    The LLM parser is wired in only when the provider asks for it AND
+    the ``anthropic`` package is importable AND ``ANTHROPIC_API_KEY``
+    is set. Missing any of those three silently degrades to the
+    rule-based path — the endpoint must never 500 just because the
+    optional LLM is offline.
+    """
+    provider = _nl_provider()
+    rule_parser = RuleBasedNLParser(dept_resolver=_live_dept_resolver)
+    llm_parser: AnthropicLLMParser | None = None
+    if provider in {"llm", "hybrid"} and _llm_available():
+        llm_parser = AnthropicLLMParser(anthropic_call=_anthropic_call)
+    return NLQueryDispatcher(
+        provider=provider,  # type: ignore[arg-type]
+        rule_parser=rule_parser,
+        llm_parser=llm_parser,
+    )
+
+
+def _llm_available() -> bool:
+    """Return True iff the ``anthropic`` SDK is installed and the key is set."""
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        return False
+    try:
+        import importlib
+
+        importlib.import_module("anthropic")
+    except ImportError:
+        return False
+    return True
+
+
+def _parsed_to_extras(parsed: ParsedQuery) -> dict:
+    """Convert a :class:`ParsedQuery` into ``SearchContext.extras`` keys.
+
+    Only writes keys for fields that are actually populated so each
+    filter strategy's "missing = pass through" semantics keep working.
+    """
+    extras: dict = {}
+    if parsed.days:
+        extras["days"] = parsed.days
+    if parsed.period_range is not None:
+        extras["period_range"] = parsed.period_range
+    if parsed.departments:
+        extras["nl_departments"] = parsed.departments
+        extras["nl_department_logic"] = parsed.department_logic
+    if parsed.grading_sweetness_min is not None:
+        extras["grading_sweetness_min"] = parsed.grading_sweetness_min
+    if parsed.credits is not None:
+        extras["credits"] = parsed.credits
+    if parsed.rating_min is not None:
+        extras["min_rating"] = parsed.rating_min
+    if parsed.a_plus_min is not None:
+        extras["min_a_plus_pct"] = parsed.a_plus_min
+    if parsed.no_conflict:
+        extras["no_conflict"] = True
+    if parsed.keywords:
+        extras["nl_keywords"] = parsed.keywords
+    return extras
+
+
+def _filter_by_departments_or(courses, departments: tuple[str, ...]):
+    """Inclusive multi-dept filter: keep courses whose dept is any of ``departments``.
+
+    Reuses the same offering-index logic as the single-dept filter,
+    just with set membership instead of equality. Empty list passes
+    everything through.
+    """
+    if not departments:
+        return courses
+    offering_index = _offering_departments_index()
+    wanted = set(departments)
+    result = []
+    for c in courses:
+        teacher_dept = ""
+        if c.teacher is not None:
+            teacher_dept = (c.teacher.department or "").strip()
+        if teacher_dept and teacher_dept in wanted:
+            result.append(c)
+            continue
+        if offering_index.get(c.code, frozenset()) & wanted:
+            result.append(c)
+    return result
+
+
+def _keyword_match(courses, tokens):
+    """Filter ``courses`` to those whose name / code / teacher contains any token."""
+    if not tokens:
+        return list(courses)
+    lowered = [t.lower() for t in tokens if t]
+    if not lowered:
+        return list(courses)
+    matched = []
+    for c in courses:
+        haystack = " ".join([
+            (c.name or "").lower(),
+            (c.code or "").lower(),
+            (c.teacher.name if c.teacher else "").lower(),
+            (c.teacher.department if c.teacher else "").lower(),
+        ])
+        if any(tok in haystack for tok in lowered):
+            matched.append(c)
+    return matched
+
+
 def _jieba_keyword_match(query: str, courses):
     """Lightweight fallback for ``NLSearchView`` when ML is disabled.
 
@@ -1073,21 +1249,18 @@ def _jieba_keyword_match(query: str, courses):
 
 
 class NLSearchView(BaseCourseView):
-    """UC-2: natural-language search implementation.
+    """UC-2: natural-language search via the hybrid rule / LLM dispatcher.
 
-    Has two execution paths depending on ``DJANGO_ENABLE_ML_SEARCH``:
+    Provider is chosen at request time from ``DJANGO_NL_PROVIDER``:
 
-    1. ML on  — runs ``NLQueryCommand`` which lazily imports KeyBERT /
-       sentence-transformers and extracts structured filters from the
-       query, then feeds them through the strategy chain.
-    2. ML off — runs ``_jieba_keyword_match`` which segments the query
-       with jieba (no heavy ML deps) and keeps any course whose
-       name / teacher / department contains a matched token.
+    - ``hybrid`` (default): rule-based first, LLM fallback when the
+      rule pass extracts no structured filter. Recommended for prod.
+    - ``rules``: rule-based only. No network calls — used by tests.
+    - ``llm``: LLM only; falls back to rule on API failure.
+    - ``none``: legacy jieba-only keyword match (PR #60 safety net).
 
-    The ML path is gated because the model download is ~400 MB and
-    blocks the gunicorn worker past its 30 s timeout on first call;
-    the jieba path keeps the endpoint fast enough for live traffic
-    while still feeling like NL search to demo audiences.
+    The legacy ``DJANGO_ENABLE_ML_SEARCH`` KeyBERT path is still
+    available as a separate branch for back-compat with older demos.
     """
 
     template_name = "courses/search_nl.html"
@@ -1105,8 +1278,8 @@ class NLSearchView(BaseCourseView):
         )
 
         if _ml_search_enabled():
-            # Heavy path — uses KeyBERT via NLQueryCommand to extract
-            # structured filters, then runs them through the chain.
+            # Legacy KeyBERT path. Kept for back-compat with the
+            # demo environments that still want the heavy model.
             strategies = [
                 NLQueryCommand(),
                 DepartmentFilter(),
@@ -1122,16 +1295,14 @@ class NLSearchView(BaseCourseView):
             parsed_filters = dict(search_context.extras)
             parsed_filters.pop('query_string', None)
         else:
-            # Jieba-only path. Match keywords directly, no ML model
-            # download, no torch import.
-            matched, tokens = _jieba_keyword_match(query, all_courses)
-            # Run conflict filter only when explicitly opted in.
-            if self.request.GET.get('no_conflict'):
-                conflict_strategies = [ConflictFilter()]
-                facade = SearchFacade(strategies=conflict_strategies)
-                matched = facade.search(matched, search_context)
-            results = matched
-            parsed_filters = {"keywords": tokens} if tokens else {}
+            # New default: hybrid rule + LLM dispatcher. Returns a
+            # ParsedQuery with structured filters; we project that
+            # into SearchContext.extras and run the strategy chain.
+            results, parsed_filters = self._run_hybrid_pipeline(
+                query=query,
+                all_courses=all_courses,
+                search_context=search_context,
+            )
 
         # Paginate so 16 MB responses become 200 KB responses.
         page_number = _safe_int(self.request.GET.get('page'), 1)
@@ -1153,6 +1324,99 @@ class NLSearchView(BaseCourseView):
         context['page_querystring'] = query_params.urlencode()
         context['parsed_filters'] = parsed_filters
         context['ml_search_enabled'] = _ml_search_enabled()
+        context['nl_provider'] = _nl_provider()
         context['student'] = student_domain_obj
 
         return context
+
+    def _run_hybrid_pipeline(
+        self,
+        *,
+        query: str,
+        all_courses: list,
+        search_context: SearchContext,
+    ) -> tuple[list, dict]:
+        """Run the rule + LLM dispatcher and apply the strategy chain.
+
+        Steps:
+        1. Build the configured dispatcher (env-driven).
+        2. Parse the raw query into a :class:`ParsedQuery`.
+        3. Project the parsed result into ``search_context.extras``
+           so each filter strategy can pick up its key.
+        4. Run the strategy chain (day, period range, credits,
+           grading-sweetness, optional conflict).
+        5. Layer the dept and keyword filters at the view level — same
+           pattern as :class:`SearchView`, where we keep dept matching
+           in the view because the live ``CourseOffering.department``
+           strings don't fit the legacy strategy's static map.
+        """
+        # Empty query — return everything (frontend treats this as
+        # "show me the whole catalog" so the user can browse).
+        if not query.strip():
+            return list(all_courses), {}
+
+        dispatcher = _build_dispatcher()
+        try:
+            parsed: ParsedQuery = dispatcher.parse(query)
+        except Exception:  # noqa: BLE001 — keep endpoint alive on any parser glitch
+            parsed = ParsedQuery()
+
+        extras = _parsed_to_extras(parsed)
+        # ConflictFilter consumes the student object plus an explicit
+        # opt-in via ``no_conflict``. Honour either the rule-extracted
+        # flag or the legacy ``?no_conflict=1`` query param.
+        no_conflict_param = bool(self.request.GET.get("no_conflict"))
+        wants_no_conflict = bool(extras.get("no_conflict")) or no_conflict_param
+
+        search_context.extras.update(extras)
+
+        strategies: list = []
+        if wants_no_conflict:
+            strategies.append(ConflictFilter())
+        if parsed.days:
+            strategies.append(DayFilter())
+        if parsed.period_range is not None:
+            strategies.append(PeriodRangeFilter())
+        if parsed.credits is not None:
+            strategies.append(CreditsFilter())
+        if parsed.grading_sweetness_min is not None:
+            strategies.append(GradingSweetnessFilter())
+
+        facade = SearchFacade(strategies=strategies)
+        results = facade.search(all_courses, search_context)
+
+        # Dept filter lives outside the strategy chain — same reason as
+        # the keyword-only SearchView path: live catalog uses CSIE /
+        # 通識 / 共同科 strings that the legacy DepartmentFilter doesn't
+        # understand. ``_filter_by_departments_or`` accepts the parsed
+        # canonical list and reuses the offering index.
+        if parsed.departments:
+            results = _filter_by_departments_or(results, parsed.departments)
+
+        # Leftover keywords feed a final fuzzy-match narrowing pass —
+        # only when no structured filter at all matched. With a
+        # structured filter we keep the structured result intact so the
+        # user's "禮拜五早上" doesn't get filtered to courses whose name
+        # literally contains "禮拜五".
+        if parsed.is_empty() and parsed.keywords:
+            results = _keyword_match(results, parsed.keywords)
+
+        parsed_filters: dict = {
+            "days": list(parsed.days),
+            "period_range": parsed.period_range,
+            "departments": list(parsed.departments),
+            "department_logic": parsed.department_logic,
+            "grading_sweetness_min": parsed.grading_sweetness_min,
+            "credits": parsed.credits,
+            "rating_min": parsed.rating_min,
+            "a_plus_min": parsed.a_plus_min,
+            "no_conflict": parsed.no_conflict,
+            "keywords": list(parsed.keywords),
+        }
+        # Strip empty / default entries so the template doesn't render
+        # noise. The view's existing template just dumps this dict.
+        parsed_filters = {
+            k: v for k, v in parsed_filters.items()
+            if v not in (None, [], (), False)
+        }
+        return results, parsed_filters

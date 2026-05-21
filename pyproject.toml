@@ -22,6 +22,11 @@ dependencies = [
     "whitenoise[brotli]>=6.6",
     "dj-database-url>=2.1",
     "xlrd>=2.0.2",
+    # UC-2 NL search — LLM fallback parser. The view layer imports
+    # anthropic lazily and the dispatcher fails open to the rule-based
+    # parser when ANTHROPIC_API_KEY is unset, so this is a soft dep at
+    # runtime.
+    "anthropic>=0.40.0",
 ]
 
 [dependency-groups]

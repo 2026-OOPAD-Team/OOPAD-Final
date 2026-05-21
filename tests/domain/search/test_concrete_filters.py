@@ -424,3 +424,160 @@ class TestCategoryFilter:
         context = SearchContext(student=None, extras={})
         result = f.apply([self._course("必修"), self._course("選修")], context)
         assert len(result) == 2
+
+
+class TestDayFilter:
+    """UC-2 ``DayFilter`` — weekday-based filtering from NL parse."""
+
+    def test_keeps_only_friday(self, course_mon3, course_tue5, teacher):
+        """``days=(5,)`` should drop everything not on Friday."""
+        from domain.core.course import ElectiveCourse
+        from domain.search.filter_strategy import DayFilter
+
+        fri_course = ElectiveCourse(
+            code="F001",
+            name="週五課",
+            credits=2,
+            timeslots=(TimeSlot(day=5, period=3),),
+            prereqs=(),
+            teacher=teacher,
+        )
+        f = DayFilter()
+        ctx = SearchContext(student=None, extras={"days": (5,)})
+        result = f.apply([course_mon3, course_tue5, fri_course], ctx)
+        assert result == [fri_course]
+
+    def test_empty_days_passes_through(self, course_mon3, course_tue5):
+        """No ``days`` in extras → filter is a no-op."""
+        from domain.search.filter_strategy import DayFilter
+
+        f = DayFilter()
+        ctx = SearchContext(student=None, extras={})
+        result = f.apply([course_mon3, course_tue5], ctx)
+        assert result == [course_mon3, course_tue5]
+
+    def test_multiple_days_accepts_any(self, course_mon3, course_tue5, teacher):
+        """``days=(1, 2)`` keeps courses on Monday OR Tuesday."""
+        from domain.core.course import ElectiveCourse
+        from domain.search.filter_strategy import DayFilter
+
+        wed_course = ElectiveCourse(
+            code="W001",
+            name="週三課",
+            credits=2,
+            timeslots=(TimeSlot(day=3, period=3),),
+            prereqs=(),
+            teacher=teacher,
+        )
+        f = DayFilter()
+        ctx = SearchContext(student=None, extras={"days": (1, 2)})
+        result = f.apply([course_mon3, course_tue5, wed_course], ctx)
+        assert set(result) == {course_mon3, course_tue5}
+
+
+class TestPeriodRangeFilter:
+    """UC-2 ``PeriodRangeFilter`` — accepts any course intersecting [lo, hi]."""
+
+    def test_morning_range_keeps_morning_courses(self, teacher):
+        """``period_range=(1, 4)`` keeps period 1..4 courses, drops 5+."""
+        from domain.core.course import ElectiveCourse
+        from domain.search.filter_strategy import PeriodRangeFilter
+
+        morning = ElectiveCourse(
+            code="M001",
+            name="早課",
+            credits=2,
+            timeslots=(TimeSlot(day=1, period=3),),
+            prereqs=(),
+            teacher=teacher,
+        )
+        afternoon = ElectiveCourse(
+            code="A001",
+            name="午課",
+            credits=2,
+            timeslots=(TimeSlot(day=1, period=7),),
+            prereqs=(),
+            teacher=teacher,
+        )
+        f = PeriodRangeFilter()
+        ctx = SearchContext(student=None, extras={"period_range": (1, 4)})
+        result = f.apply([morning, afternoon], ctx)
+        assert result == [morning]
+
+    def test_no_range_passes_through(self, course_mon3):
+        """No ``period_range`` in extras → filter is a no-op."""
+        from domain.search.filter_strategy import PeriodRangeFilter
+
+        f = PeriodRangeFilter()
+        ctx = SearchContext(student=None, extras={})
+        result = f.apply([course_mon3], ctx)
+        assert result == [course_mon3]
+
+    def test_multi_slot_course_passes_if_any_slot_matches(self, teacher):
+        """A course with one matching slot and one outside still passes."""
+        from domain.core.course import ElectiveCourse
+        from domain.search.filter_strategy import PeriodRangeFilter
+
+        split = ElectiveCourse(
+            code="S001",
+            name="分散課",
+            credits=2,
+            timeslots=(
+                TimeSlot(day=1, period=3),   # morning — in range
+                TimeSlot(day=3, period=10),  # evening — out of range
+            ),
+            prereqs=(),
+            teacher=teacher,
+        )
+        f = PeriodRangeFilter()
+        ctx = SearchContext(student=None, extras={"period_range": (1, 4)})
+        result = f.apply([split], ctx)
+        assert result == [split]
+
+
+class TestGradingSweetnessFilter:
+    """UC-2 ``GradingSweetnessFilter`` — sweetness threshold with unrated kept."""
+
+    def _course_with_a_plus(self, teacher, code: str, a_plus_pct: float):
+        """Build a course whose ``get_grade_dist`` returns the given A+ %."""
+        from domain.core.course import ElectiveCourse, GradeDist
+
+        class _Course(ElectiveCourse):
+            def get_grade_dist(self):
+                return GradeDist(a_plus_pct=a_plus_pct)
+
+        return _Course(
+            code=code,
+            name=f"sweet-{code}",
+            credits=2,
+            timeslots=(TimeSlot(day=1, period=1),),
+            prereqs=(),
+            teacher=teacher,
+        )
+
+    def test_inclusive_with_unrated(self, teacher):
+        """Unrated courses (a_plus_pct=0) are KEPT even with threshold set."""
+        from domain.search.filter_strategy import GradingSweetnessFilter
+
+        rated_low = self._course_with_a_plus(teacher, "L1", 20.0)   # 1.0
+        rated_high = self._course_with_a_plus(teacher, "H1", 80.0)  # 4.0
+        unrated = self._course_with_a_plus(teacher, "U1", 0.0)
+        f = GradingSweetnessFilter()
+        ctx = SearchContext(
+            student=None,
+            extras={"grading_sweetness_min": 3.0},
+        )
+        result = f.apply([rated_low, rated_high, unrated], ctx)
+        codes = {c.code for c in result}
+        # Low rated (sweetness=1.0) drops; high rated keeps; unrated kept.
+        assert codes == {"H1", "U1"}
+
+    def test_no_threshold_passes_through(self, teacher):
+        """No ``grading_sweetness_min`` in extras → filter is a no-op."""
+        from domain.search.filter_strategy import GradingSweetnessFilter
+
+        course = self._course_with_a_plus(teacher, "X1", 20.0)
+        f = GradingSweetnessFilter()
+        ctx = SearchContext(student=None, extras={})
+        result = f.apply([course], ctx)
+        assert result == [course]
