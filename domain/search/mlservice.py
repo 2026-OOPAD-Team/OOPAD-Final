@@ -1,17 +1,127 @@
-"""MLService — Adapter wrapping jieba + KeyBERT for UC-2 NL search.
+"""NL query parsing for UC-2 — hybrid rule + LLM dispatcher.
 
 Owner: 呂益鈞
 
-Heavy ML dependencies (``jieba``, ``keybert``) are intentionally imported
-lazily inside the method bodies so that ``import domain.search.*`` stays
-cheap. The rest of the search domain (Strategy classes, SearchContext)
-can be loaded without paying the ~500 MB KeyBERT model download cost.
+This module hosts two things:
+
+1. :class:`NLQueryDispatcher` — the modern entry point. Routes a query
+   through the configured parser path (rules / llm / hybrid / none).
+   The dispatcher is Django-free; the view layer injects an
+   ``anthropic_call`` callable into the LLM parser so the SDK import
+   never reaches this layer.
+
+2. :class:`MLService` — legacy KeyBERT-backed extractor kept for
+   backward compatibility with existing tests / older callers.
+   Heavy ML dependencies (``jieba``, ``keybert``) are imported lazily
+   inside the method bodies so ``import domain.search.*`` stays cheap.
+
+New code should use :class:`NLQueryDispatcher`. The view in
+``apps.courses.views`` wires up provider selection via the
+``DJANGO_NL_PROVIDER`` env var.
 """
 from __future__ import annotations
 
+from typing import Literal
+
+from domain.search.llm_parser import AnthropicLLMParser
+from domain.search.nl_parser import ParsedQuery, RuleBasedNLParser
+
+Provider = Literal["rules", "llm", "hybrid", "none"]
+
+
+class NLQueryDispatcher:
+    """Dispatch a query through the configured parser path.
+
+    The dispatcher itself is pure — it doesn't read env vars or import
+    Django. The view layer reads ``DJANGO_NL_PROVIDER`` and passes the
+    string in. This keeps the env-var contract single-source-of-truth
+    on the apps layer and lets tests exercise every branch deterministically.
+
+    Args:
+        provider: One of ``"rules"`` / ``"llm"`` / ``"hybrid"`` / ``"none"``.
+            See module docstring for semantics. Defaults to ``"hybrid"``.
+        rule_parser: Required for every provider except ``"llm"``-only
+            (where it's still used as the safety-net fallback on API
+            failure). Defaults to a fresh :class:`RuleBasedNLParser`
+            with no DB-backed resolver — fine for unit tests.
+        llm_parser: Required when provider is ``"llm"`` or ``"hybrid"``.
+            When ``None`` and provider needs it, the dispatcher
+            silently degrades to rule-based to keep the endpoint live
+            in envs where the API key isn't configured.
+    """
+
+    def __init__(
+        self,
+        provider: Provider = "hybrid",
+        rule_parser: RuleBasedNLParser | None = None,
+        llm_parser: AnthropicLLMParser | None = None,
+    ):
+        self.provider: Provider = provider
+        self.rule_parser = rule_parser or RuleBasedNLParser()
+        self.llm_parser = llm_parser
+
+    # -- public API --------------------------------------------------
+
+    def parse(self, query: str) -> ParsedQuery:
+        """Run ``query`` through the configured path.
+
+        On any failure of the heavier path (LLM API down, missing
+        SDK, malformed response) the dispatcher quietly falls back to
+        the rule-based result so the live endpoint never returns 500.
+        """
+        if self.provider == "rules":
+            return self.rule_parser.parse(query)
+
+        if self.provider == "llm":
+            if self.llm_parser is None:
+                return self.rule_parser.parse(query)
+            try:
+                return self.llm_parser.parse(query)
+            except Exception:  # noqa: BLE001 — fail-open on any LLM glitch
+                return self.rule_parser.parse(query)
+
+        if self.provider == "hybrid":
+            rule_result = self.rule_parser.parse(query)
+            if self._is_high_confidence(rule_result):
+                return rule_result
+            if self.llm_parser is None:
+                return rule_result
+            try:
+                return self.llm_parser.parse(query)
+            except Exception:  # noqa: BLE001 — fail-open on any LLM glitch
+                return rule_result
+
+        # provider == "none" (or any unknown value) — keep PR #60
+        # jieba-only safety net by returning the rule result, which
+        # already supplies keywords for downstream fuzzy match.
+        return self.rule_parser.parse(query)
+
+    # -- internals ---------------------------------------------------
+
+    @staticmethod
+    def _is_high_confidence(parsed: ParsedQuery) -> bool:
+        """Return True when the rule pass extracted at least one structured filter.
+
+        Leftover keywords alone don't count — those just feed fuzzy
+        match downstream and are exactly the case where the LLM
+        fallback is most useful.
+        """
+        return not parsed.is_empty()
+
+
+# ----------------------------------------------------------------------
+# Legacy MLService — kept so the existing tests keep passing.
+# ----------------------------------------------------------------------
 
 class MLService:
-    """Extract structured filter params from a Chinese natural-language query."""
+    """Extract structured filter params from a Chinese NL query (legacy).
+
+    Pre-existing KeyBERT-backed pipeline. New callers should use
+    :class:`NLQueryDispatcher` instead; this class stays so the
+    KeyBERT path is still available behind the
+    ``DJANGO_ENABLE_ML_SEARCH`` env-var gate and the existing unit
+    tests don't regress.
+    """
 
     _model = None  # KeyBERT model cache (lazy-initialised on first use).
     _jieba_ready = False  # True once CUSTOM_WORDS have been registered.
