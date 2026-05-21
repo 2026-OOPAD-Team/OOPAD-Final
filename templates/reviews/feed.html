@@ -8,7 +8,14 @@
     <h1 class="text-[24px] font-bold tracking-tight">課程評價</h1>
     <span class="text-xs" style="color: var(--text-muted); font-family: var(--font-mono);">P12 · UC-11 / UC-12 / UC-13</span>
   </div>
-  <p class="text-sm mb-5" style="color: var(--text-muted)">瀏覽同學對課程的真實 4 維評價與結構化心得。點任一張卡進入課程詳情。</p>
+  <p class="text-sm mb-3" style="color: var(--text-muted)">瀏覽同學對課程的真實 4 維評價與結構化心得。點任一張卡進入課程詳情。</p>
+
+  {% if page_obj %}
+    <div class="flex items-center justify-between mb-4 text-xs" style="color: var(--text-muted)">
+      <span>第 {{ page_obj.number }} 頁，共 {{ paginator.num_pages }} 頁，共 {{ total_count }} 門課</span>
+      <span class="font-mono">每頁 {{ paginator.per_page }} 門</span>
+    </div>
+  {% endif %}
 
   <div class="grid gap-3" style="grid-template-columns: repeat(3, 1fr);">
     {% for card in cards %}
@@ -55,5 +62,38 @@
       <p class="text-sm" style="color: var(--text-muted)">目前還沒有任何課程資料。請先跑 ``manage.py seed_data``。</p>
     {% endfor %}
   </div>
+
+  {% if page_obj and paginator.num_pages > 1 %}
+    <nav class="flex items-center justify-center gap-2 mt-6 text-sm" aria-label="分頁">
+      {% if page_obj.has_previous %}
+        <a href="?page=1" class="btn btn-sm">« 第一頁</a>
+        <a href="?page={{ page_obj.previous_page_number }}" class="btn btn-sm">‹ 上一頁</a>
+      {% else %}
+        <span class="btn btn-sm" style="opacity: .4; pointer-events: none;">« 第一頁</span>
+        <span class="btn btn-sm" style="opacity: .4; pointer-events: none;">‹ 上一頁</span>
+      {% endif %}
+
+      <span class="px-3 font-mono" style="color: var(--text-muted)">
+        {{ page_obj.number }} / {{ paginator.num_pages }}
+      </span>
+
+      {% if page_obj.has_next %}
+        <a href="?page={{ page_obj.next_page_number }}" class="btn btn-sm">下一頁 ›</a>
+        <a href="?page={{ paginator.num_pages }}" class="btn btn-sm">最後一頁 »</a>
+      {% else %}
+        <span class="btn btn-sm" style="opacity: .4; pointer-events: none;">下一頁 ›</span>
+        <span class="btn btn-sm" style="opacity: .4; pointer-events: none;">最後一頁 »</span>
+      {% endif %}
+
+      <form method="get" class="flex items-center gap-1 ml-3">
+        <label for="page-input" style="color: var(--text-muted)">前往</label>
+        <input id="page-input" type="number" name="page" min="1" max="{{ paginator.num_pages }}"
+               value="{{ page_obj.number }}"
+               class="border rounded px-2 py-1 w-16 text-center"
+               style="background: var(--bg); border-color: var(--border);">
+        <button type="submit" class="btn btn-sm">跳轉</button>
+      </form>
+    </nav>
+  {% endif %}
 </div>
 {% endblock %}
