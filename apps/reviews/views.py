@@ -85,9 +85,11 @@ class ReviewsFeedView(MobileAwareView):
 
     def get_context_data(self, **kwargs) -> dict:
         context = super().get_context_data(**kwargs)
-        # One DB hit: per-course averages + review count. Courses with no
-        # reviews keep zeros (good enough — they appear at the bottom of
-        # any "rated" tab).
+        # One DB hit: per-course averages + review count. Surface courses
+        # with reviews first so the landing page is not dominated by the
+        # alphabetically-earliest 0-credit / 0-review service-learning
+        # courses (codes 0000079, 0000080, ...). Among reviewed courses,
+        # higher overall rating wins; ties fall back to course code.
         annotated = (
             CourseRecord.objects
             .select_related("teacher")
@@ -99,7 +101,7 @@ class ReviewsFeedView(MobileAwareView):
                 avg_grading=Avg("reviewrecord__grading_sweetness"),
                 review_count=Count("reviewrecord"),
             )
-            .order_by("-avg_rating", "code")
+            .order_by("-review_count", "-avg_rating", "code")
         )
 
         paginator = Paginator(annotated, self.PAGE_SIZE)
