@@ -5,7 +5,8 @@ import sys
 
 import pytest
 from django.contrib.auth.models import AnonymousUser, User
-from django.test import RequestFactory
+from django.test import Client, RequestFactory
+from django.urls import reverse
 
 from apps.core.models import StudentRecord
 from apps.core.views import MobileAwareView, resolve_authenticated_student
@@ -123,3 +124,89 @@ def test_anonymous_user_under_pytest_falls_back_to_first_student(
     resolved = resolve_authenticated_student(req)
     assert resolved is not None
     assert resolved.student_id == s1.student_id
+
+
+# ---------------------------------------------------------------------------
+# Top-nav anti-leak regression — the bug we're fixing in this PR.
+# An anonymous visitor to "/" or "/login/" must not see *any* previous
+# user's display name or a logout link in the top nav, even though
+# resolve_authenticated_student still falls back to the first seeded
+# student in DEBUG / pytest mode to keep demo data rendering.
+# ---------------------------------------------------------------------------
+
+
+def _extract_nav(html: str) -> str:
+    """Pull just the top `<header>...</header>` block so body content
+    (greetings, course cards, etc.) doesn't pollute the assertion."""
+    start = html.find("<header")
+    end = html.find("</header>", start)
+    assert start != -1 and end != -1, "page should always render a top header"
+    return html[start:end + len("</header>")]
+
+
+@pytest.mark.django_db
+def test_anonymous_home_does_not_leak_user_name_in_nav() -> None:
+    """Anonymous GET of "/" must:
+    - Render a "登入" link in the top-right nav.
+    - NOT render the previously-logged-in user's display name there.
+    - NOT render a logout control.
+
+    The home view's body still falls back to the first seeded student
+    under DEBUG / pytest so demo content renders — that's intentional and
+    covered by ``test_anonymous_user_under_pytest_falls_back_to_first_student``.
+    What we lock in here is that the *nav* respects auth state.
+    """
+    StudentRecord.objects.create(
+        student_id="41143203s", name="黃以謙", department="CSIE", grade=2,
+    )
+
+    client = Client()
+    response = client.get(reverse("courses:home"))
+    assert response.status_code == 200
+    nav = _extract_nav(response.content.decode("utf-8"))
+
+    assert "登入" in nav, "Anonymous nav should advertise a login link."
+    assert "黃以謙" not in nav, "Anonymous nav must not leak the seeded student's name."
+    assert "林軒田" not in nav, "Anonymous nav must not leak the seeded teacher's name."
+    # The logout endpoint only exists inside the authed nav branch — make
+    # sure the auth guard isn't accidentally short-circuited.
+    assert reverse("core:logout") not in nav, (
+        "Anonymous nav must not include the logout form action."
+    )
+
+
+@pytest.mark.django_db
+def test_authenticated_home_nav_shows_user_first_name_and_logout() -> None:
+    """Positive case: a real session shows the user's name + logout in
+    the nav. Guards against an overcorrection that would hide the nav
+    even for authenticated users."""
+    User.objects.create_user(username="41143203s", password="x", first_name="黃以謙")
+    StudentRecord.objects.create(
+        student_id="41143203s", name="黃以謙", department="CSIE", grade=2,
+    )
+
+    client = Client()
+    assert client.login(username="41143203s", password="x")
+    response = client.get(reverse("courses:home"))
+    nav = _extract_nav(response.content.decode("utf-8"))
+
+    assert "黃以謙" in nav
+    assert reverse("core:logout") in nav
+
+
+@pytest.mark.django_db
+def test_login_page_no_longer_renders_create_account_or_calendar_card() -> None:
+    """The login page should be a single card now — no STEP 3 Google
+    Calendar OAuth stub on the right, no '建立新帳號' button at the bottom."""
+    client = Client()
+    response = client.get(reverse("core:login"))
+    assert response.status_code == 200
+    body = response.content.decode("utf-8")
+
+    # STEP 3 Google Calendar block removed.
+    assert "STEP 3 OF 4" not in body
+    assert "連結 Google Calendar" not in body
+    # STEP 1 indicator pill removed too (single card → meaningless).
+    assert "STEP 1 OF 4" not in body
+    # "建立新帳號" button replaced with passive copy.
+    assert "建立新帳號" not in body
