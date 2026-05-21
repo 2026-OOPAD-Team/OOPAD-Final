@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sys
+from datetime import UTC
 
 from django.conf import settings
 from django.contrib.auth import authenticate, login, logout
@@ -132,10 +133,122 @@ class LogoutView(View):
 
 
 class OnboardingView(MobileAwareView):
-    """X2: 4-step first-time onboarding (dept / grade / imported credits / graduation goal)."""
+    """X2: 4-step first-time onboarding (dept / grade / imported credits / graduation goal).
+
+    Currently rendered as a static splash — the seeded demo students
+    bypass it entirely. Left here so the route does not 404 if a fresh
+    sign-up flow gets wired in later. The template intentionally has
+    no submit action.
+    """
     template_name = "core/onboarding.html"
 
 
 class NotificationsView(MobileAwareView):
-    """X4: Notifications center (course updates, reviews, system grouping)."""
+    """X4: Notifications center.
+
+    UC-19 publishes ``SyllabusAnnouncementRecord`` rows from
+    ``apps.teacher.views.SyllabusView`` whenever a teacher edits a
+    course outline. This view surfaces them for the logged-in student
+    grouped by date bucket — 今天 / 昨天 / 本週稍早 / 更早 — so the page
+    no longer renders 7 hardcoded sample notifications.
+    """
     template_name = "core/notifications.html"
+
+    def get_context_data(self, **kwargs):
+        from datetime import datetime, timedelta, timezone
+
+        from apps.core.models import (
+            StudentCourseEnrollmentRecord,
+            SyllabusAnnouncementRecord,
+        )
+
+        context = super().get_context_data(**kwargs)
+        student = resolve_authenticated_student(self.request)
+        if student is None:
+            context["available"] = False
+            context["buckets"] = []
+            context["total_count"] = 0
+            return context
+
+        enrolled_course_ids = list(
+            StudentCourseEnrollmentRecord.objects
+            .filter(
+                student=student,
+                status__in=[
+                    StudentCourseEnrollmentRecord.Status.PLANNED,
+                    StudentCourseEnrollmentRecord.Status.ENROLLED,
+                    StudentCourseEnrollmentRecord.Status.COMPLETED,
+                ],
+            )
+            .values_list("course_id", flat=True)
+        )
+
+        announcements = list(
+            SyllabusAnnouncementRecord.objects
+            .filter(
+                course_id__in=enrolled_course_ids,
+                published=True,
+            )
+            .select_related("course__teacher")
+            .order_by("-created_at")[:50]
+        )
+
+        now = datetime.now(UTC)
+        today = now.date()
+        yesterday = today - timedelta(days=1)
+        week_start = today - timedelta(days=7)
+
+        buckets: dict[str, list[dict]] = {
+            "今天": [],
+            "昨天": [],
+            "本週稍早": [],
+            "更早": [],
+        }
+        for ann in announcements:
+            ann_date = ann.created_at.date()
+            if ann_date == today:
+                bucket = "今天"
+            elif ann_date == yesterday:
+                bucket = "昨天"
+            elif ann_date >= week_start:
+                bucket = "本週稍早"
+            else:
+                bucket = "更早"
+            buckets[bucket].append({
+                "course_code": ann.course.code if ann.course_id else "",
+                "course_name": ann.course.name if ann.course_id else "未知課程",
+                "teacher_name": (
+                    ann.course.teacher.name
+                    if ann.course_id and ann.course.teacher_id else ""
+                ),
+                "change_type": ann.change_type,
+                "content": ann.content,
+                "created_at": ann.created_at,
+                "time_label": _notification_time_label(ann.created_at, now),
+            })
+
+        ordered_buckets = [
+            {"label": label, "items": items}
+            for label, items in buckets.items()
+            if items
+        ]
+
+        context["available"] = True
+        context["buckets"] = ordered_buckets
+        context["total_count"] = len(announcements)
+        return context
+
+
+def _notification_time_label(created_at, now) -> str:
+    """Render the timestamp the way the notifications card expects.
+
+    Today → ``HH:MM``; otherwise ``M 月 D 日``. Keeping it locale-stable
+    instead of using Django's natural-time so the demo screenshots look
+    consistent regardless of when they're taken.
+    """
+    delta_days = (now.date() - created_at.date()).days
+    if delta_days == 0:
+        return created_at.strftime("%H:%M")
+    if delta_days == 1:
+        return f"昨天 {created_at.strftime('%H:%M')}"
+    return f"{created_at.month} 月 {created_at.day} 日"

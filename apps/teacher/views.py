@@ -26,6 +26,12 @@ from domain.teacher.teacher_portal import TeacherPortal
 _CURRENT_SEMESTER = "113-1"
 
 
+def _category_zh(category: str) -> str:
+    return {"required": "必修", "elective": "選修", "ge": "通識"}.get(
+        category, category or "—",
+    )
+
+
 def _resolve_current_teacher(request) -> TeacherRecord | None:
     """Return the ``TeacherRecord`` for the logged-in teacher (or None).
 
@@ -235,8 +241,109 @@ class TeacherDashboardView(TeacherOnlyMixin, MobileAwareView):  # UC-20
         context["review_keywords"] = _extract_review_keywords(reviews)
         return context
 
-class TeacherProfileView(TeacherOnlyMixin, MobileAwareView):  # supporting
+class TeacherProfileView(MobileAwareView):  # supporting (public)
+    """Teacher detail page — header card + ratings + course list.
+
+    Replaces the hardcoded "林軒田 4.6/5 238 評論" mock with the real
+    teacher row (looked up by PK via the URL kwarg). Anonymous
+    viewers can see this page — it's a public profile — so we don't
+    inherit from TeacherOnlyMixin.
+    """
     template_name = "teacher/profile.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        teacher_id = self.kwargs.get("teacher_id")
+
+        teacher = None
+        if teacher_id:
+            try:
+                teacher = TeacherRecord.objects.filter(pk=int(teacher_id)).first()
+            except (TypeError, ValueError):
+                teacher = None
+            if teacher is None:
+                teacher = TeacherRecord.objects.filter(email=teacher_id).first()
+
+        if teacher is None:
+            context["available"] = False
+            return context
+
+        owned_courses = list(
+            CourseRecord.objects
+            .filter(teacher=teacher)
+            .order_by("code")
+        )
+        reviews = list(
+            ReviewRecord.objects
+            .filter(course__in=owned_courses)
+            .select_related("course")
+            .order_by("-id")
+        )
+        review_count = len(reviews)
+
+        portal = TeacherPortal()
+        review_statistics = portal.get_course_review_statistics(reviews)
+        overall_rating = (
+            round(
+                (
+                    review_statistics["teaching_quality"]
+                    + review_statistics["content_depth"]
+                    + review_statistics["grading_sweetness"]
+                ) / 3,
+                1,
+            ) if review_count else 0.0
+        )
+        grade_records = list(
+            GradeDistributionRecord.objects
+            .filter(course__in=owned_courses)
+            .order_by("-year")
+        )
+        latest_a_plus = (
+            int(grade_records[0].a_plus_rate * 100)
+            if grade_records else 0
+        )
+        avg_workload = (
+            round(sum(r.workload for r in reviews) / review_count, 1)
+            if review_count else 0
+        )
+
+        course_rows = []
+        for course in owned_courses:
+            course_reviews = [r for r in reviews if r.course_id == course.id]
+            avg_r = (
+                round(sum(r.rating for r in course_reviews) / len(course_reviews), 1)
+                if course_reviews else 0
+            )
+            course_rows.append({
+                "code": course.code,
+                "name": course.name,
+                "credits": course.credits,
+                "category": _category_zh(course.category),
+                "review_count": len(course_reviews),
+                "avg_rating": avg_r,
+            })
+
+        context["available"] = True
+        context["teacher"] = teacher
+        context["overall_rating"] = overall_rating
+        context["review_count"] = review_count
+        context["latest_a_plus_pct"] = latest_a_plus
+        context["avg_workload"] = avg_workload
+        context["statistics_percent"] = {
+            k: int(v / 5 * 100) for k, v in review_statistics.items()
+        }
+        context["course_rows"] = course_rows
+        context["recent_reviews"] = [
+            {
+                "course_name": r.course.name,
+                "course_code": r.course.code,
+                "rating": r.rating,
+                "body": r.body[:140] + ("…" if len(r.body) > 140 else ""),
+                "is_anonymous": r.is_anonymous,
+            }
+            for r in reviews[:5]
+        ]
+        return context
 
 
 class EditCourseView(TeacherOnlyMixin, MobileAwareView):  # UC-18
@@ -359,7 +466,62 @@ class SyllabusView(TeacherOnlyMixin, MobileAwareView):  # UC-19
 
 
 class DeptCatalogView(TeacherOnlyMixin, MobileAwareView):  # supporting
+    """系所開課目錄 — list all CourseRecord rows for the teacher's
+    department, grouped by category.
+
+    Replaces the hardcoded "資工系 38 門 117 學分 必修 8/8" mock.
+    """
     template_name = "teacher/dept_catalog.html"
+
+    def get_context_data(self, **kwargs):
+        from django.db.models import Count, Q
+
+        from apps.core.models import StudentCourseEnrollmentRecord
+
+        context = super().get_context_data(**kwargs)
+        department = self.teacher.department or ""
+
+        records = (
+            CourseRecord.objects
+            .select_related("teacher")
+            .filter(teacher__department=department)
+            .annotate(
+                live_enrolled=Count(
+                    "enrollments",
+                    filter=Q(enrollments__status__in=[
+                        StudentCourseEnrollmentRecord.Status.PLANNED,
+                        StudentCourseEnrollmentRecord.Status.ENROLLED,
+                    ]),
+                ),
+            )
+            .order_by("category", "code")[:200]
+        )
+
+        by_category: dict[str, list[dict]] = {}
+        total_credits = 0
+        for record in records:
+            label = {"required": "必修", "elective": "選修", "ge": "通識"}.get(
+                record.category, record.category or "其他",
+            )
+            entry = by_category.setdefault(label, [])
+            entry.append({
+                "code": record.code,
+                "name": record.name,
+                "teacher": record.teacher.name if record.teacher else "—",
+                "credits": record.credits,
+                "enrolled": record.live_enrolled,
+                "capacity": record.capacity,
+            })
+            total_credits += record.credits
+
+        context["department"] = department
+        context["category_groups"] = [
+            {"label": label, "rows": rows}
+            for label, rows in by_category.items()
+        ]
+        context["total_courses"] = sum(len(g) for g in by_category.values())
+        context["total_credits"] = total_credits
+        return context
 
 
 def render_syllabus_preview(markdown: str) -> str:
