@@ -243,6 +243,57 @@ def test_teacher_dashboard_view_loads(client) -> None:
     assert "最新評語" in html
     assert "教學趨勢" in html
 
+
+@pytest.mark.django_db
+def test_teacher_dashboard_shows_fallback_for_empty_profile_fields(
+    client,
+    teacher_record: TeacherRecord,
+) -> None:
+    """When ``research_fields`` / ``office`` / ``office_hours`` are blank,
+    the dashboard must render the literal "— 尚未提供" fallback rather
+    than leaving the label sitting next to an empty space."""
+    assert teacher_record.research_fields == ""
+    assert teacher_record.office == ""
+    assert teacher_record.office_hours == ""
+
+    response = client.get(reverse("teacher:dashboard"))
+    html = response.content.decode()
+
+    assert response.status_code == 200
+    # One fallback per blank field — research / office / office hours.
+    assert html.count("— 尚未提供") >= 3
+
+
+@pytest.mark.django_db
+def test_teacher_dashboard_hides_synthetic_scraper_email(client) -> None:
+    """The scraper assigns ``<sha1>@scraped.ntnu.edu.tw`` to teachers
+    whose real email is unknown. That placeholder must never reach the
+    teacher's dashboard — show the fallback copy instead."""
+    synthetic_email = "abcd1234@scraped.ntnu.edu.tw"
+    TeacherRecord.objects.all().delete()  # remove autouse fixture row
+    scraped_teacher = TeacherRecord.objects.create(
+        name="無郵箱教師",
+        email=synthetic_email,
+        department="CSIE",
+        title="教授",
+    )
+    user = User.objects.create_user(
+        username=scraped_teacher.email,
+        email=scraped_teacher.email,
+        password="testpass",
+    )
+    client.force_login(user)
+
+    response = client.get(reverse("teacher:dashboard"))
+    html = response.content.decode()
+
+    assert response.status_code == 200
+    # The view-level helper must hide the synthetic placeholder.
+    assert response.context["teacher_email_display"] == ""
+    # The dashboard's e-mail field renders the fallback copy — pinned by
+    # the surrounding monospace ``font-family`` style the email cell uses.
+    assert "font-family: var(--font-mono);\">\n            — 尚未提供" in html
+
 @pytest.mark.django_db
 def test_create_course_view_loads(client, course_record: CourseRecord) -> None:
     url = reverse("teacher:create")

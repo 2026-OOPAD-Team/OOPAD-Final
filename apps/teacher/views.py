@@ -25,6 +25,19 @@ from domain.teacher.teacher_portal import TeacherPortal
 
 _CURRENT_SEMESTER = "113-1"
 
+# Synthetic email suffix produced by ``tools.scrapers`` when the NTNU
+# course page does not expose a real address. Treat these as missing in
+# any user-facing display so the dashboard does not leak the
+# ``<sha1>@scraped.ntnu.edu.tw`` placeholder to teachers.
+_SCRAPED_EMAIL_SUFFIX = "@scraped.ntnu.edu.tw"
+
+
+def _public_email(email: str) -> str:
+    """Hide the synthetic scraper placeholder; pass real emails through."""
+    if not email or email.endswith(_SCRAPED_EMAIL_SUFFIX):
+        return ""
+    return email
+
 
 def _category_zh(category: str) -> str:
     return {"required": "必修", "elective": "選修", "ge": "通識"}.get(
@@ -117,6 +130,11 @@ class TeacherDashboardView(TeacherOnlyMixin, MobileAwareView):  # UC-20
         portal = TeacherPortal()
         teacher_record = self.teacher
         context["teacher_record"] = teacher_record
+        # ``teacher_email_display`` is the email value the template should
+        # render directly. The raw ``teacher_record.email`` may be the
+        # synthetic scraper placeholder (``<sha1>@scraped.ntnu.edu.tw``)
+        # which leaks an implementation detail to teachers.
+        context["teacher_email_display"] = _public_email(teacher_record.email)
 
         owned_courses = CourseRecord.objects.filter(teacher=teacher_record)
         owned_course_ids = list(owned_courses.values_list("id", flat=True))
@@ -325,6 +343,7 @@ class TeacherProfileView(MobileAwareView):  # supporting (public)
 
         context["available"] = True
         context["teacher"] = teacher
+        context["teacher_email_display"] = _public_email(teacher.email)
         context["overall_rating"] = overall_rating
         context["review_count"] = review_count
         context["latest_a_plus_pct"] = latest_a_plus

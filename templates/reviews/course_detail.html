@@ -19,8 +19,12 @@
         <div class="flex items-center gap-2 mb-1">
           <span class="text-xs font-mono" style="color: var(--text-muted)">{{ course.code }}</span>
           <span class="badge">{{ course.category_label }}</span>
-          {% if course.get_grade_dist %}
-          <span class="badge badge-aplus">A+ {{ course.get_grade_dist.a_plus_pct|floatformat:0 }}%</span>
+          {# Only show the A+ pill when a real GradeDistributionRecord
+             exists. ``course.get_grade_dist`` from the domain layer
+             always returns a default-zero dataclass which is truthy,
+             so an empty record set used to surface as "A+ 0%". #}
+          {% if latest_grade and latest_grade.a_plus_pct > 0 %}
+          <span class="badge badge-aplus">A+ {{ latest_grade.a_plus_pct }}%</span>
           {% endif %}
         </div>
         <h1 class="text-[26px] font-bold tracking-tight">{{ course.name }}</h1>
@@ -52,10 +56,10 @@
   <div class="grid gap-5" style="grid-template-columns: 1fr 320px;">
     <!-- LEFT: grade distribution panel + reviews list -->
     <main class="min-w-0">
-      {% if grade_rows %}
-        <section class="app-card p-5 mb-4" id="grade-dist-panel">
-          <div class="flex items-baseline justify-between mb-3 gap-3">
-            <h2 class="text-[15px] font-semibold">成績分佈</h2>
+      <section class="app-card p-5 mb-4" id="grade-dist-panel">
+        <div class="flex items-baseline justify-between mb-3 gap-3">
+          <h2 class="text-[15px] font-semibold">成績分佈</h2>
+          {% if grade_rows %}
             <label class="text-xs flex items-center gap-2" style="color: var(--text-muted)">
               學年
               <select id="grade-year-select"
@@ -66,10 +70,17 @@
                 {% endfor %}
               </select>
             </label>
-          </div>
+          {% endif %}
+        </div>
+        {% if grade_rows %}
           <div style="height: 260px"><canvas id="grade-dist-chart"></canvas></div>
-        </section>
-      {% endif %}
+        {% else %}
+          <div class="empty-state text-center py-8" style="color: var(--text-muted)">
+            <p class="text-sm">尚無成績分佈資料</p>
+            <p class="text-[11px] mt-1">本課程在 NTNU 公開的歷史成績統計中暫無紀錄</p>
+          </div>
+        {% endif %}
+      </section>
 
       <h2 class="text-[15px] font-semibold mb-3">學生評價</h2>
       <div class="space-y-3">

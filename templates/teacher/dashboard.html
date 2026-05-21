@@ -51,19 +51,19 @@
         <div class="grid gap-x-6 gap-y-1.5 mt-4" style="grid-template-columns: auto auto auto;">
           <div class="text-[12px]" style="color: var(--text-muted)">研究領域</div>
           <div class="text-[13px]" style="grid-column: 2 / 4; color: var(--text-strong)">
-            {{ teacher_record.research_fields }}
+            {{ teacher_record.research_fields|default:"— 尚未提供" }}
           </div>
 
           <div class="text-[12px]" style="color: var(--text-muted)">辦公室</div>
-          <div class="text-[13px]">{{ teacher_record.office }}</div>
+          <div class="text-[13px]">{{ teacher_record.office|default:"— 尚未提供" }}</div>
 
           <div class="text-[12px]" style="color: var(--text-muted)">e-mail</div>
           <div class="text-[13px]" style="font-family: var(--font-mono);">
-            {{ teacher_record.email }}
+            {{ teacher_email_display|default:"— 尚未提供" }}
           </div>
 
           <div class="text-[12px]" style="color: var(--text-muted)">Office Hours</div>
-          <div class="text-[13px]">{{ teacher_record.office_hours }}</div>
+          <div class="text-[13px]">{{ teacher_record.office_hours|default:"— 尚未提供" }}</div>
 
           <div class="text-[12px]" style="color: var(--text-muted)">個人網站</div>
           <div class="text-[13px]">
@@ -78,7 +78,7 @@
                 {{ teacher_record.website }} ↗
               </a>
             {% else %}
-              <span style="color: var(--text-muted)">尚未提供</span>
+              <span style="color: var(--text-muted)">— 尚未提供</span>
             {% endif %}
           </div>
         </div>

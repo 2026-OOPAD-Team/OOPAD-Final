@@ -115,13 +115,9 @@
     <aside class="space-y-4">
       <section class="app-card p-4">
         <p class="text-xs font-semibold mb-2" style="color: var(--text-muted); letter-spacing: .04em;">聯絡資訊</p>
-        <p class="text-[13px]"><span style="color: var(--text-muted)">Email：</span>{{ teacher.email }}</p>
-        {% if teacher.office %}
-          <p class="text-[13px] mt-1"><span style="color: var(--text-muted)">辦公室：</span>{{ teacher.office }}</p>
-        {% endif %}
-        {% if teacher.office_hours %}
-          <p class="text-[13px] mt-1"><span style="color: var(--text-muted)">Office hours：</span>{{ teacher.office_hours }}</p>
-        {% endif %}
+        <p class="text-[13px]"><span style="color: var(--text-muted)">Email：</span>{{ teacher_email_display|default:"— 尚未提供" }}</p>
+        <p class="text-[13px] mt-1"><span style="color: var(--text-muted)">辦公室：</span>{{ teacher.office|default:"— 尚未提供" }}</p>
+        <p class="text-[13px] mt-1"><span style="color: var(--text-muted)">Office hours：</span>{{ teacher.office_hours|default:"— 尚未提供" }}</p>
         {% if teacher.website %}
           <p class="text-[13px] mt-1"><a href="{{ teacher.website }}" target="_blank" rel="noopener" style="color: var(--primary-700)">個人網頁 →</a></p>
         {% endif %}

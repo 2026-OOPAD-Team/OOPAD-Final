@@ -18,6 +18,7 @@ from apps.core.models import (
     StudentRecord,
     TeacherRecord,
 )
+from apps.reviews.models import GradeDistributionRecord
 
 pytestmark = pytest.mark.django_db
 
@@ -128,3 +129,57 @@ def test_timeslots_display_humanised(client) -> None:
     response = client.get(f"/reviews/{course.code}/")
     # Timeslots [(day=2, period=3), (day=2, period=4)] → "週二 第 3 節、週二 第 4 節"
     assert response.context["timeslots_display"] == "週二 第 3 節、週二 第 4 節"
+
+
+def test_no_aplus_badge_when_no_grade_records(client) -> None:
+    """Without any GradeDistributionRecord, the hero must not render
+    the "A+ 0%" badge — the domain ``GradeDist()`` default is truthy
+    and used to leak a misleading 0% pill onto the page."""
+    course, _ = _seed_course_and_student()
+    response = client.get(f"/reviews/{course.code}/")
+    html = response.content.decode("utf-8")
+    assert "badge-aplus" not in html
+    assert response.context["latest_grade"] is None
+
+
+def test_aplus_badge_renders_when_grade_record_has_nonzero_aplus(client) -> None:
+    course, _ = _seed_course_and_student()
+    GradeDistributionRecord.objects.create(
+        course=course,
+        year="113-1",
+        a_plus_rate=0.42,
+        a_rate=0.30,
+        b_rate=0.20,
+        c_or_lower_rate=0.08,
+    )
+    response = client.get(f"/reviews/{course.code}/")
+    html = response.content.decode("utf-8")
+    assert "badge-aplus" in html
+    assert "A+ 42%" in html
+
+
+def test_grade_distribution_empty_state_when_no_records(client) -> None:
+    """The "成績分佈" panel must render an empty-state block instead of
+    a blank chart when there's no historical grade data."""
+    course, _ = _seed_course_and_student()
+    response = client.get(f"/reviews/{course.code}/")
+    html = response.content.decode("utf-8")
+    assert "尚無成績分佈資料" in html
+    # The canvas for the chart must not render — only the empty state.
+    assert 'id="grade-dist-chart"' not in html
+
+
+def test_grade_distribution_chart_renders_when_records_exist(client) -> None:
+    course, _ = _seed_course_and_student()
+    GradeDistributionRecord.objects.create(
+        course=course,
+        year="113-1",
+        a_plus_rate=0.30,
+        a_rate=0.40,
+        b_rate=0.20,
+        c_or_lower_rate=0.10,
+    )
+    response = client.get(f"/reviews/{course.code}/")
+    html = response.content.decode("utf-8")
+    assert "尚無成績分佈資料" not in html
+    assert 'id="grade-dist-chart"' in html
