@@ -68,7 +68,7 @@
               <span class="text-[11px] font-semibold w-[20px] text-right">{{ course.rating_teach|default:"-"|floatformat:1 }}</span>
           </div>
         </div>
-        
+
         <div class="mt-4 flex items-center justify-between text-xs text-gray-500">
           <span><i class="far fa-clock mr-1"></i> {{ course.timeslots_display }}</span>
           {% if course.show_aplus_badge %}
@@ -85,6 +85,26 @@
         </div>
       {% endif %}
     {% endfor %}
+
+    {% if page_obj and page_obj.paginator.num_pages > 1 %}
+    <nav class="flex items-center justify-between text-sm pt-4" aria-label="分頁">
+      <div class="text-gray-500">
+        第 {{ page_obj.number }} / {{ page_obj.paginator.num_pages }} 頁 · 共 {{ page_obj.paginator.count }} 門
+      </div>
+      <div class="flex items-center gap-2">
+        {% if page_obj.has_previous %}
+          <a class="px-3 py-1 border rounded-md hover:bg-gray-100" href="?{% if page_querystring %}{{ page_querystring }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">上一頁</a>
+        {% else %}
+          <span class="px-3 py-1 border rounded-md text-gray-300">上一頁</span>
+        {% endif %}
+        {% if page_obj.has_next %}
+          <a class="px-3 py-1 bg-blue-600 text-white rounded-md hover:bg-blue-700" href="?{% if page_querystring %}{{ page_querystring }}&amp;{% endif %}page={{ page_obj.next_page_number }}">下一頁</a>
+        {% else %}
+          <span class="px-3 py-1 bg-blue-200 text-white rounded-md">下一頁</span>
+        {% endif %}
+      </div>
+    </nav>
+    {% endif %}
   </div>
 </div>
 

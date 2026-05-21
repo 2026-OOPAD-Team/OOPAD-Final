@@ -3,12 +3,19 @@
 Owner: 呂益鈞
 """
 import json
+import os
 from datetime import date
 
+from django.core.paginator import Paginator
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db.models import Count, Q
 
-from apps.core.models import CourseRecord, StudentCourseEnrollmentRecord, StudentRecord
+from apps.core.models import (
+    CourseOffering,
+    CourseRecord,
+    StudentCourseEnrollmentRecord,
+    StudentRecord,
+)
 from apps.core.services import course_record_to_domain, school_period_map
 from apps.core.views import MobileAwareView, resolve_authenticated_student
 from apps.planner.models import TimetableVersionRecord
@@ -32,6 +39,10 @@ from domain.search.filter_strategy import (
     TimeSlotGridFilter,
 )
 from domain.search.search_facade import SearchFacade
+
+# Default page size for the search result grids. Keeps the rendered HTML
+# under ~200 KB even when the live NTNU catalog of 13k+ rows is loaded.
+SEARCH_PAGE_SIZE = 50
 
 # Grid label → ``TimeSlot.period`` integer mapping.
 #
@@ -669,6 +680,137 @@ class BaseCourseView(MobileAwareView):
         )
 
 
+def _safe_int(value, default: int) -> int:
+    """Return ``int(value)`` or ``default`` when conversion fails.
+
+    Used to validate query-string parameters that originate from the
+    browser (``?page=foo`` shouldn't crash the view).
+    """
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _department_chip_dicts(selected: str | None) -> list[dict]:
+    """Build the department chip row from live ``CourseOffering`` data.
+
+    Real-world department strings on the catalog look like ``CSIE``,
+    ``通識``, ``共同科``, ``普通體育`` — they don't match the legacy
+    ``cs / general / math`` keys that used to be hardcoded. We pull the
+    top departments by row count from ``CourseOffering`` and emit one
+    chip per distinct value. ``通識`` and ``共同科`` are pinned so they
+    always appear when present, regardless of how the long tail shakes
+    out for the rest of the slots.
+    """
+    counts = (
+        CourseOffering.objects
+        .exclude(department="")
+        .values("department")
+        .annotate(n=Count("id"))
+        .order_by("-n")
+    )
+
+    pinned = ("通識", "共同科")
+    seen: set[str] = set()
+    chips: list[dict] = []
+
+    # Pin the broad-interest categories first so they always show.
+    for label in pinned:
+        if CourseOffering.objects.filter(department=label).exists():
+            chips.append({
+                "label": label,
+                "type": "department",
+                "value": label,
+                "selected": selected == label,
+            })
+            seen.add(label)
+
+    for row in counts:
+        dept = row["department"]
+        if not dept or dept in seen:
+            continue
+        seen.add(dept)
+        chips.append({
+            "label": dept,
+            "type": "department",
+            "value": dept,
+            "selected": selected == dept,
+        })
+        if len(chips) >= 8:
+            break
+
+    # If a selected value wasn't in the top 8 list, still surface it so
+    # the chip row reflects the active filter to the user.
+    if selected and selected not in seen:
+        chips.append({
+            "label": selected,
+            "type": "department",
+            "value": selected,
+            "selected": True,
+        })
+
+    return chips
+
+
+def _offering_departments_index() -> dict[str, frozenset[str]]:
+    """Return ``{course_code: {dept, ...}}`` from the live offering table.
+
+    Built fresh on each call — cheap because ``CourseOffering`` has at
+    most a few hundred-thousand rows and the view only invokes this
+    when ``?department=`` is set. We avoid a process-level cache so
+    test isolation and real-time catalog updates both work.
+    """
+    rows = CourseOffering.objects.exclude(department="").values_list(
+        "course_code", "department",
+    )
+    cache: dict[str, set[str]] = {}
+    for code, dept in rows:
+        cache.setdefault(code, set()).add(dept)
+    return {k: frozenset(v) for k, v in cache.items()}
+
+
+def _filter_by_department(courses, target_department: str):
+    """Return only courses whose teacher / offering dept matches.
+
+    Real catalog data stores department on ``CourseOffering.department``,
+    but the domain ``Course`` only carries the teacher's home dept. We
+    accept either a teacher-dept match or a ``CourseOffering`` join,
+    since one course may have multiple offerings across terms but the
+    teacher home-dept is a reasonable proxy when offerings are missing.
+    """
+    offering_index = _offering_departments_index()
+    result = []
+    for c in courses:
+        teacher_dept = ""
+        if c.teacher is not None:
+            teacher_dept = (c.teacher.department or "").strip()
+        if teacher_dept and teacher_dept == target_department:
+            result.append(c)
+            continue
+        if target_department in offering_index.get(c.code, frozenset()):
+            result.append(c)
+    return result
+
+
+def _filter_by_rating_inclusive(courses, min_rating: float):
+    """Inclusive rating filter — keep zero-rated (no-review) courses.
+
+    Real ``CourseRecord.get_avg_rating()`` returns 0.0 for any course
+    that has no review yet (the rating service is not wired in). The
+    previous strict ``>= min_rating`` semantics filtered out every
+    course on the live catalog because nothing has a real rating. The
+    inclusive variant treats ``0.0`` as "unknown" and only excludes
+    courses that have been rated but average below the threshold.
+    """
+    result = []
+    for c in courses:
+        rating = c.get_avg_rating() or 0.0
+        if rating == 0.0 or rating >= min_rating:
+            result.append(c)
+    return result
+
+
 class SearchView(BaseCourseView):
     """UC-1: course search with TimeSlot Grid + filters."""
     template_name = "courses/search.html"
@@ -681,9 +823,11 @@ class SearchView(BaseCourseView):
         2. Convert ORM → domain objects
         3. Extract filter params from request.GET
         4. Build strategies list based on params
-        5. Create SearchContext
-        6. Run SearchFacade to filter courses
-        7. Return context with results
+        5. Create SearchContext, run SearchFacade
+        6. Apply department / rating filters at the view layer (see
+           ``_filter_by_department`` / ``_filter_by_rating_inclusive``
+           for why these can't go through the legacy domain filters)
+        7. Paginate, build cards for the current page only
         """
         context = super().get_context_data(**kwargs)
 
@@ -735,7 +879,10 @@ class SearchView(BaseCourseView):
                     except (ValueError, TypeError):
                         continue
 
-        # STEP 4: Build strategies based on requested filters.
+        # STEP 4: Build strategies for the filters that work today.
+        # The legacy DepartmentFilter / RatingFilter strategies have
+        # known bugs (Bug 3 + Bug 4 of this PR) so we route those two
+        # filters around them and apply them at the view layer below.
         strategies = []
 
         if self.request.GET.get('no_conflict'):
@@ -744,14 +891,8 @@ class SearchView(BaseCourseView):
         if selected_slots:
             strategies.append(TimeSlotGridFilter())
 
-        if min_rating:
-            strategies.append(RatingFilter())
-
         if min_a_plus_pct:
             strategies.append(GradeDistFilter())
-
-        if selected_department:
-            strategies.append(DepartmentFilter())
 
         if selected_credits:
             strategies.append(CreditsFilter())
@@ -759,35 +900,62 @@ class SearchView(BaseCourseView):
         # STEP 5: Build extras dict for SearchContext
         extras = {
             'selected_slots': selected_slots,
-            'min_rating': float(min_rating) if min_rating else None,
             'min_a_plus_pct': float(min_a_plus_pct) if min_a_plus_pct else None,
-            'department': selected_department,
             'credits': selected_credits,
         }
 
-        # STEP 6: Create SearchContext
         search_context = SearchContext(
             student=student_domain_obj,
-            extras=extras
+            extras=extras,
         )
 
-        # STEP 7: Run the search using SearchFacade
         facade = SearchFacade(strategies=strategies)
         results = facade.search(all_courses, search_context)
 
-        # STEP 8: Pass results to template context.
+        # STEP 6: Department + rating filters live here, not in the
+        # strategy chain. ``DepartmentFilter`` only knows the legacy
+        # ``cs / math / general`` codes; real catalog data uses
+        # ``CSIE / 通識 / ...`` strings. ``RatingFilter`` would
+        # exclude every unrated course because the rating service
+        # isn't wired in yet.
+        if selected_department:
+            results = _filter_by_department(results, selected_department)
+
+        if min_rating:
+            try:
+                threshold = float(min_rating)
+            except (TypeError, ValueError):
+                threshold = 0.0
+            if threshold > 0:
+                results = _filter_by_rating_inclusive(results, threshold)
+
+        # STEP 7: Paginate the filtered result list. Build cards only
+        # for the current page so the response stays small even when
+        # 13k+ courses match.
+        page_number = _safe_int(self.request.GET.get('page'), 1)
+        paginator = Paginator(results, SEARCH_PAGE_SIZE)
+        page_obj = paginator.get_page(page_number)
+
         results_cards = [
             course_to_card_dict(course, **course_stats.get(course.code, {}))
-            for course in results
+            for course in page_obj.object_list
         ]
 
-        # Return BOTH domain objects (for tests) and card dicts (for template)
-        context['results'] = results  # Domain objects for test assertions
-        context['results_cards'] = results_cards  # Card dicts for template rendering
-        context['total_count'] = len(results)
+        # Preserve filter query-string across page links so the user
+        # doesn't lose filters when paging.
+        query_params = self.request.GET.copy()
+        query_params.pop('page', None)
+        querystring = query_params.urlencode()
+
+        context['results'] = list(page_obj.object_list)  # Domain objects for tests
+        context['results_cards'] = results_cards
+        context['total_count'] = paginator.count
         context['total_courses'] = len(all_courses)
-        context['filtered_out'] = len(all_courses) - len(results)
-        context['student'] = student_domain_obj  # The logged-in student
+        context['filtered_out'] = len(all_courses) - paginator.count
+        context['page_obj'] = page_obj
+        context['paginator'] = paginator
+        context['page_querystring'] = querystring
+        context['student'] = student_domain_obj
 
         # Pass enrolled courses to template (both domain objects and JSON)
         enrolled_list = student_domain_obj.enrolled_courses if student_domain_obj else []
@@ -802,31 +970,9 @@ class SearchView(BaseCourseView):
         min_aplus_check = min_a_plus_pct and float(min_a_plus_pct) >= 30
         max_workload_check = max_workload and float(max_workload) <= 3.5
 
-        # Department chips — derive from the live catalog so a school
-        # that doesn't have "資工系 / 通識 / 數學系" still shows the right
-        # picker entries. Cap at the top 6 most-frequent departments
-        # so the chip row doesn't blow up to 80 entries when the full
-        # NTNU catalog is loaded.
-        dept_chips = []
-        top_depts = (
-            CourseRecord.objects
-            .values_list("teacher__department", flat=True)
-            .annotate(course_count=Count("id"))
-            .order_by("-course_count")
-        )
-        seen_depts: set[str] = set()
-        for dept in top_depts:
-            if not dept or dept in seen_depts:
-                continue
-            seen_depts.add(dept)
-            dept_chips.append({
-                "label": dept,
-                "type": "department",
-                "value": dept,
-                "selected": selected_department == dept,
-            })
-            if len(dept_chips) >= 6:
-                break
+        # Department chips — derived from live ``CourseOffering`` rows.
+        # See ``_department_chip_dicts`` for the selection logic.
+        dept_chips = _department_chip_dicts(selected_department)
 
         context['filter_chips'] = [
             *dept_chips,
@@ -867,61 +1013,146 @@ class SearchView(BaseCourseView):
         return context
 
 
+def _ml_search_enabled() -> bool:
+    """Return whether the KeyBERT-backed NL pipeline should run.
+
+    Gated behind ``DJANGO_ENABLE_ML_SEARCH`` so the production Railway
+    worker doesn't try to download a 400 MB HuggingFace model inside a
+    gunicorn request and hit the 30 s timeout. Default off.
+    """
+    return os.environ.get("DJANGO_ENABLE_ML_SEARCH", "").lower() in (
+        "1", "true", "yes", "on",
+    )
+
+
+def _jieba_keyword_match(query: str, courses):
+    """Lightweight fallback for ``NLSearchView`` when ML is disabled.
+
+    Segments ``query`` with jieba and treats each non-trivial token as a
+    keyword to match against course name / teacher name / course code.
+    A course passes if any keyword appears in any of those fields.
+
+    Imports ``jieba`` lazily so the heavy keybert / sentence-transformers
+    / torch chain stays out of the request path. ``jieba`` is ~10 MB and
+    fully Python — safe to load in a gunicorn worker.
+    """
+    if not query:
+        return list(courses), []
+
+    try:
+        import jieba  # noqa: PLC0415 — lazy import
+    except ImportError:
+        # No jieba in this env — fall back to whitespace + naive split.
+        tokens = [t for t in query.split() if t.strip()]
+    else:
+        tokens = [
+            t.strip()
+            for t in jieba.cut(query)
+            if t.strip() and len(t.strip()) > 1
+        ]
+
+    if not tokens:
+        # Single-character query — keep at least the literal substring.
+        tokens = [query.strip()] if query.strip() else []
+
+    if not tokens:
+        return list(courses), []
+
+    lowered = [t.lower() for t in tokens]
+    matched = []
+    for c in courses:
+        haystack = " ".join([
+            (c.name or "").lower(),
+            (c.code or "").lower(),
+            (c.teacher.name if c.teacher else "").lower(),
+            (c.teacher.department if c.teacher else "").lower(),
+        ])
+        if any(tok in haystack for tok in lowered):
+            matched.append(c)
+    return matched, tokens
+
+
 class NLSearchView(BaseCourseView):
-    """UC-2: natural-language search implementation."""
+    """UC-2: natural-language search implementation.
+
+    Has two execution paths depending on ``DJANGO_ENABLE_ML_SEARCH``:
+
+    1. ML on  — runs ``NLQueryCommand`` which lazily imports KeyBERT /
+       sentence-transformers and extracts structured filters from the
+       query, then feeds them through the strategy chain.
+    2. ML off — runs ``_jieba_keyword_match`` which segments the query
+       with jieba (no heavy ML deps) and keeps any course whose
+       name / teacher / department contains a matched token.
+
+    The ML path is gated because the model download is ~400 MB and
+    blocks the gunicorn worker past its 30 s timeout on first call;
+    the jieba path keeps the endpoint fast enough for live traffic
+    while still feeling like NL search to demo audiences.
+    """
 
     template_name = "courses/search_nl.html"
 
     def get_context_data(self, **kwargs):
-        """
-        Flow:
-        1. Capture raw query 'q'
-        2. Use MLService to adapt raw string into structured filters (Adapter Pattern)
-        3. Build SearchContext with extracted parameters
-        4. Execute search via SearchFacade using a chain of strategies (Strategy Pattern)
-        """
         context = super().get_context_data(**kwargs)
         query = self.request.GET.get('q', '')
 
-        # STEP 1: Get the domain student (Reused from BaseCourseView)
         student_domain_obj = self._get_student_domain()
+        all_courses, course_stats = _annotated_courses_with_stats()
 
-        # STEP 3: Setup SearchContext
-        # We merge the AI-parsed filters into the context extras
         search_context = SearchContext(
             student=student_domain_obj,
-            extras={'query_string': query}
+            extras={'query_string': query},
         )
 
-        # STEP 4: Build Strategy Chain
-        # We use a chain of strategies. Even though the ML has 'spotted' the values,
-        # we let the specialized Filter classes handle the actual course matching.
-        # ConflictFilter is opt-in via ?no_conflict=1 — the spec doesn't
-        # require it on the NL endpoint, and forcing it caused empty
-        # results when an anonymous demo session typed a vague query.
-        strategies = [
-            NLQueryCommand(),
-            DepartmentFilter(),   # Handles '資工系', '通識'
-            CreditsFilter(),      # Handles '3學分', '兩學分'
-            RatingFilter(),       # Handles '評價4'
-            TimeSlotGridFilter(),
-            CategoryFilter(),
-        ]
-        if self.request.GET.get('no_conflict'):
-            strategies.insert(1, ConflictFilter())
+        if _ml_search_enabled():
+            # Heavy path — uses KeyBERT via NLQueryCommand to extract
+            # structured filters, then runs them through the chain.
+            strategies = [
+                NLQueryCommand(),
+                DepartmentFilter(),
+                CreditsFilter(),
+                RatingFilter(),
+                TimeSlotGridFilter(),
+                CategoryFilter(),
+            ]
+            if self.request.GET.get('no_conflict'):
+                strategies.insert(1, ConflictFilter())
+            facade = SearchFacade(strategies=strategies)
+            results = facade.search(all_courses, search_context)
+            parsed_filters = dict(search_context.extras)
+            parsed_filters.pop('query_string', None)
+        else:
+            # Jieba-only path. Match keywords directly, no ML model
+            # download, no torch import.
+            matched, tokens = _jieba_keyword_match(query, all_courses)
+            # Run conflict filter only when explicitly opted in.
+            if self.request.GET.get('no_conflict'):
+                conflict_strategies = [ConflictFilter()]
+                facade = SearchFacade(strategies=conflict_strategies)
+                matched = facade.search(matched, search_context)
+            results = matched
+            parsed_filters = {"keywords": tokens} if tokens else {}
 
-        # STEP 5: Run the search.
-        facade = SearchFacade(strategies=strategies)
-        all_courses, course_stats = _annotated_courses_with_stats()
-        results = facade.search(all_courses, search_context)
+        # Paginate so 16 MB responses become 200 KB responses.
+        page_number = _safe_int(self.request.GET.get('page'), 1)
+        paginator = Paginator(results, SEARCH_PAGE_SIZE)
+        page_obj = paginator.get_page(page_number)
 
-        # STEP 6: Prepare context for template.
+        query_params = self.request.GET.copy()
+        query_params.pop('page', None)
+
         context['query'] = query
+        context['results'] = list(page_obj.object_list)
         context['results_cards'] = [
-            course_to_card_dict(c, **course_stats.get(c.code, {})) for c in results
+            course_to_card_dict(c, **course_stats.get(c.code, {}))
+            for c in page_obj.object_list
         ]
-        context['total_count'] = len(results)
-        context['parsed_filters'] = search_context.extras
+        context['total_count'] = paginator.count
+        context['page_obj'] = page_obj
+        context['paginator'] = paginator
+        context['page_querystring'] = query_params.urlencode()
+        context['parsed_filters'] = parsed_filters
+        context['ml_search_enabled'] = _ml_search_enabled()
         context['student'] = student_domain_obj
 
         return context

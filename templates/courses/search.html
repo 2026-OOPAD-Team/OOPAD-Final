@@ -139,6 +139,26 @@
           {% endfor %}
         </div>
 
+        {% if page_obj.paginator.num_pages > 1 %}
+        <nav class="app-card p-3 flex items-center justify-between text-sm" aria-label="分頁">
+          <div style="color: var(--text-muted)">
+            第 {{ page_obj.number }} / {{ page_obj.paginator.num_pages }} 頁 ·
+            共 {{ page_obj.paginator.count }} 門
+          </div>
+          <div class="flex items-center gap-2">
+            {% if page_obj.has_previous %}
+              <a class="btn btn-secondary btn-sm" href="?{% if page_querystring %}{{ page_querystring }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">上一頁</a>
+            {% else %}
+              <span class="btn btn-secondary btn-sm" style="opacity:.4; pointer-events:none">上一頁</span>
+            {% endif %}
+            {% if page_obj.has_next %}
+              <a class="btn btn-primary btn-sm" href="?{% if page_querystring %}{{ page_querystring }}&amp;{% endif %}page={{ page_obj.next_page_number }}">下一頁</a>
+            {% else %}
+              <span class="btn btn-primary btn-sm" style="opacity:.4; pointer-events:none">下一頁</span>
+            {% endif %}
+          </div>
+        </nav>
+        {% else %}
         <!-- empty state alt (after some courses, hint at end) -->
         <div class="app-card p-5 flex items-center gap-4">
           <div style="color: var(--text-soft)">
@@ -150,6 +170,7 @@
           </div>
           <button class="btn btn-secondary btn-sm">調整時段</button>
         </div>
+        {% endif %}
       </main>
     </div>
   </div>
