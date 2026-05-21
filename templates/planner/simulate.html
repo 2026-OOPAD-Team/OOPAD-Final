@@ -122,7 +122,7 @@
           <div>
             <p class="font-medium">${r.course_name}</p>
           </div>
-          <span class="text-right" style="font-variant-numeric: tabular-nums">—</span>
+          <span class="text-right" style="font-variant-numeric: tabular-nums">${r.credits != null ? r.credits : '—'}</span>
           <div>
             <div class="flex items-center gap-2">
               <div class="prob-bar flex-1"><div class="prob-fill ${band}" style="width: ${r.verdict === 'no-data' ? 0 : r.probability_pct}%"></div></div>
