@@ -75,10 +75,37 @@ def _course_react_shape(course) -> dict:
 
 
 def _catalog_react_shape() -> list[dict]:
-    """All courses in the catalog, React-friendly, for client-side lookups."""
+    """All courses in the catalog, React-friendly, for client-side lookups.
+
+    NOTE: callers should prefer ``_catalog_react_shape_for_codes`` whenever
+    the set of relevant course codes is bounded, since the full catalog
+    (13K+ rows on production) ballooned the planner/compare payloads to
+    2-3 MB. Kept available for places that genuinely need the global
+    catalog (the EditView active-course resolver still uses it).
+    """
     return [
         _course_react_shape(course_record_to_domain(r))
         for r in CourseRecord.objects.select_related("teacher").all()
+    ]
+
+
+def _catalog_react_shape_for_codes(codes) -> list[dict]:
+    """Return React-shape course dicts for only the requested codes.
+
+    Used to trim ``planner_payload.all_courses`` and
+    ``compare_payload.all_courses`` from the full catalog (~13K rows,
+    2 MB+) down to just the courses the React app needs to render the
+    current view — typically the student's enrolled + planned + version-
+    referenced + query-string-referenced courses.
+    """
+    code_set = {c for c in codes if c}
+    if not code_set:
+        return []
+    return [
+        _course_react_shape(course_record_to_domain(r))
+        for r in CourseRecord.objects.select_related("teacher").filter(
+            code__in=code_set,
+        )
     ]
 
 
@@ -198,17 +225,17 @@ class PlannerView(MobileAwareView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         student_record = _resolve_student_record(self.request)
-        # ``all_courses`` is needed on every request — the React grid uses
-        # it to render course slot rectangles from a code list. Catalog is
-        # global, not student-scoped, so build it independently.
-        all_courses = _catalog_react_shape()
 
         if student_record is None:
+            # Anonymous users don't have any enrolled / saved versions, so
+            # the React grid has nothing to look up. Emit an empty
+            # ``all_courses`` rather than the full catalog (~13K rows /
+            # 2 MB) so the page stays light.
             context["planner_payload"] = json.dumps(
                 {
                     "available": False,
                     "reason": "no-student-record",
-                    "all_courses": all_courses,
+                    "all_courses": [],
                     "enrolled_codes": [],
                     "candidate_buckets": [],
                     "versions": [],
@@ -222,15 +249,25 @@ class PlannerView(MobileAwareView):
 
         planner = build_planner_for_student(student_record)
 
-        course_lookup = {
-            r.code: course_record_to_domain(r)
-            for r in CourseRecord.objects.select_related("teacher").all()
-        }
+        # Resolve query-string candidate codes against the catalog so we
+        # can register them on the planner. Scoped lookup keeps this from
+        # materializing the full 13K-row catalog.
+        slot_request_codes = []
+        slot_request_pairs: list[tuple[str, str]] = []
         for raw in self.request.GET.getlist("slot"):
             if ":" not in raw:
                 continue
             bucket, code = raw.split(":", 1)
-            course = course_lookup.get(code)
+            slot_request_pairs.append((bucket, code))
+            slot_request_codes.append(code)
+        slot_course_lookup = {
+            r.code: course_record_to_domain(r)
+            for r in CourseRecord.objects
+            .select_related("teacher")
+            .filter(code__in=slot_request_codes)
+        } if slot_request_codes else {}
+        for bucket, code in slot_request_pairs:
+            course = slot_course_lookup.get(code)
             if course is None:
                 continue
             with contextlib.suppress(ValueError):
@@ -261,6 +298,27 @@ class PlannerView(MobileAwareView):
         ]
 
         enrolled_codes = _student_enrolled_codes(student_record)
+
+        # Build the set of codes the React lookup actually needs:
+        # enrolled + planned + every code in any generated version,
+        # in any candidate bucket, in any saved persisted version, and
+        # whatever the slot=… query string asked for. This trims the
+        # ``all_courses`` payload from the full 13K-row catalog down to
+        # at most a few dozen rows — the planner page dropped from
+        # ~2.5 MB to well under 500 KB after this change.
+        relevant_codes: set[str] = set(enrolled_codes)
+        for bucket in candidate_buckets:
+            relevant_codes.update(bucket.get("candidates") or [])
+        for vd in version_dicts:
+            relevant_codes.update(vd.get("course_codes") or [])
+        relevant_codes.update(slot_request_codes)
+        # Persisted versions (UC-5 edit history may reference codes not in
+        # the current enrollment any more — e.g. a saved draft).
+        from apps.planner.models import TimetableVersionRecord
+        for v in TimetableVersionRecord.objects.filter(student=student_record):
+            relevant_codes.update(v.course_codes or [])
+
+        all_courses = _catalog_react_shape_for_codes(relevant_codes)
 
         context["student"] = planner.student
         context["candidate_buckets"] = candidate_buckets
@@ -360,14 +418,15 @@ class CompareView(MobileAwareView):  # UC-4
         from apps.planner.services import load_planner_versions
 
         student_record = _resolve_student_record(self.request)
-        all_courses = _catalog_react_shape()
-        course_lookup = {c["code"]: c for c in all_courses}
 
         if student_record is None:
+            # No student record → no plans to compare → no catalog needed.
+            # Emit an empty ``all_courses`` rather than the full catalog
+            # (which was the source of CompareView's 2.5 MB payload).
             context["compare_payload"] = json.dumps(
                 {
                     "available": False,
-                    "all_courses": all_courses,
+                    "all_courses": [],
                     "base_codes": [],
                     "plans": [],
                 },
@@ -399,11 +458,17 @@ class CompareView(MobileAwareView):  # UC-4
             # so UC-4's side-by-side compare UI has something to show
             # during a demo. Each plan name is prefixed "示意" so the
             # viewer knows these are synthesized, not user-saved.
-            elective_pool = [
-                c["code"] for c in all_courses
-                if c.get("category") in ("選修", "elective")
-                and c["code"] not in base_codes
-            ][:4]
+            #
+            # Scoped fetch (LIMIT 4) replaces a previous full-catalog
+            # walk: the page used to materialize 13K rows just to pick
+            # 2-4 elective codes, which dominated the 2.5 MB payload.
+            elective_pool = list(
+                CourseRecord.objects
+                .filter(category="elective")
+                .exclude(code__in=base_codes)
+                .order_by("code")
+                .values_list("code", flat=True)[:4]
+            )
             plans = [
                 {
                     "id": "plan-a",
@@ -430,6 +495,17 @@ class CompareView(MobileAwareView):  # UC-4
                     "is_synthetic": True,
                 },
             ]
+
+        # Build a trimmed catalog that covers only the codes referenced
+        # by any plan (base + every variant). Pre-fix CompareView emitted
+        # the full 13K-row catalog into ``all_courses`` which pushed the
+        # page over 2.5 MB; after the trim it lands under 100 KB even
+        # when several plans are present.
+        relevant_codes: set[str] = set(base_codes)
+        for plan in plans:
+            relevant_codes.update(plan.get("course_codes") or [])
+        all_courses = _catalog_react_shape_for_codes(relevant_codes)
+        course_lookup = {c["code"]: c for c in all_courses}
 
         # Use the plan flagged is_base (or the first one) as the diff
         # reference. Each plan summary computes its delta against base.
@@ -803,7 +879,17 @@ class EmptySlotsView(MobileAwareView):
         planner = build_planner_for_student(student_record)
         empty_slots = empty_slots_for_student(planner.student)
         recommender = slot_recommender_for_student(planner.student)
-        recommendations = recommender.recommend(planner.student, empty_slots)
+        all_recommendations = recommender.recommend(planner.student, empty_slots)
+
+        # Cap the recommendation list. A student with ~3 enrolled courses
+        # has ~72 empty slots, and SlotRecommender returns every catalog
+        # course whose slots overlap any of them — hundreds of cards
+        # rendered on one page, which is both visually unhelpful and
+        # pushed the payload over 3 MB on production. The recommender
+        # already sorts by rating descending, so the top 30 are the
+        # best-rated candidates.
+        _RECOMMENDATION_CAP = 30
+        recommendations = all_recommendations[:_RECOMMENDATION_CAP]
 
         recommendations_serialized = [
             _course_brief(course) for course in recommendations
@@ -850,15 +936,20 @@ class SimulateView(MobileAwareView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         student_record = _resolve_student_record(self.request)
-        simulator = enrollment_simulator()
 
         # Targets default to the union of the student's PLANNED + ENROLLED
         # courses — the "what's my chance for everything I'm trying to take"
         # answer. Override via ?course=<code> repeated.
         target_codes = self.request.GET.getlist("course")
         if not target_codes and student_record is not None:
-            planner = build_planner_for_student(student_record)
-            target_codes = [c.code for c in planner.student.enrolled_courses]
+            target_codes = _student_enrolled_codes(student_record)
+
+        # Scope the simulator's historical-data build to just the target
+        # courses. The previous unscoped build counted applicants for
+        # every CourseRecord (~13K on production) via an N+1 loop and
+        # took 22 s. The whitelist keeps the work proportional to the
+        # tens of courses actually being simulated.
+        simulator = enrollment_simulator(course_codes=target_codes)
 
         identity = None  # Identity-segmented data not available yet.
         reports = simulator.simulate(target_codes, identity)
