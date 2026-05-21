@@ -10,13 +10,12 @@ scraper runs locally:
     core.CourseOffering
     core.CourseOfferingTimeSlot
 
-Coverage: NTNU 113-1, 113-2, 113-3 (暑修), 114-1, 114-2, 114-3 (暑修).
-Years 111 and 112 were also scraped but NTNU's public course-query
-system returns no data for them — they are outside the archive
-window the school exposes. Total ≈ 86 000 rows compressed to
-≈ 2.5 MB. The fixture is checked in so the Railway production DB can
-match the local one without re-running the (Playwright-driven,
-prod-disabled) scraper.
+Coverage: NTNU 111-1 through 114-3 — 12 (year, term) combinations
+covering Fall / Spring / Summer for academic years 111 to 114
+(108-119 in Gregorian terms, 2022-2026). Total ≈ 168 000 rows
+compressed to ≈ 4.7 MB. The fixture is checked in so the Railway
+production DB can match the local one without re-running the
+(Playwright-driven, prod-disabled) scraper.
 
 The fixture is dumped from a fresh ``migrate`` + ``import_data`` DB
 with NO ``seed_data`` overlay, so it contains zero demo
@@ -89,7 +88,7 @@ class Command(BaseCommand):
             )
             call_command("loaddata", str(tmp_path), verbosity=options.get("verbosity", 1))
             self.stdout.write(self.style.SUCCESS(
-                "NTNU catalog fixture loaded (113-1 through 114-3).",
+                "NTNU catalog fixture loaded (111-1 through 114-3).",
             ))
         finally:
             tmp_path.unlink(missing_ok=True)

@@ -206,8 +206,25 @@ class NTNUScraper(BaseScraper):
     # Internal helpers
     # ------------------------------------------------------------------
     def _navigate_to_query_page(self, page) -> None:
-        page.goto(self.URL)
-        page.wait_for_load_state("networkidle")
+        # NTNU's course-query server is occasionally slow (and Chromium
+        # cold start adds another few seconds), so the default 30s
+        # Playwright timeout was triggering false negatives on early
+        # iterations of a batch scrape — the same year+term combo
+        # would succeed once the browser warmed up. Bump the navigation
+        # budget to 120s and retry twice on any nav error with
+        # exponential backoff so transient slowness no longer kills a
+        # whole semester. Diagnosed when an initial sweep of 111/112
+        # came back empty from 30s timeouts, but the same calls
+        # succeeded on retry with no other change.
+        for attempt in range(3):
+            try:
+                page.goto(self.URL, timeout=120_000, wait_until="load")
+                page.wait_for_load_state("networkidle", timeout=120_000)
+                break
+            except Exception:  # noqa: BLE001 — retry on any nav error
+                if attempt == 2:
+                    raise
+                time.sleep(5 * (attempt + 1))
         page.locator(".x-tree-node-text", has_text="開課和課程大綱查詢").click()
         # No idempotent signal to wait on for the iframe lazy-load, so a
         # short fixed delay is unfortunately the most reliable hook.
