@@ -1,7 +1,7 @@
-"""Load the bundled NTNU 113-1 catalog fixture into the local DB.
+"""Load the bundled NTNU catalog fixture into the local DB.
 
-The fixture file lives at ``apps/core/fixtures/ntnu_113_1.json.gz`` and
-contains the same five tables that ``import_data`` writes when the
+The fixture file lives at ``apps/core/fixtures/ntnu_catalog.json.gz``
+and contains the same five tables ``import_data`` writes when the
 scraper runs locally:
 
     core.SchoolPeriodSchedule
@@ -10,14 +10,24 @@ scraper runs locally:
     core.CourseOffering
     core.CourseOfferingTimeSlot
 
-Total ~14 000 rows compressed to ~830 KB. The fixture is checked in so
-the Railway production DB can match the local one without re-running
-the (Playwright-driven, prod-disabled) scraper.
+Coverage: NTNU 113-1, 113-2, 113-3 (暑修), 114-1, 114-2, 114-3 (暑修).
+Years 111 and 112 were also scraped but NTNU's public course-query
+system returns no data for them — they are outside the archive
+window the school exposes. Total ≈ 86 000 rows compressed to
+≈ 2.5 MB. The fixture is checked in so the Railway production DB can
+match the local one without re-running the (Playwright-driven,
+prod-disabled) scraper.
 
-Idempotency: Django's ``loaddata`` uses primary keys from the fixture,
-so re-running this command after the rows already exist updates them
-in place — safe to chain alongside ``seed_data`` in the
-``preDeployCommand`` if we ever want zero-touch refresh.
+The fixture is dumped from a fresh ``migrate`` + ``import_data`` DB
+with NO ``seed_data`` overlay, so it contains zero demo
+TeacherRecord rows (no ``lin@ntnu.edu.tw`` etc.). That avoids the
+``core_teacherrecord_email_key`` unique-violation that the prior
+single-term fixture hit when load_ntnu_fixture ran after seed_data
+had already created the same demo rows.
+
+Idempotency: Django's ``loaddata`` uses primary keys from the
+fixture, so re-running this command after the rows already exist
+updates them in place — safe to chain in ``preDeployCommand``.
 
 Run locally (against the dev Postgres):
 
@@ -39,10 +49,10 @@ from django.core.management.base import BaseCommand
 
 
 class Command(BaseCommand):
-    help = "Load the bundled NTNU 113-1 catalog fixture into the current DB."
+    help = "Load the bundled NTNU catalog fixture into the current DB."
 
     DEFAULT_FIXTURE = (
-        Path(__file__).resolve().parents[2] / "fixtures" / "ntnu_113_1.json.gz"
+        Path(__file__).resolve().parents[2] / "fixtures" / "ntnu_catalog.json.gz"
     )
 
     def add_arguments(self, parser) -> None:
@@ -51,7 +61,7 @@ class Command(BaseCommand):
             default=str(self.DEFAULT_FIXTURE),
             help=(
                 "Path to the gzipped Django fixture file. "
-                "Defaults to the bundled apps/core/fixtures/ntnu_113_1.json.gz."
+                "Defaults to the bundled apps/core/fixtures/ntnu_catalog.json.gz."
             ),
         )
 
@@ -64,7 +74,7 @@ class Command(BaseCommand):
             return
 
         # Django's loaddata wants a *path*, not a stream, so decompress
-        # into a temp file. Cleanup happens via the context manager.
+        # into a temp file. Cleanup happens via the finally block.
         with tempfile.NamedTemporaryFile(
             suffix=".json", delete=False, mode="wb",
         ) as tmp:
@@ -79,7 +89,7 @@ class Command(BaseCommand):
             )
             call_command("loaddata", str(tmp_path), verbosity=options.get("verbosity", 1))
             self.stdout.write(self.style.SUCCESS(
-                "NTNU 113-1 catalog fixture loaded.",
+                "NTNU catalog fixture loaded (113-1 through 114-3).",
             ))
         finally:
             tmp_path.unlink(missing_ok=True)
