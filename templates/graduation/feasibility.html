@@ -38,7 +38,11 @@
       <p class="text-[13px] font-semibold mr-2">目標畢業學期</p>
       <div class="seg flex gap-1.5">
         {% for option in target_options %}
-          <a href="?target={{ option.semester }}" data-active="{% if option.active %}true{% else %}false{% endif %}">{{ option.label }}</a>
+          <a href="?target={{ option.semester }}"
+             data-active="{% if option.active %}true{% else %}false{% endif %}"
+             {% if option.is_past %}title="已過" style="opacity:.65"{% endif %}>
+            {{ option.label }}{% if option.is_past %} · 已過{% elif option.is_current %} · 本學期{% endif %}
+          </a>
         {% endfor %}
       </div>
       <div class="ml-auto flex items-center gap-3 text-[12px]">

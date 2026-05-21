@@ -20,7 +20,9 @@
   <p class="text-[12px] mb-2" style="color:var(--text-muted)">挑一個目標，看是否可行</p>
   <div class="seg mb-3">
     {% for option in target_options %}
-      <a href="?target={{ option.semester }}" data-on="{% if option.active %}true{% else %}false{% endif %}">{{ option.semester }}</a>
+      <a href="?target={{ option.semester }}"
+         data-on="{% if option.active %}true{% else %}false{% endif %}"
+         {% if option.is_past %}style="opacity:.6"{% endif %}>{{ option.semester }}</a>
     {% endfor %}
   </div>
 

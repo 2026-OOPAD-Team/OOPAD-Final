@@ -14,7 +14,12 @@ from apps.graduation.models import (
     StudentCreditBucketRecord,
     StudentIdentityRecord,
 )
-from apps.graduation.views import FeasibilityView
+from apps.graduation.views import (
+    FeasibilityView,
+    _build_target_options,
+    _compute_feasibility_tabs,
+    _default_target_semester,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -118,3 +123,118 @@ def test_mobile_feasibility_page_renders_backend_data(client) -> None:
     assert "畢業時程模擬" in content
     assert "人工智慧" in content
     assert "尚缺 3 學分" in content
+
+
+@pytest.mark.parametrize(
+    "grade, current_semester, expected",
+    [
+        # Sophomore (大二下) in 114-2 — the original bug report case.
+        (
+            2,
+            (114, 2),
+            [
+                ("115-2", "大三下", False, False),
+                ("116-1", "大四上", False, False),
+                ("116-2", "大四下", False, False),
+                ("117-1", "延畢一學期", False, False),
+            ],
+        ),
+        # Junior (大三下) in 114-2 — 大三下 is the current term.
+        (
+            3,
+            (114, 2),
+            [
+                ("114-2", "大三下", False, True),
+                ("115-1", "大四上", False, False),
+                ("115-2", "大四下", False, False),
+                ("116-1", "延畢一學期", False, False),
+            ],
+        ),
+        # Senior (大四下) in 114-2 — earlier two tabs are in the past.
+        (
+            4,
+            (114, 2),
+            [
+                ("113-2", "大三下", True, False),
+                ("114-1", "大四上", True, False),
+                ("114-2", "大四下", False, True),
+                ("115-1", "延畢一學期", False, False),
+            ],
+        ),
+        # Freshman (大一下) in 114-2 — every tab is well in the future.
+        (
+            1,
+            (114, 2),
+            [
+                ("116-2", "大三下", False, False),
+                ("117-1", "大四上", False, False),
+                ("117-2", "大四下", False, False),
+                ("118-1", "延畢一學期", False, False),
+            ],
+        ),
+    ],
+)
+def test_compute_feasibility_tabs(grade, current_semester, expected) -> None:
+    tabs = _compute_feasibility_tabs(grade, current_semester=current_semester)
+    actual = [
+        (tab["semester"], tab["label_short"], tab["is_past"], tab["is_current"])
+        for tab in tabs
+    ]
+    assert actual == expected
+
+
+def test_default_target_semester_skips_past_terms() -> None:
+    # Sophomore: first tab (大三下 = 115-2) is in the future — pick it.
+    assert _default_target_semester(grade=2) == "115-2"
+    # Senior in 114-2: 大三下 (113-2) and 大四上 (114-1) are past;
+    # default lands on 大四下 = 114-2 (current).
+    assert _default_target_semester(grade=4) == "114-2"
+
+
+def test_build_target_options_marks_active() -> None:
+    options = _build_target_options(target_semester="116-1", grade=2)
+    actives = [opt for opt in options if opt["active"]]
+    assert len(actives) == 1
+    assert actives[0]["semester"] == "116-1"
+    assert "大四上" in actives[0]["label"]
+
+
+def test_feasibility_view_uses_grade_driven_default_target(rf) -> None:
+    _setup_feasibility_case()
+    # No ?target= query string — default should derive from student grade.
+    # The fixture creates a grade=3 student; with CURRENT_SEMESTER=(114,2)
+    # the first non-past tab is 大三下 = 114-2.
+    request = rf.get("/graduation/feasibility/")
+    request.is_mobile = False
+    view = FeasibilityView()
+    view.setup(request)
+
+    context = view.get_context_data()
+
+    assert context["target_semester"] == "114-2"
+    labels = [opt["label"] for opt in context["target_options"]]
+    # Tabs must be derived from grade=3 + (114,2): 114-2 / 115-1 / 115-2 / 116-1.
+    assert any("大三下 (114-2)" in label for label in labels)
+    assert any("大四上 (115-1)" in label for label in labels)
+    assert any("大四下 (115-2)" in label for label in labels)
+    assert any("延畢一學期 (116-1)" in label for label in labels)
+    # No stale label from the old hardcoded (112-2, 113-1, 113-2, 114-1).
+    assert not any("112-2" in label for label in labels)
+    assert not any("113-2" in label for label in labels)
+
+
+def test_feasibility_view_anonymous_uses_senior_default_tabs(rf, settings) -> None:
+    # No students in DB and DEBUG off → resolve_authenticated_student
+    # returns None and the view should still render a sensible tab set.
+    settings.DEBUG = False
+    request = rf.get("/graduation/feasibility/")
+    request.is_mobile = False
+    view = FeasibilityView()
+    view.setup(request)
+
+    context = view.get_context_data()
+
+    # Anonymous fallback: grade=4 senior in 114-2 → tabs span 113-2..115-1.
+    labels = [opt["label"] for opt in context["target_options"]]
+    assert any("大三下 (113-2)" in label for label in labels)
+    assert any("延畢一學期 (115-1)" in label for label in labels)

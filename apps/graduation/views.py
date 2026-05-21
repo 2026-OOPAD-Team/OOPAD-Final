@@ -20,11 +20,21 @@ _IDENTITY_ORDER = {
     "program": 3,
 }
 
-_TARGET_SEMESTER_OPTIONS = (
-    ("112-2", "大三下 (112-2)"),
-    ("113-1", "大四上 (113-1)"),
-    ("113-2", "大四下 (113-2)"),
-    ("114-1", "延畢一學期 (114-1)"),
+# Single source of truth for the active NTNU academic year + term. When the
+# term rolls over (e.g. NTNU enters 115-1), bump this single tuple. All
+# feasibility tab labels are computed relative to this constant + the
+# student's current grade.
+CURRENT_SEMESTER: tuple[int, int] = (114, 2)
+
+# Tab definitions for a "typical" 4-year track. Each entry is
+# (grade_year, term, label_prefix) where label_prefix is the Chinese
+# academic-class label (大三下 / 大四上 / 大四下 / 延畢一學期). Grade 5 means
+# the term sits one year past the senior year, i.e. delayed graduation.
+_FEASIBILITY_TAB_DEFS: tuple[tuple[int, int, str], ...] = (
+    (3, 2, "大三下"),
+    (4, 1, "大四上"),
+    (4, 2, "大四下"),
+    (5, 1, "延畢一學期"),
 )
 
 
@@ -152,8 +162,16 @@ class FeasibilityView(MobileAwareView):  # UC-7
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        target_semester = self.request.GET.get("target", "113-1")
         student = resolve_authenticated_student(self.request)
+        # Default target depends on the student's grade so we don't ship a
+        # 2-3 year stale label like the old "113-1". Anonymous visitors
+        # fall back to a senior-level default so the empty state still
+        # renders sensible tabs.
+        default_grade = student.grade if student is not None else 4
+        target_semester = self.request.GET.get(
+            "target",
+            _default_target_semester(default_grade),
+        )
 
         if student is None:
             context["target_semester"] = target_semester
@@ -162,7 +180,9 @@ class FeasibilityView(MobileAwareView):  # UC-7
             context["credit_deficits"] = []
             context["identity_progress"] = []
             context["timeline_terms"] = []
-            context["target_options"] = _build_target_options(target_semester)
+            context["target_options"] = _build_target_options(
+                target_semester, default_grade,
+            )
             context["feasibility_summary"] = _empty_feasibility_summary(target_semester)
             return context
 
@@ -188,7 +208,9 @@ class FeasibilityView(MobileAwareView):  # UC-7
         context["planned_course_count"] = len(plan.planned_course_semesters)
         context["has_course_requirements"] = len(plan.required_courses) > 0
         context["has_any_blocker"] = bool(credit_deficits or report.risks)
-        context["target_options"] = _build_target_options(target_semester)
+        context["target_options"] = _build_target_options(
+            target_semester, student.grade,
+        )
         context["feasibility_summary"] = _build_feasibility_summary(
             target_semester=target_semester,
             report=report,
@@ -254,14 +276,67 @@ def _mark_risky_timeline_courses(timeline_terms: list[dict], risks) -> None:
             term["state"] = "risk"
 
 
-def _build_target_options(target_semester: str) -> list[dict]:
+def _format_semester(year: int, term: int) -> str:
+    return f"{year}-{term}"
+
+
+def _compute_feasibility_tabs(
+    grade: int,
+    current_semester: tuple[int, int] = CURRENT_SEMESTER,
+) -> list[dict]:
+    """Derive target-semester tabs from student grade + current term.
+
+    Given the student is currently in grade ``G`` during academic year
+    ``Y`` term ``T``, term ``(g, t)`` of a 4-year track corresponds to
+    semester ``(Y - G + g, t)``. We surface 大三下 through 延畢一學期 by
+    default, so a 大二下 student in 114-2 sees 115-2 / 116-1 / 116-2 / 117-1.
+    A 大四下 student in 114-2 sees 113-2 / 114-1 / 114-2 / 115-1, with the
+    earlier two already in the past relative to ``current_semester``.
+    """
+    current_year, current_term = current_semester
+    safe_grade = max(1, grade)
+    tabs: list[dict] = []
+    for tab_grade, term, label_prefix in _FEASIBILITY_TAB_DEFS:
+        year = current_year - safe_grade + tab_grade
+        semester = _format_semester(year, term)
+        is_past = (year, term) < (current_year, current_term)
+        is_current = (year, term) == (current_year, current_term)
+        tabs.append({
+            "semester": semester,
+            "label": f"{label_prefix} ({semester})",
+            "label_short": label_prefix,
+            "is_past": is_past,
+            "is_current": is_current,
+        })
+    return tabs
+
+
+def _default_target_semester(grade: int) -> str:
+    """Pick the first non-past tab as the default target.
+
+    For a sophomore in 114-2 this returns 115-2 (大三下). For a senior
+    already in 114-2 the first non-past tab is 大四下 = 114-2 itself.
+    """
+    tabs = _compute_feasibility_tabs(grade)
+    for tab in tabs:
+        if not tab["is_past"]:
+            return tab["semester"]
+    return tabs[-1]["semester"]
+
+
+def _build_target_options(
+    target_semester: str,
+    grade: int = 4,
+) -> list[dict]:
     return [
         {
-            "semester": semester,
-            "label": label,
-            "active": semester == target_semester,
+            "semester": tab["semester"],
+            "label": tab["label"],
+            "active": tab["semester"] == target_semester,
+            "is_past": tab["is_past"],
+            "is_current": tab["is_current"],
         }
-        for semester, label in _TARGET_SEMESTER_OPTIONS
+        for tab in _compute_feasibility_tabs(grade)
     ]
 
 
