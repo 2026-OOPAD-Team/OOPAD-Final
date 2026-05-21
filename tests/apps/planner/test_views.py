@@ -166,16 +166,47 @@ def test_compare_view_synthesizes_demo_plans_when_no_saved_versions(client) -> N
 # ---------------------------------------------------------------------------
 
 
-def test_edit_view_exposes_history_after_two_saves(client) -> None:
+def test_edit_view_shows_current_draft_when_no_persisted_versions(client) -> None:
+    """Without any saved TimetableVersionRecord rows, the edit page
+    falls back to a one-step snapshot built from the student's current
+    enrolment so the timeline isn't empty for a logged-in user. (Pre-
+    fix the view synthesized fake "v1-draft" / "v2-current" sample
+    versions on every render — Potemkin behavior the audit flagged.)"""
     _seed_student_with_courses()
     response = client.get("/planner/v2-current/edit/")
     assert response.status_code == 200
     payload = json.loads(response.context["edit_payload"])
     assert payload["available"] is True
-    assert len(payload["history"]) == 2  # save v1-draft + save v2-current
+    # One synthesized "current" snapshot, NOT two fake demo versions.
+    assert len(payload["history"]) == 1
+    # The URL-supplied version_id stamps the snapshot.
     assert payload["active_version_id"] == "v2-current"
     assert response.context["can_undo"] is True
     assert response.context["can_redo"] is False
+
+
+def test_edit_view_replays_persisted_versions(client, django_user_model) -> None:
+    """With saved TimetableVersionRecord rows on file, the edit page
+    rebuilds the undo stack from those rows — no Potemkin sample data."""
+    from apps.planner.models import TimetableVersionRecord
+    student = _seed_student_with_courses()
+    TimetableVersionRecord.objects.create(
+        student=student,
+        version_id="saved-1",
+        course_codes=["CSIE2110"],
+        is_active=False,
+    )
+    TimetableVersionRecord.objects.create(
+        student=student,
+        version_id="saved-2",
+        course_codes=["CSIE2110", "CSIE2120"],
+        is_active=True,
+    )
+    response = client.get("/planner/anything/edit/")
+    payload = json.loads(response.context["edit_payload"])
+    assert payload["available"] is True
+    assert len(payload["history"]) == 2
+    assert response.context["can_undo"] is True
 
 
 def test_edit_view_with_no_student_returns_unavailable_payload(client) -> None:

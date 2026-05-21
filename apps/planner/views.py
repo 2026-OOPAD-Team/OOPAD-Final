@@ -392,7 +392,13 @@ class CompareView(MobileAwareView):  # UC-4
                     "is_base": idx == 0,
                 })
         else:
-            # Demo synthesis: take base + 1 / 2 electives off the catalog.
+            # The student has not saved any versions yet, so there is
+            # nothing real to compare. Rather than render an empty page,
+            # synthesize three illustrative variations of the current
+            # enrollment (base, base + 2 electives, base − 1 + 1 elective)
+            # so UC-4's side-by-side compare UI has something to show
+            # during a demo. Each plan name is prefixed "示意" so the
+            # viewer knows these are synthesized, not user-saved.
             elective_pool = [
                 c["code"] for c in all_courses
                 if c.get("category") in ("選修", "elective")
@@ -401,24 +407,27 @@ class CompareView(MobileAwareView):  # UC-4
             plans = [
                 {
                     "id": "plan-a",
-                    "name": "方案 A · 衝刺",
+                    "name": "示意方案 A · 衝刺 (base + 2 electives)",
                     "course_codes": base_codes + elective_pool[:2],
                     "is_base": False,
+                    "is_synthetic": True,
                 },
                 {
                     "id": "plan-b",
-                    "name": "方案 B · 基準",
+                    "name": "示意方案 B · 基準 (current enrollment)",
                     "course_codes": list(base_codes),
                     "is_base": True,
+                    "is_synthetic": True,
                 },
                 {
                     "id": "plan-c",
-                    "name": "方案 C · 保守",
+                    "name": "示意方案 C · 保守 (−1 + 1 elective)",
                     "course_codes": (
                         base_codes[:-1] + elective_pool[:1]
                         if base_codes else elective_pool[:1]
                     ),
                     "is_base": False,
+                    "is_synthetic": True,
                 },
             ]
 
@@ -452,11 +461,21 @@ class CompareView(MobileAwareView):  # UC-4
 
 
 class EditView(MobileAwareView):
-    """UC-5: edit history + Undo / Redo controls for a saved version."""
+    """UC-5: edit history + Undo / Redo controls for a saved version.
+
+    The planner's memento stack is in-memory, so on a fresh request we
+    replay the student's persisted ``TimetableVersionRecord`` rows
+    through ``save_version`` to rebuild the same stack. That gives us
+    a real per-student history derived from saved data — not a
+    Potemkin sample list synthesized from the current enrolled
+    courses, which was the previous behaviour.
+    """
 
     template_name = "planner/edit.html"
 
     def get_context_data(self, **kwargs):
+        from apps.planner.services import load_planner_versions
+
         context = super().get_context_data(**kwargs)
         version_id = kwargs.get("version_id", "")
         student_record = _resolve_student_record(self.request)
@@ -467,22 +486,29 @@ class EditView(MobileAwareView):
 
         planner = build_planner_for_student(student_record)
 
-        # Demo replay: simulate save → save so the undo / redo stacks have
-        # content to display. Real flow will get its history from a
-        # session-backed planner once one exists.
+        # Replay the student's persisted version history through the
+        # planner so the memento undo stack mirrors actual saved data.
+        # When the student has zero saved versions we fall back to a
+        # one-step "current draft" snapshot built from their currently
+        # enrolled courses, so the timeline is never empty for a logged-
+        # in user. This still beats the old fake "v1-draft / v2-current"
+        # invented in the view body.
         from domain.planner.timetable_version import TimetableVersion
 
-        enrolled = planner.student.enrolled_courses
-        version_courses = [c.code for c in enrolled[:6]]
-        sample_versions = [
-            TimetableVersion(version_id="v1-draft", course_codes=()),
-            TimetableVersion(
-                version_id=version_id or "v2-current",
-                course_codes=tuple(version_courses),
-            ),
-        ]
-        for v in sample_versions:
-            planner.save_version(v)
+        persisted_versions = load_planner_versions(student_record)
+        if persisted_versions:
+            for v in persisted_versions:
+                planner.save_version(v)
+            version_courses = list(persisted_versions[-1].course_codes)
+        else:
+            enrolled = planner.student.enrolled_courses
+            version_courses = [c.code for c in enrolled]
+            planner.save_version(
+                TimetableVersion(
+                    version_id=version_id or "current",
+                    course_codes=tuple(version_courses),
+                )
+            )
 
         # Build the history list with concrete add/remove deltas between
         # consecutive saved states so the sidebar timeline can render

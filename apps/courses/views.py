@@ -802,26 +802,34 @@ class SearchView(BaseCourseView):
         min_aplus_check = min_a_plus_pct and float(min_a_plus_pct) >= 30
         max_workload_check = max_workload and float(max_workload) <= 3.5
 
+        # Department chips — derive from the live catalog so a school
+        # that doesn't have "資工系 / 通識 / 數學系" still shows the right
+        # picker entries. Cap at the top 6 most-frequent departments
+        # so the chip row doesn't blow up to 80 entries when the full
+        # NTNU catalog is loaded.
+        dept_chips = []
+        top_depts = (
+            CourseRecord.objects
+            .values_list("teacher__department", flat=True)
+            .annotate(course_count=Count("id"))
+            .order_by("-course_count")
+        )
+        seen_depts: set[str] = set()
+        for dept in top_depts:
+            if not dept or dept in seen_depts:
+                continue
+            seen_depts.add(dept)
+            dept_chips.append({
+                "label": dept,
+                "type": "department",
+                "value": dept,
+                "selected": selected_department == dept,
+            })
+            if len(dept_chips) >= 6:
+                break
+
         context['filter_chips'] = [
-            # Department filters
-            {
-                'label': '資工系',
-                'type': 'department',
-                'value': 'cs',
-                'selected': selected_department == 'cs',
-            },
-            {
-                'label': '通識',
-                'type': 'department',
-                'value': 'general',
-                'selected': selected_department == 'general',
-            },
-            {
-                'label': '數學系',
-                'type': 'department',
-                'value': 'math',
-                'selected': selected_department == 'math',
-            },
+            *dept_chips,
             # Credit filters
             {
                 'label': '3 學分',
@@ -842,14 +850,12 @@ class SearchView(BaseCourseView):
                 'value': 4.0,
                 'selected': min_rating_check,
             },
-            # A+ rate filters
             {
                 'label': 'A+ 率 ≥ 30%',
                 'type': 'aplus',
                 'value': 30,
                 'selected': min_aplus_check,
             },
-            # Other filters
             {
                 'label': '負擔 ≤ 3.5',
                 'type': 'workload',
@@ -890,16 +896,19 @@ class NLSearchView(BaseCourseView):
         # STEP 4: Build Strategy Chain
         # We use a chain of strategies. Even though the ML has 'spotted' the values,
         # we let the specialized Filter classes handle the actual course matching.
+        # ConflictFilter is opt-in via ?no_conflict=1 — the spec doesn't
+        # require it on the NL endpoint, and forcing it caused empty
+        # results when an anonymous demo session typed a vague query.
         strategies = [
             NLQueryCommand(),
-            ConflictFilter(),     # Always apply conflict check if student is logged in
             DepartmentFilter(),   # Handles '資工系', '通識'
             CreditsFilter(),      # Handles '3學分', '兩學分'
             RatingFilter(),       # Handles '評價4'
             TimeSlotGridFilter(),
-            CategoryFilter()
-
+            CategoryFilter(),
         ]
+        if self.request.GET.get('no_conflict'):
+            strategies.insert(1, ConflictFilter())
 
         # STEP 5: Run the search.
         facade = SearchFacade(strategies=strategies)

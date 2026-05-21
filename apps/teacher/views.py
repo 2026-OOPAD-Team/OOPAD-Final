@@ -440,11 +440,22 @@ class SyllabusView(TeacherOnlyMixin, MobileAwareView):  # UC-19
             self.teacher, self.kwargs["course_code"],
         )
 
+        from apps.teacher.services import DjangoAnnouncementObserver
+
         change_type = request.POST.get("change_type", "")
         content = request.POST.get("content", "").strip()
         channels = request.POST.getlist("channels")
         notify_target = request.POST.get("notify_target", "enrolled")
+
+        # Subject + Observer wiring — the announcement row is persisted
+        # by the Observer's update() rather than a direct ORM create
+        # here, so the pattern has a real production listener and the
+        # downstream notifications view sees the same row as the
+        # publisher emitted.
         syllabus_update = SyllabusUpdate()
+        syllabus_update.attach(
+            DjangoAnnouncementObserver(notify_target=notify_target),
+        )
         syllabus_update.publish(
             course=course_record,
             changes={
@@ -452,14 +463,6 @@ class SyllabusView(TeacherOnlyMixin, MobileAwareView):  # UC-19
                 "content": content,
                 "channels": channels,
             },
-        )
-
-        SyllabusAnnouncementRecord.objects.create(
-            course=course_record,
-            change_type=change_type,
-            content=content,
-            channels=channels,
-            notify_target=notify_target,
         )
 
         return HttpResponseRedirect(request.path)
