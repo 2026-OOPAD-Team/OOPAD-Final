@@ -216,14 +216,12 @@ class NTNUScraper(BaseScraper):
         # whole semester. Diagnosed when an initial sweep of 111/112
         # came back empty from 30s timeouts, but the same calls
         # succeeded on retry with no other change.
-        last_error: Exception | None = None
         for attempt in range(3):
             try:
                 page.goto(self.URL, timeout=120_000, wait_until="load")
                 page.wait_for_load_state("networkidle", timeout=120_000)
                 break
-            except Exception as exc:  # noqa: BLE001 — retry on any nav error
-                last_error = exc
+            except Exception:  # noqa: BLE001 — retry on any nav error
                 if attempt == 2:
                     raise
                 time.sleep(5 * (attempt + 1))
