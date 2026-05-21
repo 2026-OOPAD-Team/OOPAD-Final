@@ -818,11 +818,32 @@ class FuturePlannerView(MobileAwareView):
             )
             suggested_records.extend(list(extra_records))
 
+        # Department label for the viewer (used to flag "same department"
+        # picks). Falls back to empty string for the anonymous demo stub
+        # so the comparison silently never matches.
+        student_dept = (student_record.department or "").strip()
+
         predictions = []
         for r in suggested_records:
             predicted = term_lookup.get(r.code, {}).get("term")
             if not predicted:
                 predicted = "1" if r.id % 2 == 0 else "2"
+
+            teacher_dept = (
+                (r.teacher.department or "").strip() if r.teacher else ""
+            )
+            is_required_gap = r.code in missing_required_codes
+            # Reason precedence: graduation-required gap > same-department
+            # affinity > generic "popular among peers" fallback. The
+            # string is rendered as a one-line subtitle under the chip in
+            # future-planner.js so the student can tell why the system
+            # picked, e.g., "刑罰思想史" alongside CSIE-core titles.
+            if is_required_gap:
+                reason = "補主修必修缺口"
+            elif student_dept and teacher_dept == student_dept:
+                reason = "你的本系課程"
+            else:
+                reason = "歷年同屆熱門"
 
             predictions.append({
                 "code": r.code,
@@ -831,7 +852,8 @@ class FuturePlannerView(MobileAwareView):
                 "category": r.get_category_display(),
                 "semester": predicted,
                 "prereqs": r.prereq_codes,
-                "is_required": r.code in missing_required_codes,
+                "is_required": is_required_gap,
+                "reason": reason,
             })
 
         # 3. 序列化當前計畫 (確保 Key 是字串，符合 JSON 標準)
@@ -868,6 +890,67 @@ class FuturePlannerView(MobileAwareView):
 # ---------------------------------------------------------------------------
 
 
+def _missing_bucket_lookup(student_record: StudentRecord | None) -> dict[str, str]:
+    """Return ``{course_code: bucket_name}`` for graduation gaps.
+
+    Iterates the missing courses surfaced by ``recommend_programs_for_student``
+    and tags each one with the human-readable requirement name (e.g. "資工系
+    必修", "通識核心") so empty-slot cards can show "補 {bucket} 缺口". On
+    any failure (graduation config not seeded, anonymous demo student) we
+    return an empty dict — the UC-10 page falls back to the category-only
+    reason text without surfacing graduation data the student can't act on.
+    """
+    if student_record is None or not student_record.pk:
+        return {}
+    try:
+        from apps.graduation.services import recommend_programs_for_student
+
+        recs = recommend_programs_for_student(
+            student_record, max_missing_courses=10,
+        )
+    except Exception:  # noqa: BLE001 — defensive against bad config
+        return {}
+
+    lookup: dict[str, str] = {}
+    for rec in recs:
+        bucket_name = (rec.name or "畢業需求").strip()
+        for missing in rec.missing_courses:
+            # First wins; if multiple buckets share the same code the
+            # earliest (most-prioritized) rec gets credit so the label
+            # stays stable across renders.
+            lookup.setdefault(missing.code, bucket_name)
+    return lookup
+
+
+def _empty_slot_reason(course, missing_bucket_by_code: dict[str, str]) -> str:
+    """Pick the single most informative "why" label for a UC-10 card.
+
+    Precedence:
+        1. Required-category courses ("主修必修") — direct graduation lever
+        2. Missing-bucket match — student is short on that requirement
+        3. Historical A+ rate above 30% — "sweet" elective signal
+        4. Generic empty-slot fit fallback so every card has a label
+    """
+    bucket_name = missing_bucket_by_code.get(course.code, "")
+    category_label = course.category_label()
+
+    if category_label == "必修":
+        return "主修必修"
+    if bucket_name:
+        return f"補 {bucket_name} 缺口"
+    grade_dist = course.get_grade_dist()
+    if grade_dist and grade_dist.a_plus_pct > 30:
+        return "歷史 A+ 率高"
+    return "符合空堂時段"
+
+
+def _empty_slot_brief(course, missing_bucket_by_code: dict[str, str]) -> dict:
+    """``_course_brief`` plus the per-card "why" reason string."""
+    brief = _course_brief(course)
+    brief["reason"] = _empty_slot_reason(course, missing_bucket_by_code)
+    return brief
+
+
 class EmptySlotsView(MobileAwareView):
     """UC-10: course recommendations targeted at the student's empty slots."""
 
@@ -902,8 +985,16 @@ class EmptySlotsView(MobileAwareView):
         _RECOMMENDATION_CAP = 30
         recommendations = all_recommendations[:_RECOMMENDATION_CAP]
 
+        # Build a {course_code: bucket_name} lookup so each card can
+        # show "補 <bucket> 缺口" when the catalog course is what the
+        # graduation tracker flagged as missing. Falls back to an empty
+        # dict on any failure so a graduation-config gap never breaks
+        # UC-10's primary surface.
+        missing_bucket_by_code = _missing_bucket_lookup(student_record)
+
         recommendations_serialized = [
-            _course_brief(course) for course in recommendations
+            _empty_slot_brief(course, missing_bucket_by_code)
+            for course in recommendations
         ]
         empty_slots_serialized = [
             {"day": s.day, "period": s.period, "label": _slot_label(s.day, s.period)}

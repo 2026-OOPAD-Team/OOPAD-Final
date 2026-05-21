@@ -281,6 +281,40 @@ def test_empty_slots_view_exposes_full_period_labels_and_semester(client) -> Non
     assert payload["period_labels"] == labels
 
 
+def test_empty_slots_recommendations_carry_reason_string(client) -> None:
+    """Each UC-10 recommendation card needs a one-line "why" string so the
+    user can tell whether the card is a graduation lever, a sweet
+    elective, or just an empty-slot fit. Required courses get the
+    "主修必修" tag; high-A+ electives get the "歷史 A+ 率高" tag."""
+    _seed_student_with_courses()
+    teacher = TeacherRecord.objects.first()
+    # Course in an empty slot AND tagged required → expect "主修必修".
+    CourseRecord.objects.create(
+        code="MATH1010",
+        name="線性代數",
+        credits=3,
+        teacher=teacher,
+        category="required",
+        timeslots=[{"day": 3, "period": 5}],
+        capacity=40,
+    )
+
+    response = client.get("/planner/empty-slots/")
+    assert response.status_code == 200
+    recs = response.context["recommendations"]
+    assert recs, "expected at least one recommendation row"
+    by_code = {r["code"]: r for r in recs}
+    for r in recs:
+        assert r.get("reason"), f"row {r['code']} missing reason"
+        assert r["reason"] in {
+            "主修必修", "歷史 A+ 率高", "符合空堂時段",
+        } or r["reason"].startswith("補 "), (
+            f"unexpected reason: {r['reason']}"
+        )
+    if "MATH1010" in by_code:
+        assert by_code["MATH1010"]["reason"] == "主修必修"
+
+
 def test_empty_slots_view_payload_lists_occupied_cells(client) -> None:
     """The grid should not be limited to empty cells — occupied slots
     from the student's current enrollment need to surface so periods

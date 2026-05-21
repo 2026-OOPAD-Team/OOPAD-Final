@@ -73,3 +73,20 @@ class TestFuturePlannerView:
         assert payload["available"] is True
         # 檢查是否有預設推薦
         assert len(payload["predictions"]) > 0
+
+    def test_recommendations_carry_reason_string(self, client):
+        """Every prediction chip exposes a non-empty ``reason`` so the
+        front-end can render the "why" subtitle (Bug 2). The reason
+        falls into one of three buckets — graduation-required gap,
+        same-department affinity, or generic peer-popularity."""
+        response = client.get(self.url)
+        payload = json.loads(response.context["planner_payload"])
+        predictions = payload["predictions"]
+        assert predictions, "expected at least one recommendation row"
+        for chip in predictions:
+            assert chip.get("reason"), (
+                f"recommendation {chip.get('code')} missing reason"
+            )
+            assert chip["reason"] in {
+                "補主修必修缺口", "你的本系課程", "歷年同屆熱門",
+            }

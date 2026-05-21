@@ -57,12 +57,27 @@ const html = terms.map(t => {
 }).join('');
 document.getElementById('terms').innerHTML = html;
 
+function escapeHtml(value) {
+  // Predictions strings come from the server payload (course names,
+  // teacher names, reason labels); escape them before stitching into
+  // ``innerHTML`` so a stray "<" in a course title doesn't break the
+  // chip layout.
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 const predictionsHtml = (payload.predictions || []).map(c => {
   const cat = categoryMap[c.category] !== undefined ? categoryMap[c.category] : 0;
-  return `<div class="course-chip course-c${cat} group" style="width: 140px; background: var(--bg-elevated); border: 1px solid var(--border);" draggable="true" ondragstart="dragStart(event)" data-anchor="${c.code}">
+  const reason = c.reason ? `<span class="meta" style="color: var(--text-soft); font-size: 10px;">${escapeHtml(c.reason)}</span>` : '';
+  return `<div class="course-chip course-c${cat} group" style="width: 140px; background: var(--bg-elevated); border: 1px solid var(--border);" draggable="true" ondragstart="dragStart(event)" data-anchor="${escapeHtml(c.code)}">
     <button class="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-red-500 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity z-10 hover:bg-red-600 shadow-sm" style="font-size: 10px;" onclick="removeCourse(event, this)">✕</button>
-    <span class="font-medium hover:underline cursor-pointer" onclick="goToReview('${c.code}')">${c.name}</span>
-    <span class="meta">${c.code} ${c.is_required ? '· 必修' : ''}</span>
+    <span class="font-medium hover:underline cursor-pointer" onclick="goToReview('${escapeHtml(c.code)}')">${escapeHtml(c.name)}</span>
+    <span class="meta">${escapeHtml(c.code)} ${c.is_required ? '· 必修' : ''}</span>
+    ${reason}
   </div>`;
 }).join('');
 document.getElementById('predictions').innerHTML = predictionsHtml;
