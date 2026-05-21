@@ -257,6 +257,7 @@ class WriteReviewView(MobileAwareView):
 
         semester = request.POST.get("semester", "").strip()
 
+        is_anonymous_flag = request.POST.get("is_anonymous", "1") not in ("0", "false", "no")
         try:
             if mode == "structured":
                 sections = {
@@ -266,24 +267,28 @@ class WriteReviewView(MobileAwareView):
                 submit_structured_review(
                     course_record=course_record,
                     author=student_domain,
+                    author_record=student_record,
                     semester=semester,
                     teaching_quality=tq,
                     content_depth=cd,
                     workload=wl,
                     grading_sweetness=gs,
                     sections=sections,
+                    is_anonymous=is_anonymous_flag,
                 )
             else:
                 body = request.POST.get("body", "").strip()
                 submit_course_rating(
                     course_record=course_record,
                     author=student_domain,
+                    author_record=student_record,
                     semester=semester,
                     teaching_quality=tq,
                     content_depth=cd,
                     workload=wl,
                     grading_sweetness=gs,
                     body=body,
+                    is_anonymous=is_anonymous_flag,
                 )
         except ValueError as exc:
             return self._rerender(request, code, mode, form_error=str(exc))

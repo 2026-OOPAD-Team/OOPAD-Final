@@ -1,11 +1,24 @@
 from django.db import models
 
 # Create your models here.
-from apps.core.models import CourseRecord
+from apps.core.models import CourseRecord, StudentRecord
 
 
 class ReviewRecord(models.Model):
     course = models.ForeignKey(CourseRecord, on_delete=models.CASCADE)
+    # ``author`` links the review back to whoever wrote it. The field is
+    # nullable so the seed fixture and any historical reviews without a
+    # known author keep loading; the view-layer enforces a non-anonymous
+    # author for fresh writes (see WriteReviewView.post). When
+    # ``is_anonymous=True`` the UI hides the author name but the FK is
+    # still recorded so we can audit votes / spam.
+    author = models.ForeignKey(
+        StudentRecord,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="reviews_written",
+    )
     semester = models.CharField(max_length=16)
     rating = models.PositiveSmallIntegerField()
     body = models.TextField()

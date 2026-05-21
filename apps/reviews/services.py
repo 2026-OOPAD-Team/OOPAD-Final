@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
-from apps.core.models import CourseRecord
+from apps.core.models import CourseRecord, StudentRecord
 from apps.core.services import course_record_to_domain, teacher_record_to_domain
 from apps.reviews.models import GradeDistributionRecord, ReviewRecord
 from domain.core.student import Student
@@ -21,11 +21,18 @@ if TYPE_CHECKING:
     pass
 
 
-def _orm_persister_factory(course_record: CourseRecord):
+def _orm_persister_factory(
+    course_record: CourseRecord,
+    *,
+    author_record: StudentRecord | None = None,
+    is_anonymous: bool = True,
+):
     """Return a callable that writes a CourseRating or StructuredReview row.
 
-    Bundles the FK lookup so a single course can be re-used across many
-    saves without re-querying ``CourseRecord``.
+    Bundles the FK lookups so a single course / author can be re-used
+    across many saves without re-querying. ``author_record`` lands on
+    ``ReviewRecord.author``; pass ``None`` to keep the legacy fixture
+    behaviour of an unattributed row.
     """
 
     def _persist(review: CourseRating | StructuredReview) -> None:
@@ -41,6 +48,7 @@ def _orm_persister_factory(course_record: CourseRecord):
 
         ReviewRecord.objects.create(
             course=course_record,
+            author=author_record,
             semester=rating.semester,
             rating=rating.rating,
             body=body,
@@ -49,7 +57,7 @@ def _orm_persister_factory(course_record: CourseRecord):
             workload=rating.workload,
             grading_sweetness=rating.grading_sweetness,
             sections=sections_payload,
-            is_anonymous=True,
+            is_anonymous=is_anonymous,
         )
 
     return _persist
@@ -59,18 +67,22 @@ def submit_course_rating(
     *,
     course_record: CourseRecord,
     author: Student,
+    author_record: StudentRecord | None = None,
     semester: str,
     teaching_quality: int,
     content_depth: int,
     workload: int,
     grading_sweetness: int,
     body: str = "",
+    is_anonymous: bool = True,
 ) -> CourseRating:
     """Build a CourseRating, validate it, and persist it to ReviewRecord.
 
     Raises ``ValueError`` from ``CourseRating.validate`` if the inputs are
     out of range. On success, returns the validated domain object so the
-    view can echo a confirmation back to the user.
+    view can echo a confirmation back to the user. ``author_record`` is
+    written to ``ReviewRecord.author`` — pass it whenever the caller has
+    the ORM row, so anonymous spam is auditable post-hoc.
     """
     course = course_record_to_domain(course_record)
     rating = CourseRating(
@@ -82,7 +94,11 @@ def submit_course_rating(
         grading_sweetness=grading_sweetness,
         semester=semester,
         body=body,
-        persister=_orm_persister_factory(course_record),
+        persister=_orm_persister_factory(
+            course_record,
+            author_record=author_record,
+            is_anonymous=is_anonymous,
+        ),
     )
     rating.publish()
     return rating
@@ -92,12 +108,14 @@ def submit_structured_review(
     *,
     course_record: CourseRecord,
     author: Student,
+    author_record: StudentRecord | None = None,
     semester: str,
     teaching_quality: int,
     content_depth: int,
     workload: int,
     grading_sweetness: int,
     sections: dict[str, str],
+    is_anonymous: bool = True,
 ) -> StructuredReview:
     """Build a StructuredReview, validate it, persist it as ReviewRecord."""
     course = course_record_to_domain(course_record)
@@ -116,7 +134,11 @@ def submit_structured_review(
         rating=inner_rating,
         sections=sections,
         semester=semester,
-        persister=_orm_persister_factory(course_record),
+        persister=_orm_persister_factory(
+            course_record,
+            author_record=author_record,
+            is_anonymous=is_anonymous,
+        ),
     )
     structured.publish()
     return structured
