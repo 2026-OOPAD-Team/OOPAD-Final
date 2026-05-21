@@ -97,29 +97,32 @@ class TestSearchView:
     def test_search_view_with_rating_filter(self, sample_courses):
         """Test SearchView with min_rating filter parameter.
 
-        This tests that the RatingFilter strategy is added to the chain.
+        Pins the post-PR-#fix inclusive semantics: a course with
+        ``rating == 0`` (no reviews yet) is treated as "unknown" and
+        included. Only courses that have been rated and average below
+        the threshold are excluded. Since ``sample_courses`` has no
+        review data, all courses must pass.
         """
         client = Client()
         response = client.get("/search/?min_rating=3.5")
 
         assert response.status_code == 200
-        # RatingFilter should filter out courses with rating < 3.5
-        # sample_courses has default rating 0.0, so all should be filtered
-        assert response.context['total_count'] == 0
+        # Inclusive rating filter — zero-rated rows are kept.
+        assert response.context['total_count'] == len(sample_courses)
 
     def test_search_view_multiple_filters(self, sample_courses):
         """Test SearchView with multiple filters in query string.
 
         Simulates: /search/?no_conflict=on&min_rating=3.5
-        Should apply ConflictFilter AND RatingFilter
+        ConflictFilter passes through (no authenticated student), and
+        the inclusive rating filter keeps unrated courses.
         """
         client = Client()
         response = client.get("/search/?no_conflict=on&min_rating=3.5")
 
         assert response.status_code == 200
-        # All strategies should be applied in sequence
-        # Since rating is 0.0 and threshold is 3.5, should filter all out
-        assert response.context['total_count'] == 0
+        # Both filters non-restrictive against unrated demo courses.
+        assert response.context['total_count'] == len(sample_courses)
 
     def test_search_view_with_student_and_courses(self, sample_student, sample_courses):
         """Test SearchView with student enrolled in a course.
