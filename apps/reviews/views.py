@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
+from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
 from django.db.models import Avg, Count
 from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404
@@ -71,9 +72,16 @@ def _timeslots_display(course) -> str:
 
 
 class ReviewsFeedView(MobileAwareView):
-    """UC-11 feed: courses ranked by aggregated 4-dim ratings."""
+    """UC-11 feed: courses ranked by aggregated 4-dim ratings.
+
+    Paginated at 30 cards per page. Before pagination, the full catalog
+    (~13k rows after the NTNU 113-1 import) produced a 26 MB HTML
+    response. Keep the annotated queryset (Avg + Count) at the DB layer
+    and slice via Django's Paginator.
+    """
 
     template_name = "reviews/feed.html"
+    PAGE_SIZE = 30
 
     def get_context_data(self, **kwargs) -> dict:
         context = super().get_context_data(**kwargs)
@@ -94,8 +102,20 @@ class ReviewsFeedView(MobileAwareView):
             .order_by("-avg_rating", "code")
         )
 
+        paginator = Paginator(annotated, self.PAGE_SIZE)
+        raw_page = self.request.GET.get("page")
+        try:
+            page_obj = paginator.page(raw_page)
+        except PageNotAnInteger:
+            page_obj = paginator.page(1)
+        except EmptyPage:
+            # Out-of-range page numbers (e.g. ?page=999) fall back to the
+            # last page rather than raising a 500.
+            last_page = paginator.num_pages or 1
+            page_obj = paginator.page(last_page)
+
         cards = []
-        for r in annotated:
+        for r in page_obj.object_list:
             cards.append({
                 "code": r.code,
                 "name": r.name,
@@ -112,6 +132,9 @@ class ReviewsFeedView(MobileAwareView):
             })
 
         context["cards"] = cards
+        context["page_obj"] = page_obj
+        context["paginator"] = paginator
+        context["total_count"] = paginator.count
         return context
 
 
@@ -122,6 +145,10 @@ class WantedBoardView(MobileAwareView):
     catalog: courses ranked by how many students currently enroll
     but with no ReviewRecord on file. The "wants" sub-prompt list
     from the mock is dropped — would need a new model to back it.
+
+    Bounded to top 24 candidates via the queryset slice below, so no
+    pagination is needed (response stays in the tens of KB even with
+    a 13k-row catalog).
     """
     template_name = "reviews/wanted.html"
 
