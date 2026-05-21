@@ -23,7 +23,7 @@
         </p>
       {% endif %}
     </div>
-    <span class="text-xs" style="color: var(--text-muted); font-family: var(--font-mono);">Home · UC-2</span>
+    <span class="text-xs" style="color: var(--text-muted); font-family: var(--font-mono);">Home · P0</span>
   </div>
 
   <!-- Top stat strip -->
@@ -291,9 +291,28 @@
 {# server-rendered from the home_payload context — no mock JS data. #}
 <script id="home-payload" type="application/json">{{ home_payload_json|safe }}</script>
 <script>
-document.getElementById('qa-search').innerHTML = window.icon('search','w-4 h-4');
-document.getElementById('qa-cal').innerHTML = window.icon('cal','w-4 h-4');
-document.getElementById('qa-layers').innerHTML = window.icon('layers','w-4 h-4');
-document.getElementById('qa-cap').innerHTML = window.icon('cap','w-4 h-4');
+// Icons are decorative — if window.icon isn't available yet (script load
+// race) or an icon name is unknown, no-op silently rather than throwing
+// "window.icon is not a function" into the console.
+(function () {
+  function paint() {
+    if (typeof window.icon !== 'function') return;
+    var mapping = [
+      ['qa-search', 'search'],
+      ['qa-cal', 'cal'],
+      ['qa-layers', 'layers'],
+      ['qa-cap', 'cap'],
+    ];
+    mapping.forEach(function (pair) {
+      var node = document.getElementById(pair[0]);
+      if (node) node.innerHTML = window.icon(pair[1], 'w-4 h-4');
+    });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', paint);
+  } else {
+    paint();
+  }
+})();
 </script>
 {% endblock %}

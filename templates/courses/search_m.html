@@ -1,7 +1,7 @@
 {% extends "base_mobile.html" %}
 {% load static %}
-{% block title %}課程搜尋 · NTNU CourseHub{% endblock %}
-{% block mobile_title %}課程搜尋{% endblock %}
+{% block title %}{% if request.GET.no_conflict %}不衝堂課程搜尋{% else %}課程搜尋{% endif %} · NTNU CourseHub{% endblock %}
+{% block mobile_title %}{% if request.GET.no_conflict %}不衝堂課程搜尋{% else %}課程搜尋{% endif %}{% endblock %}
 
 {% block content %}
 <div class="app-card p-2 flex items-center gap-2 mb-3">
@@ -14,7 +14,7 @@
   <span style="color: var(--accent-500)" id="cal-i"></span>
   <div class="flex-1">
     <p class="text-[13px] font-semibold">設定可用時段</p>
-    <p class="text-[11px]" style="color:var(--text-muted)">已選 5 節 · 已剔除 6 門衝堂</p>
+    <p class="text-[11px]" style="color:var(--text-muted)">已選 5 節{% if request.GET.no_conflict %} · 已剔除 6 門衝堂{% endif %}</p>
   </div>
   <span style="color: var(--text-muted)" id="chev"></span>
 </button>
@@ -28,7 +28,7 @@
 </div>
 
 <div class="flex items-center justify-between text-[12.5px] mb-2">
-  <span><strong>14</strong> 門符合 · <span style="color:var(--text-muted)">剔 6 衝</span></span>
+  <span><strong>14</strong> 門符合{% if request.GET.no_conflict %} · <span style="color:var(--text-muted)">剔 6 衝</span>{% endif %}</span>
   <button class="btn btn-ghost btn-sm">綜合 ↓</button>
 </div>
 

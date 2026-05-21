@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}不衝堂課程搜尋 · NTNU CourseHub{% endblock %}
+{% block title %}{% if request.GET.no_conflict %}不衝堂課程搜尋{% else %}課程搜尋{% endif %} · NTNU CourseHub{% endblock %}
 
 {% block content %}
 <form method="GET" action="{% url 'courses:search' %}" id="search-form" class="max-w-[1280px] mx-auto px-6 py-6">
@@ -16,10 +16,18 @@
   <div class="max-w-[1280px] mx-auto px-6 py-6">
     <!-- breadcrumb / title -->
     <div class="flex items-baseline justify-between mb-1">
-      <h1 class="text-[24px] font-bold tracking-tight">不衝堂課程搜尋</h1>
+      {% if request.GET.no_conflict %}
+        <h1 class="text-[24px] font-bold tracking-tight">不衝堂課程搜尋</h1>
+      {% else %}
+        <h1 class="text-[24px] font-bold tracking-tight">課程搜尋</h1>
+      {% endif %}
       <span class="text-xs" style="color: var(--text-muted); font-family: var(--font-mono);">P1 · UC-1</span>
     </div>
-    <p class="text-sm mb-5" style="color: var(--text-muted)">點選你有空的時段，下方僅顯示與既有課表「完全不衝突」的選擇。</p>
+    {% if request.GET.no_conflict %}
+      <p class="text-sm mb-5" style="color: var(--text-muted)">點選你有空的時段，下方僅顯示與既有課表「完全不衝突」的選擇。</p>
+    {% else %}
+      <p class="text-sm mb-5" style="color: var(--text-muted)">挑選你有空的時段，下方僅顯示與既有課表相容的選擇。</p>
+    {% endif %}
 
     <div class="grid gap-5" style="grid-template-columns: 360px 1fr;">
       <!-- LEFT: TimeSlot Grid -->
@@ -73,7 +81,7 @@
 
         <!-- results header -->
         <div class="flex items-center justify-between text-sm">
-          <span><strong>{{ total_count }}</strong> 門符合條件 · <span style="color: var(--text-muted)">已剔除 {{ filtered_out }} 門衝堂</span></span>
+          <span><strong>{{ total_count }}</strong> 門符合條件{% if request.GET.no_conflict %} · <span style="color: var(--text-muted)">已剔除 {{ filtered_out }} 門衝堂</span>{% endif %}</span>
           <div class="flex items-center gap-2 text-xs" style="color: var(--text-muted)">
             <span>排序</span>
             <button type="button" class="btn btn-ghost btn-sm">綜合評分 ↓</button>

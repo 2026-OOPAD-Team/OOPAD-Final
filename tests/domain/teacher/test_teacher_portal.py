@@ -231,3 +231,62 @@ def test_get_grade_trend_raises_error_when_rates_do_not_sum_to_one() -> None:
 
     with pytest.raises(ValueError):
         portal.get_grade_trend(records)
+
+
+def test_get_grade_trend_deduplicates_same_year_with_simple_mean() -> None:
+    """A teacher who teaches two courses in the same term has two
+    grade-distribution rows for that ``year``. The trend chart should
+    fold them into a single point — otherwise the term shows up twice
+    in the sidebar list."""
+    portal = TeacherPortal()
+
+    records = [
+        # 112-2 has two rows (two different courses).
+        DummyGradeDistribution("112-2", 0.10, 0.40, 0.30, 0.20),
+        DummyGradeDistribution("112-2", 0.20, 0.40, 0.20, 0.20),
+        # 113-1 has two rows too.
+        DummyGradeDistribution("113-1", 0.18, 0.42, 0.30, 0.10),
+        DummyGradeDistribution("113-1", 0.42, 0.28, 0.20, 0.10),
+    ]
+
+    result = portal.get_grade_trend(records)
+
+    # One entry per distinct year, sorted ascending.
+    assert [entry["year"] for entry in result] == ["112-2", "113-1"]
+    # 112-2 a_plus_rate = mean(0.10, 0.20) = 0.15
+    assert result[0]["a_plus_rate"] == pytest.approx(0.15)
+    assert result[0]["a_rate"] == pytest.approx(0.40)
+    assert result[0]["b_rate"] == pytest.approx(0.25)
+    assert result[0]["c_or_lower_rate"] == pytest.approx(0.20)
+    # 113-1 a_plus_rate = mean(0.18, 0.42) = 0.30
+    assert result[1]["a_plus_rate"] == pytest.approx(0.30)
+
+
+def test_get_grade_trend_sorts_years_ascending_regardless_of_input_order() -> None:
+    portal = TeacherPortal()
+
+    records = [
+        DummyGradeDistribution("113-1", 0.20, 0.40, 0.30, 0.10),
+        DummyGradeDistribution("111-1", 0.10, 0.40, 0.30, 0.20),
+        DummyGradeDistribution("112-2", 0.15, 0.40, 0.30, 0.15),
+    ]
+
+    result = portal.get_grade_trend(records)
+
+    assert [entry["year"] for entry in result] == ["111-1", "112-2", "113-1"]
+
+
+def test_get_grade_trend_uses_enrolled_count_weight_when_available() -> None:
+    """If records carry ``enrolled_count``, the aggregation should be
+    a weighted mean — a 200-student section dominates a 20-student one."""
+    portal = TeacherPortal()
+
+    big = DummyGradeDistribution("113-1", 0.50, 0.30, 0.10, 0.10)
+    big.enrolled_count = 200
+    small = DummyGradeDistribution("113-1", 0.10, 0.30, 0.30, 0.30)
+    small.enrolled_count = 20
+
+    result = portal.get_grade_trend([big, small])
+
+    # Weighted: (0.50 * 200 + 0.10 * 20) / 220 = 102 / 220 ≈ 0.4636
+    assert result[0]["a_plus_rate"] == pytest.approx((0.50 * 200 + 0.10 * 20) / 220)
