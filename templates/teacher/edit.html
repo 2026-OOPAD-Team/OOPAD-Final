@@ -2,7 +2,9 @@
 {% load static %}
 {% block title %}課程資訊編輯 · NTNU CourseHub{% endblock %}
 {% block extra_head %}
-<link rel="stylesheet" href="{% static 'css/timeslot-grid.css' %}"/>
+{# timeslot-grid.css was removed from the static tree; inline styles below #}
+{# carry the page-specific look. CompressedManifestStaticFilesStorage in #}
+{# prod raises ValueError on missing manifest entries, which 500s the page. #}
 <style>
   .form-section { padding: 20px 24px; border-bottom: 1px solid var(--border); }
   .form-section:last-child { border-bottom: 0; }
