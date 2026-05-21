@@ -25,6 +25,12 @@ from apps.planner.services import (
     slot_recommender_for_student,
 )
 
+# Short-form label for the active term, surfaced on planner pages where
+# the long ``CURRENT_SEMESTER_LABEL`` ("114 學年度 · 春季學期") in
+# ``apps.courses.views`` would overflow the compact card headers. Update
+# alongside that constant whenever the term rolls over.
+CURRENT_PLANNER_TERM = "114-2"
+
 
 def _slot_label(day: int, period: int) -> str:
     day_map = {1: "一", 2: "二", 3: "三", 4: "四", 5: "五"}
@@ -869,6 +875,11 @@ class EmptySlotsView(MobileAwareView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        # Period labels (1..10 + A..E) and current-term label feed both the
+        # anonymous and the authenticated render path so the grid + heading
+        # are consistent regardless of login state.
+        context["semester_label"] = CURRENT_PLANNER_TERM
+        context["period_labels"] = list(_PERIOD_LABELS)
         student_record = _resolve_student_record(self.request)
         if student_record is None:
             context["empty_slots_payload"] = json.dumps({"available": False})
@@ -898,6 +909,21 @@ class EmptySlotsView(MobileAwareView):
             {"day": s.day, "period": s.period, "label": _slot_label(s.day, s.period)}
             for s in empty_slots
         ]
+
+        # Build the occupied-slot map so the grid can show the student's
+        # currently-enrolled courses alongside the empty slots. Without
+        # this the grid showed only empty cells, so periods A-B occupied
+        # by 環境永續發展 (or any other course) would render as blank.
+        occupied = []
+        for course in planner.student.enrolled_courses:
+            for s in course.timeslots:
+                occupied.append({
+                    "day": s.day,
+                    "period": s.period,
+                    "code": course.code,
+                    "name": course.name,
+                })
+
         context["empty_slots"] = empty_slots_serialized
         context["recommendations"] = recommendations_serialized
         context["empty_slot_count"] = len(empty_slots)
@@ -906,6 +932,8 @@ class EmptySlotsView(MobileAwareView):
             {
                 "available": True,
                 "empty_slots": empty_slots_serialized,
+                "occupied_slots": occupied,
+                "period_labels": list(_PERIOD_LABELS),
                 "recommendations": recommendations_serialized,
             },
             ensure_ascii=False,
@@ -963,6 +991,11 @@ class SimulateView(MobileAwareView):
             report_rows.append({
                 "course_code": r.course_code,
                 "course_name": record.name if record else r.course_code,
+                # Credits column on simulate.html used to render "—" because
+                # the row dict literally lacked the key. Surface the real
+                # value from CourseRecord so the table matches the rest of
+                # the planner pages.
+                "credits": record.credits if record else None,
                 "probability": round(r.probability, 3),
                 "probability_pct": int(round(r.probability * 100)),
                 "sample_size": r.sample_size,

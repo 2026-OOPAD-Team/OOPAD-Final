@@ -26,7 +26,7 @@
     <aside>
       <div class="app-card p-4 mb-3">
         <div class="flex items-baseline justify-between mb-3">
-          <p class="text-[13px] font-semibold">我的課表 · 113-1</p>
+          <p class="text-[13px] font-semibold">我的課表 · {{ semester_label }}</p>
           <span class="text-[11px]" style="color: var(--accent-700)">
             {{ empty_slot_count }} 個空堂可填
           </span>
@@ -81,19 +81,42 @@
     document.getElementById('empty-slots-payload').textContent || '{}',
   );
   const emptySlots = payload.empty_slots || [];
+  const occupiedSlots = payload.occupied_slots || [];
   const recommendations = payload.recommendations || [];
+  // NTNU full period set: 1..10 + A..E. The view passes the labels in
+  // payload.period_labels (rendered identically by the server-side
+  // ``period_labels`` context) so the row count stays in sync with the
+  // domain ``_PERIODS = range(1, 16)`` definition. Pre-fix this loop
+  // capped at 9 which dropped 1/3 of the grid plus every period A-E
+  // recommendation.
+  const periodLabels = payload.period_labels && payload.period_labels.length
+    ? payload.period_labels
+    : ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'A', 'B', 'C', 'D', 'E'];
 
-  // Render the timetable grid (rows = periods 1-9, cols = days Mon-Fri).
-  // We highlight each empty slot the recommender targeted so the student
-  // can see WHERE the recommendations would go.
+  // Render the timetable grid (rows = periods 1-10 + A-E, cols = days
+  // Mon-Fri). We highlight each empty slot the recommender targeted so
+  // the student can see WHERE the recommendations would go, and shade
+  // each occupied cell so existing courses are visible alongside.
   const emptyKey = (day, period) => `${day}-${period}`;
   const emptyKeys = new Set(emptySlots.map((s) => emptyKey(s.day, s.period)));
+  const occupiedByKey = new Map(
+    occupiedSlots.map((s) => [emptyKey(s.day, s.period), s]),
+  );
   let gridHtml = '';
-  for (let p = 1; p <= 9; p++) {
-    gridHtml += `<div class="gs-cell gs-head">${p}</div>`;
+  for (let i = 0; i < periodLabels.length; i++) {
+    const p = i + 1; // domain period numbering: 1..10 + 11..15 (A..E)
+    gridHtml += `<div class="gs-cell gs-head">${periodLabels[i]}</div>`;
     for (let d = 1; d <= 5; d++) {
-      const isEmpty = emptyKeys.has(emptyKey(d, p));
-      gridHtml += `<div class="gs-cell">${isEmpty ? '<div class="gs-empty">空</div>' : ''}</div>`;
+      const key = emptyKey(d, p);
+      const isEmpty = emptyKeys.has(key);
+      const occupied = occupiedByKey.get(key);
+      let cellContent = '';
+      if (occupied) {
+        cellContent = `<div class="gs-block" title="${occupied.code}">${occupied.name}</div>`;
+      } else if (isEmpty) {
+        cellContent = '<div class="gs-empty">空</div>';
+      }
+      gridHtml += `<div class="gs-cell">${cellContent}</div>`;
     }
   }
   document.getElementById('grid-body').innerHTML =

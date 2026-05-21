@@ -253,6 +253,65 @@ def test_empty_slots_view_with_no_student_returns_unavailable_payload(client) ->
     assert payload == {"available": False}
 
 
+def test_empty_slots_view_exposes_full_period_labels_and_semester(client) -> None:
+    """The grid renders rows for 1..10 + A..E (15 periods total), and
+    the heading reflects the active term rather than a hardcoded
+    "113-1". Pre-fix the template capped the grid at 9 rows and the
+    semester label was a literal string in the template — neither
+    derived from the view."""
+    _seed_student_with_courses()
+    response = client.get("/planner/empty-slots/")
+    assert response.status_code == 200
+    # Server-side context exposes the full label list so the template
+    # (and any non-JS render path) can iterate them.
+    labels = response.context["period_labels"]
+    assert labels == [
+        "1", "2", "3", "4", "5", "6", "7", "8", "9", "10",
+        "A", "B", "C", "D", "E",
+    ]
+    semester_label = response.context["semester_label"]
+    # The label is a non-empty short-form string (e.g. "114-2"). Pinning
+    # the exact value here would chain this test to the active-term
+    # constant; instead assert it's clearly NOT the stale literal that
+    # used to live in the template.
+    assert semester_label
+    assert semester_label != "113-1"
+    # The JSON payload exposes the same labels for the React grid loop.
+    payload = json.loads(response.context["empty_slots_payload"])
+    assert payload["period_labels"] == labels
+
+
+def test_empty_slots_view_payload_lists_occupied_cells(client) -> None:
+    """The grid should not be limited to empty cells — occupied slots
+    from the student's current enrollment need to surface so periods
+    A-B taken by 環境永續發展 (or any equivalent course) are visible."""
+    student = _seed_student_with_courses()
+    teacher = TeacherRecord.objects.first()
+    # Period 11 in the domain numbering = "A". Stick a course there so
+    # the test exercises the A-E half of the grid specifically.
+    sustainability = CourseRecord.objects.create(
+        code="GE0001",
+        name="環境永續發展",
+        credits=2,
+        teacher=teacher,
+        category="ge",
+        timeslots=[{"day": 1, "period": 11}, {"day": 1, "period": 12}],
+        capacity=80,
+    )
+    StudentCourseEnrollmentRecord.objects.create(
+        student=student,
+        course=sustainability,
+        semester="2026-1",
+        status=StudentCourseEnrollmentRecord.Status.ENROLLED,
+    )
+    response = client.get("/planner/empty-slots/")
+    payload = json.loads(response.context["empty_slots_payload"])
+    occupied = payload["occupied_slots"]
+    occupied_keys = {(s["day"], s["period"]) for s in occupied}
+    assert (1, 11) in occupied_keys
+    assert (1, 12) in occupied_keys
+
+
 # ---------------------------------------------------------------------------
 # UC-14 — SimulateView
 # ---------------------------------------------------------------------------
@@ -280,3 +339,16 @@ def test_simulate_view_accepts_explicit_course_codes(client) -> None:
     rows = response.context["report_rows"]
     assert len(rows) == 1
     assert rows[0]["course_code"] == "CSIE2110"
+
+
+def test_simulate_view_includes_credits_per_row(client) -> None:
+    """Every report row exposes the real CourseRecord.credits value so
+    the 學分 column can render numbers instead of a placeholder dash."""
+    _seed_student_with_courses()
+    response = client.get("/planner/simulate/")
+    payload = json.loads(response.context["simulate_payload"])
+    rows = payload["reports"]
+    credits_by_code = {row["course_code"]: row["credits"] for row in rows}
+    # _seed_student_with_courses creates 2110 + 2120 each at 3 credits.
+    assert credits_by_code["CSIE2110"] == 3
+    assert credits_by_code["CSIE2120"] == 3
