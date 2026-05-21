@@ -1,0 +1,261 @@
+const { useState, useMemo } = React;
+const DAY_LABELS = ["\u4E00", "\u4E8C", "\u4E09", "\u56DB", "\u4E94"];
+const PERIOD_LABELS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "A", "B", "C", "D", "E"];
+function colorIdx(idx) {
+  return idx % 7;
+}
+function _readPayload(id) {
+  const el = document.getElementById(id);
+  if (!el) return null;
+  try {
+    return JSON.parse(el.textContent || "{}");
+  } catch (e) {
+    console.error(`Payload ${id} is not valid JSON`, e);
+    return null;
+  }
+}
+function _buildLookup(courses) {
+  return Object.fromEntries((courses || []).map((c) => [c.code, c]));
+}
+function _isConflict(a, b) {
+  if (!a || !b) return false;
+  for (const sa of a.slots || []) {
+    for (const sb of b.slots || []) {
+      if (sa.d !== sb.d) continue;
+      const aPs = new Set(sa.p);
+      if ((sb.p || []).some((p) => aPs.has(p))) return true;
+    }
+  }
+  return false;
+}
+function ScheduleGrid({
+  courses,
+  compact = false,
+  mini = false,
+  removedIds = [],
+  addedIds = [],
+  onCourseClick,
+  onRemove
+}) {
+  const map = useMemo(() => {
+    const m = {};
+    courses.forEach((c, i) => {
+      (c.slots || []).forEach(
+        (s) => (s.p || []).forEach((p) => {
+          m[`${s.d}:${p}`] = { c, ci: colorIdx(i), idx: i };
+        })
+      );
+    });
+    return m;
+  }, [courses]);
+  const cellH = mini ? 16 : compact ? 28 : 38;
+  const fontSize = mini ? 7 : compact ? 10.5 : 12;
+  return /* @__PURE__ */ React.createElement("div", { className: "overflow-hidden", style: {
+    display: "grid",
+    gridTemplateColumns: `${mini ? 18 : compact ? 28 : 36}px repeat(5, 1fr)`,
+    gridAutoRows: cellH + "px",
+    border: "1px solid var(--border)",
+    borderRadius: "var(--radius)",
+    background: "var(--bg-elevated)",
+    userSelect: "none"
+  } }, /* @__PURE__ */ React.createElement("div", { className: "tsg-cell tsg-cell-header" }), DAY_LABELS.map(
+    (d, i) => /* @__PURE__ */ React.createElement("div", { key: i, className: "tsg-cell tsg-cell-header", style: { fontSize: mini ? 8 : 11.5 } }, mini ? d : "\u9031" + d)
+  ), PERIOD_LABELS.map((p, pi) => /* @__PURE__ */ React.createElement(React.Fragment, { key: p }, /* @__PURE__ */ React.createElement("div", { className: "tsg-cell tsg-cell-rowhead", style: { fontSize: mini ? 8 : 11 } }, p), DAY_LABELS.map((_, di) => {
+    const cell = map[`${di}:${pi + 1}`];
+    const isRemoved = cell && removedIds.includes(cell.c.code);
+    const isAdded = cell && addedIds.includes(cell.c.code);
+    if (!cell) return /* @__PURE__ */ React.createElement("div", { key: di, className: "tsg-cell", "data-state": "empty" });
+    const overrideBorder = isRemoved ? "var(--danger-400)" : isAdded ? "var(--success-500)" : null;
+    return /* @__PURE__ */ React.createElement(
+      "div",
+      {
+        key: di,
+        className: `tsg-cell course-c${cell.ci}`,
+        "data-state": "filled",
+        onClick: () => onCourseClick == null ? void 0 : onCourseClick(cell.c),
+        onContextMenu: (e) => {
+          e.preventDefault();
+          onRemove == null ? void 0 : onRemove(cell.c);
+        },
+        style: {
+          margin: "-0.5px",
+          cursor: onCourseClick ? "pointer" : "default",
+          position: "relative",
+          ...overrideBorder ? { border: `1px solid ${overrideBorder}` } : {},
+          outline: isAdded ? "1.5px solid var(--success-500)" : isRemoved ? "1.5px solid var(--danger-400)" : "none",
+          outlineOffset: "-1.5px"
+        }
+      },
+      /* @__PURE__ */ React.createElement("div", { style: {
+        position: "absolute",
+        inset: 0,
+        padding: mini ? 1 : 3,
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "center",
+        alignItems: "center",
+        fontSize,
+        fontWeight: 600,
+        textAlign: "center",
+        lineHeight: 1.1,
+        textDecoration: isRemoved ? "line-through" : "none",
+        opacity: isRemoved ? 0.6 : 1
+      } }, cell.c.name, !mini && !compact && /* @__PURE__ */ React.createElement("span", { style: { fontWeight: 400, opacity: 0.7, fontSize: 9.5 } }, cell.c.code))
+    );
+  }))));
+}
+function CandidateChip({ course, status, onToggle }) {
+  const conflict = status === "conflict";
+  const selected = status === "selected";
+  return /* @__PURE__ */ React.createElement("div", { onClick: () => onToggle == null ? void 0 : onToggle(course), style: {
+    background: selected ? "var(--primary-700)" : conflict ? "var(--danger-50)" : "var(--bg-elevated)",
+    color: selected ? "#fff" : conflict ? "var(--danger-700)" : "var(--text)",
+    border: `1px solid ${selected ? "var(--primary-700)" : conflict ? "var(--danger-400)" : "var(--border)"}`,
+    borderRadius: "var(--radius)",
+    padding: "8px 10px",
+    cursor: "pointer",
+    fontSize: 13,
+    display: "flex",
+    alignItems: "center",
+    gap: 8,
+    transition: "all .12s"
+  } }, /* @__PURE__ */ React.createElement("div", { className: "flex-1 min-w-0" }, /* @__PURE__ */ React.createElement("p", { style: { fontWeight: 600, fontSize: 13 } }, course.name), /* @__PURE__ */ React.createElement("p", { style: { fontSize: 11, opacity: 0.75, fontFamily: "var(--font-mono)" } }, course.teacher, " \xB7 ", course.credits, " \u5B78\u5206 \xB7 ", course.code)), conflict && /* @__PURE__ */ React.createElement("span", { className: "badge badge-conflict", style: { flexShrink: 0 } }, "\u885D\u5802"), selected && /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11, opacity: 0.85 } }, "\u2713"));
+}
+function PlannerApp() {
+  var _a;
+  const payload = useMemo(() => _readPayload("planner-payload") || {}, []);
+  const lookup = useMemo(() => _buildLookup(payload.all_courses), [payload]);
+  const [addedCodes, setAddedCodes] = useState(payload.enrolled_codes || []);
+  const [poolGroups, setPoolGroups] = useState(payload.candidate_buckets || []);
+  const added = useMemo(
+    () => addedCodes.map((code) => lookup[code]).filter(Boolean),
+    [addedCodes, lookup]
+  );
+  function toggleCandidate(groupId, courseCode) {
+    setPoolGroups(
+      (gs) => gs.map(
+        (g) => g.id === groupId ? { ...g, picked: g.picked === courseCode ? null : courseCode } : g
+      )
+    );
+  }
+  function removeFromAdded(c) {
+    setAddedCodes((codes) => codes.filter((x) => x !== c.code));
+  }
+  const combos = useMemo(() => {
+    if (poolGroups.length === 0) return [];
+    const variations = poolGroups.map(
+      (g) => (g.candidates || []).map((code) => lookup[code]).filter(Boolean)
+    );
+    let combos2 = [[]];
+    variations.forEach((opts) => {
+      if (opts.length === 0) return;
+      combos2 = combos2.flatMap((prev) => opts.map((o) => [...prev, o]));
+    });
+    const valid = combos2.filter((combo) => {
+      const all = [...added, ...combo];
+      for (let i = 0; i < all.length; i++) {
+        for (let j = i + 1; j < all.length; j++) {
+          if (_isConflict(all[i], all[j])) return false;
+        }
+      }
+      return true;
+    });
+    return valid.slice(0, 6);
+  }, [poolGroups, addedCodes, lookup, added]);
+  const totalCredits = added.reduce((s, c) => s + (c.credits || 0), 0);
+  return /* @__PURE__ */ React.createElement("div", { style: { minHeight: "100%", background: "var(--bg)" } }, /* @__PURE__ */ React.createElement("div", { style: { maxWidth: 1280, margin: "0 auto", padding: "24px" } }, /* @__PURE__ */ React.createElement("div", { className: "flex items-baseline justify-between mb-1" }, /* @__PURE__ */ React.createElement("h1", { className: "text-[24px] font-bold tracking-tight" }, "\u8AB2\u8868\u7DE8\u8F2F"), /* @__PURE__ */ React.createElement("span", { className: "text-xs", style: { color: "var(--text-muted)", fontFamily: "var(--font-mono)" } }, "P3 \xB7 UC-3", ((_a = payload.student) == null ? void 0 : _a.name) && /* @__PURE__ */ React.createElement(React.Fragment, null, " \xB7 ", payload.student.name))), /* @__PURE__ */ React.createElement("p", { className: "text-sm mb-5", style: { color: "var(--text-muted)" } }, "\u5DE6\u5074\u662F\u5DF2\u52A0\u5165\u7684\u8AB2\u7A0B\uFF0C\u53F3\u5074\u662F\u5019\u9078\u6C60\u3002\u6BCF\u500B\u6642\u6BB5\u6311\u4E00\u9580\u5019\u9078\uFF0C\u81EA\u52D5\u6392\u5217\u7D44\u5408\u4E0D\u885D\u5802\u65B9\u6848\u3002"), !payload.available && /* @__PURE__ */ React.createElement("div", { className: "app-card p-5 text-[13.5px]", style: { color: "var(--text-muted)" } }, "\u5C1A\u672A\u767B\u5165\u5B78\u751F\u5E33\u865F \u2014 \u8ACB\u5F9E ", /* @__PURE__ */ React.createElement("a", { className: "underline", href: "/login/", style: { color: "var(--primary-700)" } }, "\u767B\u5165\u9801"), "\u767B\u5165\u5F8C\u518D\u56DE\u5230\u9019\u500B\u9801\u9762\u3002"), payload.available && /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gap: 20, gridTemplateColumns: "1.2fr 1fr" } }, /* @__PURE__ */ React.createElement("div", { className: "space-y-3" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("p", { className: "text-sm font-semibold" }, "\u6211\u7684\u8AB2\u8868"), /* @__PURE__ */ React.createElement("p", { className: "text-xs", style: { color: "var(--text-muted)" } }, "\u5DF2\u52A0\u5165 ", added.length, " \u9580 \xB7 ", totalCredits, " \u5B78\u5206"))), /* @__PURE__ */ React.createElement(ScheduleGrid, { courses: added, onRemove: removeFromAdded }), /* @__PURE__ */ React.createElement("p", { className: "text-[11px]", style: { color: "var(--text-soft)" } }, "\u53F3\u9375\u9EDE\u9078\u8AB2\u7A0B\u65B9\u584A\u53EF\u79FB\u9664")), /* @__PURE__ */ React.createElement("div", { className: "space-y-3" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between" }, /* @__PURE__ */ React.createElement("p", { className: "text-sm font-semibold" }, "\u5019\u9078\u6C60")), poolGroups.length === 0 ? /* @__PURE__ */ React.createElement("div", { className: "app-card p-4 text-[12.5px]", style: { color: "var(--text-muted)" } }, "\u76EE\u524D\u6C92\u6709\u5019\u9078\u8AB2\u7A0B \u2014 \u5F8C\u7AEF\u6703\u6839\u64DA\u4F60\u5C1A\u672A\u4FEE\u904E\u7684\u9078\u4FEE\u81EA\u52D5\u5EFA\u8B70\u3002") : /* @__PURE__ */ React.createElement("div", { className: "space-y-3" }, poolGroups.map((g) => /* @__PURE__ */ React.createElement("div", { key: g.id, className: "app-card p-3" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between mb-2" }, /* @__PURE__ */ React.createElement("p", { className: "text-xs font-semibold", style: { color: "var(--text-muted)" } }, g.label), /* @__PURE__ */ React.createElement("span", { className: "text-[11px]", style: { color: "var(--text-soft)" } }, "\u9078 1 / ", (g.candidates || []).length)), /* @__PURE__ */ React.createElement("div", { className: "space-y-2" }, (g.candidates || []).map((cid) => {
+    const c = lookup[cid];
+    if (!c) return null;
+    const conflict = added.some((a) => _isConflict(a, c));
+    const status = g.picked === cid ? "selected" : conflict ? "conflict" : "default";
+    return /* @__PURE__ */ React.createElement(
+      CandidateChip,
+      {
+        key: cid,
+        course: c,
+        status,
+        onToggle: () => !conflict && toggleCandidate(g.id, cid)
+      }
+    );
+  }))))))), payload.available && combos.length > 0 && /* @__PURE__ */ React.createElement("div", { className: "mt-8" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-baseline justify-between mb-3" }, /* @__PURE__ */ React.createElement("h2", { className: "text-[18px] font-semibold" }, "\u53EF\u884C\u65B9\u6848\u7D44\u5408 \xB7 ", combos.length, " \u500B"), /* @__PURE__ */ React.createElement("a", { href: "/planner/compare/", className: "btn btn-secondary btn-sm" }, "\u4E26\u6392\u6BD4\u8F03 \u2192")), /* @__PURE__ */ React.createElement("div", { className: "grid gap-3", style: { gridTemplateColumns: "repeat(3, 1fr)" } }, combos.map((combo, i) => {
+    const all = [...added, ...combo];
+    const total = all.reduce((s, c) => s + (c.credits || 0), 0);
+    const occupiedSlots = /* @__PURE__ */ new Set();
+    all.forEach((c) => (c.slots || []).forEach((s) => (s.p || []).forEach((p) => occupiedSlots.add(`${s.d}:${p}`))));
+    const empty = 75 - occupiedSlots.size;
+    return /* @__PURE__ */ React.createElement("div", { key: i, className: "app-card p-3", style: { cursor: "pointer" } }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between mb-2" }, /* @__PURE__ */ React.createElement("span", { className: "text-xs font-semibold" }, "\u65B9\u6848 ", i + 1), /* @__PURE__ */ React.createElement("span", { className: "text-[11px]", style: { color: "var(--text-muted)" } }, total, " \u5B78\u5206 \xB7 ", empty, " \u7A7A\u5802")), /* @__PURE__ */ React.createElement(ScheduleGrid, { courses: all, mini: true }), /* @__PURE__ */ React.createElement("p", { className: "text-[11px] mt-2 truncate", style: { color: "var(--text-muted)" } }, "\uFF0B ", combo.map((c) => c.name).join(" \xB7 ") || "\u7121\u65B0\u589E"));
+  })))));
+}
+function Metric({ label, value, hint, good, bad }) {
+  return /* @__PURE__ */ React.createElement("div", { className: "flex items-baseline justify-between text-[13px]" }, /* @__PURE__ */ React.createElement("span", { style: { color: "var(--text-muted)" } }, label), /* @__PURE__ */ React.createElement("span", { style: {
+    fontWeight: 600,
+    color: good ? "var(--success-500)" : bad ? "var(--danger-500)" : "var(--text)",
+    fontVariantNumeric: "tabular-nums"
+  } }, value, hint && /* @__PURE__ */ React.createElement("span", { style: { color: "var(--text-soft)", fontWeight: 400, marginLeft: 4, fontSize: 11 } }, hint)));
+}
+function CompareApp() {
+  const payload = useMemo(() => _readPayload("compare-payload") || {}, []);
+  const lookup = useMemo(() => _buildLookup(payload.all_courses), [payload]);
+  const plans = payload.plans || [];
+  return /* @__PURE__ */ React.createElement("div", { style: { minHeight: "100%", background: "var(--bg)" } }, /* @__PURE__ */ React.createElement("div", { style: { maxWidth: 1440, margin: "0 auto", padding: "24px" } }, /* @__PURE__ */ React.createElement("div", { className: "flex items-baseline justify-between mb-1" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement(
+    "a",
+    {
+      href: "/planner/",
+      className: "text-xs inline-flex items-center gap-1 mb-1",
+      style: { color: "var(--text-muted)" }
+    },
+    "\u2190 \u8FD4\u56DE\u8AB2\u8868\u7DE8\u8F2F"
+  ), /* @__PURE__ */ React.createElement("h1", { className: "text-[24px] font-bold tracking-tight" }, "\u4E26\u6392\u6BD4\u8F03\u65B9\u6848")), /* @__PURE__ */ React.createElement(
+    "span",
+    {
+      className: "text-xs",
+      style: { color: "var(--text-muted)", fontFamily: "var(--font-mono)" }
+    },
+    "P4 \xB7 UC-4"
+  )), /* @__PURE__ */ React.createElement("p", { className: "text-sm mb-5", style: { color: "var(--text-muted)" } }, "\u4E26\u5217\u6AA2\u8996\u65B9\u6848\u5DEE\u7570\u3002\u65B0\u52A0\u8AB2\u7A0B\u7DA0\u6846\u3001\u79FB\u9664\u7D05\u6846\u3002"), !payload.available && /* @__PURE__ */ React.createElement("div", { className: "app-card p-5 text-[13.5px]", style: { color: "var(--text-muted)" } }, "\u5C1A\u672A\u767B\u5165\u6216\u6C92\u6709\u53EF\u6BD4\u8F03\u7684\u65B9\u6848 \u2014 \u5148\u5230 ", /* @__PURE__ */ React.createElement(
+    "a",
+    {
+      className: "underline",
+      href: "/login/",
+      style: { color: "var(--primary-700)" }
+    },
+    "\u767B\u5165\u9801"
+  ), "\uFF0C\u6216\u56DE\u5230\u8AB2\u8868\u7DE8\u8F2F\u5132\u5B58\u5E7E\u500B\u8349\u7A3F\u3002"), payload.available && /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gap: 16, gridTemplateColumns: `repeat(${Math.max(plans.length, 1)}, 1fr)` } }, plans.map((p) => {
+    var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p;
+    const courses = (p.course_codes || []).map((code) => lookup[code]).filter(Boolean);
+    const addedCodes = ((_a = p.summary) == null ? void 0 : _a.added) || [];
+    const removedCodes = ((_b = p.summary) == null ? void 0 : _b.removed) || [];
+    const accent = p.is_base ? "var(--primary-700)" : (((_c = p.summary) == null ? void 0 : _c.conflicts) || 0) > 0 ? "var(--danger-500)" : "var(--accent-500)";
+    return /* @__PURE__ */ React.createElement("section", { key: p.id }, /* @__PURE__ */ React.createElement("header", { style: {
+      position: "sticky",
+      top: 0,
+      zIndex: 10,
+      background: "var(--bg)",
+      paddingBottom: 8,
+      marginBottom: 8,
+      borderBottom: `2px solid ${accent}`
+    } }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "flex items-center gap-2" }, /* @__PURE__ */ React.createElement("span", { style: { width: 8, height: 8, borderRadius: "50%", background: accent } }), /* @__PURE__ */ React.createElement("p", { className: "font-semibold text-[15px]" }, p.name), p.is_base && /* @__PURE__ */ React.createElement(
+      "span",
+      {
+        className: "badge",
+        style: { background: "var(--primary-100)", color: "var(--primary-700)" }
+      },
+      "\u57FA\u6E96"
+    )), /* @__PURE__ */ React.createElement("p", { className: "text-xs mt-0.5", style: { color: "var(--text-muted)" } }, (_e = (_d = p.summary) == null ? void 0 : _d.credits) != null ? _e : 0, " \u5B78\u5206 \xB7 ", (_g = (_f = p.summary) == null ? void 0 : _f.empty) != null ? _g : 0, " \u7A7A\u5802\u7BC0", (((_h = p.summary) == null ? void 0 : _h.conflicts) || 0) > 0 && ` \xB7 ${p.summary.conflicts} \u8655\u885D\u5802`)))), /* @__PURE__ */ React.createElement(ScheduleGrid, { courses, compact: true, addedIds: addedCodes, removedIds: removedCodes }), /* @__PURE__ */ React.createElement("div", { className: "app-card p-3 mt-3 space-y-2.5" }, /* @__PURE__ */ React.createElement(Metric, { label: "\u7E3D\u5B78\u5206", value: (_j = (_i = p.summary) == null ? void 0 : _i.credits) != null ? _j : 0, hint: "\u2265 16 / \u2264 25" }), /* @__PURE__ */ React.createElement(Metric, { label: "\u7A7A\u5802\u7BC0\u6578", value: (_l = (_k = p.summary) == null ? void 0 : _k.empty) != null ? _l : 0 }), /* @__PURE__ */ React.createElement(
+      Metric,
+      {
+        label: "\u885D\u5802",
+        value: ((_n = (_m = p.summary) == null ? void 0 : _m.conflicts) != null ? _n : 0) === 0 ? "\u7121" : p.summary.conflicts,
+        good: ((_p = (_o = p.summary) == null ? void 0 : _o.conflicts) != null ? _p : 0) === 0
+      }
+    )), /* @__PURE__ */ React.createElement("div", { className: "app-card p-3 mt-3" }, /* @__PURE__ */ React.createElement("p", { className: "text-xs font-semibold mb-2", style: { color: "var(--text-muted)" } }, "\u8207\u57FA\u6E96\u5DEE\u7570"), /* @__PURE__ */ React.createElement("ul", { className: "space-y-1.5 text-[13px]" }, addedCodes.map((code) => {
+      const c = lookup[code];
+      return /* @__PURE__ */ React.createElement("li", { key: code, className: "flex items-center gap-2" }, /* @__PURE__ */ React.createElement("span", { style: { color: "var(--success-500)" } }, "\uFF0B"), /* @__PURE__ */ React.createElement("span", null, c ? c.name : code));
+    }), removedCodes.map((code) => {
+      const c = lookup[code];
+      return /* @__PURE__ */ React.createElement("li", { key: code, className: "flex items-center gap-2" }, /* @__PURE__ */ React.createElement("span", { style: { color: "var(--danger-500)" } }, "\uFF0D"), /* @__PURE__ */ React.createElement("span", { style: { textDecoration: "line-through", color: "var(--text-muted)" } }, c ? c.name : code));
+    }), addedCodes.length === 0 && removedCodes.length === 0 && /* @__PURE__ */ React.createElement("li", { style: { color: "var(--text-muted)" } }, "\uFF08\u7121\u5DEE\u7570\uFF09"))));
+  }))));
+}
+window.PlannerApp = PlannerApp;
+window.CompareApp = CompareApp;

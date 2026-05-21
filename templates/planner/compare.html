@@ -3,9 +3,8 @@
 {% block title %}並排比較方案 · NTNU CourseHub{% endblock %}
 
 {% block extra_head %}
-<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" crossorigin="anonymous"></script>
-<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" crossorigin="anonymous"></script>
-<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js" crossorigin="anonymous"></script>
 {% endblock %}
 
 {% block content %}
@@ -16,8 +15,10 @@
 <script id="compare-payload" type="application/json">
   {{ compare_payload|safe }}
 </script>
-<script type="text/babel" src="{% static 'js/planner-app.jsx' %}"></script>
-<script type="text/babel">
-  ReactDOM.createRoot(document.getElementById('root')).render(<CompareApp/>);
+<script src="{% static 'js/planner-app.js' %}"></script>
+<script>
+  ReactDOM.createRoot(document.getElementById('root')).render(
+    React.createElement(CompareApp)
+  );
 </script>
 {% endblock %}
