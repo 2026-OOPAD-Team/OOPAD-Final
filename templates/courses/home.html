@@ -262,21 +262,25 @@
         </div>
         <ul class="space-y-1.5 text-[12.5px]">
           {% for entry in payload.key_dates %}
-            <li class="flex justify-between items-center">
-              <span style="font-family: var(--font-mono); color:
-                {% if entry.kind == 'warn' %}var(--accent-700)
-                {% elif entry.is_today %}var(--text)
-                {% else %}var(--text-soft){% endif %};
-                width: 50px;">{{ entry.date_label }}</span>
-              <span class="flex-1 {% if entry.is_today %}font-medium{% endif %}">{{ entry.label }}</span>
-              {% if entry.is_past %}
-                <span class="text-[10px]" style="color: var(--success-600)">已結束</span>
-              {% elif entry.is_today %}
-                <span class="badge" style="background: var(--primary-100); color: var(--primary-700); padding: 0 6px;">今日</span>
-              {% elif entry.kind == 'warn' %}
-                <span class="text-[10px]" style="color: var(--accent-700)">即將到來</span>
-              {% endif %}
-            </li>
+            {% if entry.is_empty_state %}
+              <li class="text-[12px] py-1" style="color: var(--text-muted)">{{ entry.label }}</li>
+            {% else %}
+              <li class="flex justify-between items-center">
+                <span style="font-family: var(--font-mono); color:
+                  {% if entry.kind == 'warn' %}var(--accent-700)
+                  {% elif entry.is_today %}var(--text)
+                  {% else %}var(--text-soft){% endif %};
+                  width: 50px;">{{ entry.date_label }}</span>
+                <span class="flex-1 {% if entry.is_today %}font-medium{% endif %}">{{ entry.label }}</span>
+                {% if entry.is_past %}
+                  <span class="text-[10px]" style="color: var(--success-600)">已結束</span>
+                {% elif entry.is_today %}
+                  <span class="badge" style="background: var(--primary-100); color: var(--primary-700); padding: 0 6px;">今日</span>
+                {% elif entry.kind == 'warn' %}
+                  <span class="text-[10px]" style="color: var(--accent-700)">即將到來</span>
+                {% endif %}
+              </li>
+            {% endif %}
           {% endfor %}
         </ul>
       </section>

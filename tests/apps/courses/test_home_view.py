@@ -154,3 +154,42 @@ def test_template_renders_real_student_name_no_hardcoded_wang(client) -> None:
     # Hardcoded "張教授 A+ 42%" demo card was deleted.
     assert "張教授" not in body
     assert "A+ 42%" not in body
+
+
+# ---------------------------------------------------------------------------
+# Key-date sidebar (Bug 1) — 114-2 calendar + all-past empty state
+# ---------------------------------------------------------------------------
+
+
+def test_key_dates_mid_semester_shows_a_mix_of_past_and_upcoming() -> None:
+    """Loading the dashboard mid-114-2 (e.g. 2026-05-21) should surface at
+    least a couple of upcoming entries — the page used to render every
+    row as '已結束' because the constant only listed 113-2 dates that
+    are all in the past by then."""
+    from datetime import date
+
+    from apps.courses.views import _build_key_dates
+
+    rows = _build_key_dates(date(2026, 5, 21))
+    # Empty-state fallback only kicks in when EVERY row is past.
+    assert all("is_empty_state" not in r for r in rows)
+    upcoming = [r for r in rows if not r["is_past"] and not r["is_today"]]
+    assert len(upcoming) >= 2, (
+        f"expected at least 2 upcoming entries, got rows={rows}"
+    )
+
+
+def test_key_dates_collapse_to_empty_state_when_all_past() -> None:
+    """A request landing after the last 114-2 milestone (2026-09-08) should
+    collapse the five 已結束 rows to a single empty-state message."""
+    from datetime import date
+
+    from apps.courses.views import _build_key_dates
+
+    rows = _build_key_dates(date(2027, 1, 1))
+    assert len(rows) == 1
+    assert rows[0]["is_empty_state"] is True
+    assert "本學期已結束" in rows[0]["label"]
+    # The empty-state row carries no calendar date so the template
+    # skips the date-label column.
+    assert rows[0]["date_label"] == ""

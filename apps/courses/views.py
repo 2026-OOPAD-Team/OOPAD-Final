@@ -223,12 +223,19 @@ def _annotated_courses_with_stats():
 # constant rather than as hardcoded HTML in the template. When the
 # project grows an AcademicCalendarRecord this dict is what the
 # fixture should seed.
-NTNU_113_2_KEY_DATES: tuple[dict, ...] = (
-    {"date": date(2026, 2, 24), "label": "第 1 階段選課", "kind": "past"},
-    {"date": date(2026, 3, 3),  "label": "本週開學",       "kind": "today"},
-    {"date": date(2026, 3, 8),  "label": "加退選截止",     "kind": "warn"},
-    {"date": date(2026, 4, 15), "label": "期中考週",       "kind": "neutral"},
-    {"date": date(2026, 6, 24), "label": "期末考結束",     "kind": "neutral"},
+#
+# Dates below track NTNU's 114-2 academic calendar at approximate
+# week-level resolution; refresh against
+# https://www.aa.ntnu.edu.tw/zh_tw/Calendar when the next term's
+# official table is published. Treat these as "good enough for the
+# dashboard summary" rather than the canonical office source.
+NTNU_114_2_KEY_DATES: tuple[dict, ...] = (
+    {"date": date(2026, 2, 17), "label": "114-2 開學",      "kind": "past"},
+    {"date": date(2026, 3, 1),  "label": "加退選截止",       "kind": "past"},
+    {"date": date(2026, 4, 14), "label": "期中考週",         "kind": "past"},
+    {"date": date(2026, 6, 13), "label": "期末考週",         "kind": "neutral"},
+    {"date": date(2026, 6, 27), "label": "暑假開始",         "kind": "neutral"},
+    {"date": date(2026, 9, 8),  "label": "114-3 暑修開始",   "kind": "neutral"},
 )
 # Single source of truth for the active semester label rendered in the
 # hero greeting and on the per-version rows downstream. Update here when
@@ -238,6 +245,40 @@ CURRENT_SEMESTER_LABEL = "114 學年度 · 春季學期"
 # Used by the dashboard progress bar; can be overridden per-identity
 # via the graduation module once that's hooked up here.
 GRADUATION_CREDIT_TARGET = 128
+
+
+def _build_key_dates(today: date) -> list[dict]:
+    """Project the ``NTNU_114_2_KEY_DATES`` constant into template rows.
+
+    When every entry has already passed (e.g. the home page is loaded
+    during the summer recess before 114-3 fixtures land) the sidebar
+    used to show five "已結束" badges in a row, which is noise without
+    any signal. In that case we collapse the list to a single empty-
+    state row so the section reads as "semester is over, calendar will
+    refresh later" rather than five identical past markers.
+    """
+    rows = [
+        {
+            "date_label": f"{d['date'].month}/{d['date'].day}",
+            "label": d["label"],
+            "kind": d["kind"],
+            "is_past": d["date"] < today,
+            "is_today": d["date"] == today,
+        }
+        for d in NTNU_114_2_KEY_DATES
+    ]
+    if rows and all(r["is_past"] for r in rows):
+        return [
+            {
+                "date_label": "",
+                "label": "本學期已結束 — 暑期校曆稍後更新",
+                "kind": "neutral",
+                "is_past": False,
+                "is_today": False,
+                "is_empty_state": True,
+            }
+        ]
+    return rows
 
 
 def _build_home_payload(
@@ -271,16 +312,7 @@ def _build_home_payload(
     empty lists so the template still renders cleanly.
     """
     today = date.today()
-    key_dates = [
-        {
-            "date_label": f"{d['date'].month}/{d['date'].day}",
-            "label": d["label"],
-            "kind": d["kind"],
-            "is_past": d["date"] < today,
-            "is_today": d["date"] == today,
-        }
-        for d in NTNU_113_2_KEY_DATES
-    ]
+    key_dates = _build_key_dates(today)
 
     if student_record is None:
         return {
@@ -396,7 +428,7 @@ def _build_home_payload(
         student_record=student_record,
         conflicts=conflicts,
         candidate_pool=candidate_pool,
-        key_dates=NTNU_113_2_KEY_DATES,
+        key_dates=NTNU_114_2_KEY_DATES,
         today=today,
     )
 
