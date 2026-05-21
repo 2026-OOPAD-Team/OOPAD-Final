@@ -116,7 +116,57 @@ class ReviewsFeedView(MobileAwareView):
 
 
 class WantedBoardView(MobileAwareView):
+    """UC-13 — courses students want but nobody has reviewed yet.
+
+    Replaces the hardcoded "20 門 / 12 門更多" list with the real
+    catalog: courses ranked by how many students currently enroll
+    but with no ReviewRecord on file. The "wants" sub-prompt list
+    from the mock is dropped — would need a new model to back it.
+    """
     template_name = "reviews/wanted.html"
+
+    def get_context_data(self, **kwargs):
+        from django.db.models import Count, Q
+
+        from apps.core.models import CourseRecord, StudentCourseEnrollmentRecord
+
+        context = super().get_context_data(**kwargs)
+        candidates = (
+            CourseRecord.objects
+            .select_related("teacher")
+            .annotate(
+                live_enrolled=Count(
+                    "enrollments",
+                    filter=Q(enrollments__status__in=[
+                        StudentCourseEnrollmentRecord.Status.PLANNED,
+                        StudentCourseEnrollmentRecord.Status.ENROLLED,
+                    ]),
+                ),
+                review_count=Count("reviewrecord"),
+            )
+            .filter(review_count=0)
+            .order_by("-live_enrolled", "code")[:24]
+        )
+        rows = []
+        for record in candidates:
+            rows.append({
+                "code": record.code,
+                "name": record.name,
+                "teacher": record.teacher.name if record.teacher else "—",
+                "credits": record.credits,
+                "category": _wanted_category_label(record.category),
+                "enrolled": record.live_enrolled,
+                "capacity": record.capacity,
+            })
+        context["rows"] = rows
+        context["total_count"] = len(rows)
+        return context
+
+
+def _wanted_category_label(category: str) -> str:
+    return {"required": "必修", "elective": "選修", "ge": "通識"}.get(
+        category, category or "—",
+    )
 
 
 class WriteReviewView(MobileAwareView):

@@ -226,7 +226,20 @@ class ProgramsView(MobileAwareView):  # UC-8
 
 
 class CreditTransferView(MobileAwareView):  # supporting
+    """Credit transfer workflow.
+
+    No CreditTransferRecord model exists yet; the previous template
+    showed fake "5 門已輸入, 12 學分通過" numbers. Replace with an
+    honest empty-state explaining what the workflow would do once a
+    model + admin form lands. Keeps the route reachable so the nav
+    link doesn't 404.
+    """
     template_name = "graduation/credit_transfer.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["records_count"] = 0
+        return context
 
 
 def _mark_risky_timeline_courses(timeline_terms: list[dict], risks) -> None:

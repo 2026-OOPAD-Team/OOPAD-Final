@@ -862,16 +862,455 @@ class SimulateView(MobileAwareView):
 
 
 class EmailView(MobileAwareView):  # UC-15
+    """Petition email template.
+
+    The user-facing UC-15 happy path lives on the course-detail page
+    (apps.reviews.views.CourseDetailView already wires up
+    EmailTemplateGenerator into the petition modal). This stand-alone
+    page is the printable / share-link view of the same generated
+    body — handy if the student wants to copy-paste into Gmail
+    outside the modal. We render whichever version the URL refers to
+    and pick its first course as the petition target.
+    """
     template_name = "planner/email.html"
+
+    def get_context_data(self, **kwargs):
+        from apps.planner.models import TimetableVersionRecord
+        from domain.tools.email_template import EmailTemplateGenerator
+
+        context = super().get_context_data(**kwargs)
+        student_record = _resolve_student_record(self.request)
+        version_id = self.kwargs.get("version_id", "")
+
+        if student_record is None:
+            context["available"] = False
+            return context
+
+        version = (
+            TimetableVersionRecord.objects
+            .filter(student=student_record, version_id=version_id)
+            .first()
+        )
+        if version is None or not version.course_codes:
+            context["available"] = False
+            context["error"] = "找不到指定的課表版本，或該版本沒有課程。"
+            return context
+
+        target_code = version.course_codes[0]
+        target_record = (
+            CourseRecord.objects
+            .select_related("teacher")
+            .filter(code=target_code)
+            .first()
+        )
+        if target_record is None or target_record.teacher is None:
+            context["available"] = False
+            context["error"] = f"課程 {target_code} 的任課教師資料不完整。"
+            return context
+
+        course_domain = course_record_to_domain(target_record)
+        from domain.core.student import Student
+        student_domain = Student(
+            student_id=student_record.student_id,
+            name=student_record.name,
+            department=student_record.department,
+            grade=student_record.grade,
+            enrolled_courses=[],
+        )
+
+        generator = EmailTemplateGenerator()
+        templates = generator.get_predefined_templates()
+        primary = templates[0]
+        subject = generator.apply_variables(
+            primary.subject, course_domain, student_domain,
+        )
+        body = generator.apply_variables(
+            primary.body, course_domain, student_domain,
+        )
+        mailto_url = generator.generate(course_domain, student_domain)
+
+        context["available"] = True
+        context["version_id"] = version_id
+        context["student_name"] = student_record.name
+        context["student_id"] = student_record.student_id
+        context["course"] = target_record
+        context["teacher_name"] = target_record.teacher.name
+        context["teacher_email"] = target_record.teacher.email
+        context["subject"] = subject
+        context["body"] = body
+        context["mailto_url"] = mailto_url
+        return context
+
+
+def _category_label(category: str) -> str:
+    return {
+        "required": "必修",
+        "elective": "選修",
+        "ge": "通識",
+    }.get(category, category or "—")
+
+
+def _slot_summary_for_record(record) -> str:
+    """Compact slot string for a CourseRecord row."""
+    day_map = {1: "一", 2: "二", 3: "三", 4: "四", 5: "五", 6: "六", 7: "日"}
+    parts = []
+    for ts in record.timeslots or []:
+        day = ts.get("day")
+        period_code = ts.get("period_code") or ts.get("period")
+        if day is None or period_code is None:
+            continue
+        parts.append(f"週{day_map.get(day, day)}{period_code}")
+    return " · ".join(parts) if parts else "—"
+
+
+def _resolve_enrolled_rows(student_record):
+    """Return the student's PLANNED+ENROLLED rows joined with CourseRecord."""
+    from apps.core.models import StudentCourseEnrollmentRecord
+    rows = (
+        StudentCourseEnrollmentRecord.objects
+        .filter(
+            student=student_record,
+            status__in=[
+                StudentCourseEnrollmentRecord.Status.PLANNED,
+                StudentCourseEnrollmentRecord.Status.ENROLLED,
+            ],
+        )
+        .select_related("course__teacher")
+    )
+    return list(rows)
+
+
+def _grid_cells_from_courses(domain_courses) -> dict:
+    """Build the {day: {period: {course_name, is_conflict}}} grid map.
+
+    Used by MySchedulesView to render the big timetable server-side.
+    """
+    cells: dict[tuple[int, int], dict] = {}
+    for i, course in enumerate(domain_courses):
+        for slot in course.timeslots:
+            if slot.day < 1 or slot.day > 5:
+                continue
+            key = (slot.day, slot.period)
+            if key in cells:
+                cells[key]["is_conflict"] = True
+                cells[key]["names"].append(course.name)
+            else:
+                cells[key] = {
+                    "course_code": course.code,
+                    "course_name": course.name,
+                    "names": [course.name],
+                    "color_index": i % 5,
+                    "is_conflict": False,
+                }
+    return cells
 
 
 class MySchedulesView(MobileAwareView):  # supporting
+    """UC-5 supporting — overview of student's saved timetable versions.
+
+    Replaces a fully-hardcoded mock (5 fake courses, 4 fake "方案 A/B/C/D",
+    4 fake past semesters) with live data from
+    StudentCourseEnrollmentRecord + TimetableVersionRecord.
+    """
     template_name = "planner/my_schedules.html"
+
+    def get_context_data(self, **kwargs):
+        from apps.planner.models import TimetableVersionRecord
+
+        context = super().get_context_data(**kwargs)
+        student_record = _resolve_student_record(self.request)
+
+        if student_record is None:
+            context["available"] = False
+            context["enrolled_courses"] = []
+            context["grid_cells"] = {}
+            context["grid_days"] = list(range(1, 6))
+            context["grid_periods"] = list(range(1, 16))
+            context["period_labels"] = _PERIOD_LABELS
+            context["saved_versions"] = []
+            context["stats"] = {}
+            return context
+
+        enrollment_rows = _resolve_enrolled_rows(student_record)
+        domain_courses = [
+            course_record_to_domain(row.course) for row in enrollment_rows
+        ]
+
+        # Compute conflict pairs over the current schedule.
+        conflict_codes: set[str] = set()
+        for i in range(len(domain_courses)):
+            for j in range(i + 1, len(domain_courses)):
+                if domain_courses[i].conflicts(domain_courses[j]):
+                    conflict_codes.add(domain_courses[i].code)
+                    conflict_codes.add(domain_courses[j].code)
+
+        # Per-row table data.
+        enrolled_rows = []
+        for row in enrollment_rows:
+            course = row.course
+            slot_label = _slot_summary_for_record(course)
+            avg_rating = 0.0  # placeholder until reviews-driven rating lands
+            enrolled_rows.append({
+                "code": course.code,
+                "name": course.name,
+                "teacher": course.teacher.name if course.teacher else "—",
+                "category": _category_label(course.category),
+                "credits": course.credits,
+                "slot_label": slot_label,
+                "avg_rating": avg_rating,
+                "is_conflict": course.code in conflict_codes,
+                "status": row.status,
+            })
+
+        # Category breakdown.
+        by_category: dict[str, dict[str, int]] = {}
+        for row in enrollment_rows:
+            label = _category_label(row.course.category)
+            entry = by_category.setdefault(label, {"count": 0, "credits": 0})
+            entry["count"] += 1
+            entry["credits"] += row.course.credits
+
+        stats = {
+            "total_courses": len(enrollment_rows),
+            "total_credits": sum(r.course.credits for r in enrollment_rows),
+            "by_category": by_category,
+            "conflict_count": len(conflict_codes),
+        }
+
+        # Saved versions.
+        saved_versions = []
+        for v in (
+            TimetableVersionRecord.objects
+            .filter(student=student_record)
+            .order_by("-updated_at")
+        ):
+            version_courses = (
+                CourseRecord.objects
+                .filter(code__in=v.course_codes)
+                .select_related("teacher")
+            )
+            version_credits = sum(c.credits for c in version_courses)
+            saved_versions.append({
+                "version_id": v.version_id,
+                "course_count": len(v.course_codes),
+                "credits": version_credits,
+                "is_active": v.is_active,
+                "updated_at": v.updated_at,
+            })
+
+        # Past semesters — completed enrollments grouped by semester
+        # string. Real GPA tracking lives in a future Grade record
+        # type; for now we surface the credit totals so the section
+        # is real even if rating data lags.
+        from apps.core.models import StudentCourseEnrollmentRecord
+        completed = (
+            StudentCourseEnrollmentRecord.objects
+            .filter(
+                student=student_record,
+                status=StudentCourseEnrollmentRecord.Status.COMPLETED,
+            )
+            .select_related("course")
+        )
+        past_semesters: dict[str, dict[str, int]] = {}
+        for row in completed:
+            entry = past_semesters.setdefault(
+                row.semester, {"count": 0, "credits": 0},
+            )
+            entry["count"] += 1
+            entry["credits"] += row.course.credits
+        past_rows = sorted(
+            (
+                {"semester": semester, **vals}
+                for semester, vals in past_semesters.items()
+            ),
+            key=lambda r: r["semester"],
+            reverse=True,
+        )
+
+        # Grid cells.
+        grid_cells = _grid_cells_from_courses(domain_courses)
+
+        context["available"] = True
+        context["enrolled_courses"] = enrolled_rows
+        context["saved_versions"] = saved_versions
+        context["past_semesters"] = past_rows
+        context["stats"] = stats
+        context["grid_cells"] = grid_cells
+        context["grid_days"] = list(range(1, 6))
+        context["grid_periods"] = list(range(1, 16))
+        context["period_labels"] = _PERIOD_LABELS
+        return context
 
 
 class BatchAddView(MobileAwareView):  # supporting
+    """Bulk add courses from the catalog into the candidate pool.
+
+    Replaces the hardcoded mock toolbar with the real catalog
+    (filtered to courses not yet on the student's schedule) and a
+    live conflict flag per row.
+    """
     template_name = "planner/batch_add.html"
+
+    def get_context_data(self, **kwargs):
+        from django.db.models import Count, Q
+
+        from apps.core.models import StudentCourseEnrollmentRecord
+
+        context = super().get_context_data(**kwargs)
+        student_record = _resolve_student_record(self.request)
+
+        if student_record is None:
+            context["available"] = False
+            context["rows"] = []
+            context["total_count"] = 0
+            return context
+
+        already_codes = set(
+            StudentCourseEnrollmentRecord.objects
+            .filter(student=student_record)
+            .values_list("course__code", flat=True)
+        )
+
+        # Hydrate the student's existing courses for conflict checks.
+        from apps.planner.services import _student_with_enrollments
+        student = _student_with_enrollments(student_record)
+        existing_domain_courses = list(student.enrolled_courses)
+
+        # Pull the catalog with capacity + enrolled counts annotated.
+        records = (
+            CourseRecord.objects
+            .select_related("teacher")
+            .annotate(
+                live_enrolled=Count(
+                    "enrollments",
+                    filter=Q(enrollments__status__in=[
+                        StudentCourseEnrollmentRecord.Status.PLANNED,
+                        StudentCourseEnrollmentRecord.Status.ENROLLED,
+                    ]),
+                ),
+            )
+            # Show only courses the student isn't already on so the
+            # batch-add list is actually useful.
+            .exclude(code__in=already_codes)
+            .order_by("code")[:200]
+        )
+
+        rows = []
+        for record in records:
+            candidate_course = course_record_to_domain(record)
+            is_conflict = any(
+                candidate_course.conflicts(existing)
+                for existing in existing_domain_courses
+            )
+            rows.append({
+                "code": record.code,
+                "name": record.name,
+                "teacher": record.teacher.name if record.teacher else "—",
+                "credits": record.credits,
+                "category": _category_label(record.category),
+                "slot_label": _slot_summary_for_record(record),
+                "capacity": record.capacity,
+                "enrolled": record.live_enrolled,
+                "is_conflict": is_conflict,
+            })
+
+        context["available"] = True
+        context["rows"] = rows
+        context["total_count"] = len(rows)
+        context["non_conflict_count"] = sum(
+            1 for r in rows if not r["is_conflict"]
+        )
+        return context
 
 
 class ConflictResolverView(MobileAwareView):  # supporting
+    """Browse alternate sections for a conflicting course pair.
+
+    Resolves the student's currently-conflicting courses from the live
+    schedule, then surfaces alternatives:
+      - same-name courses with a different teacher
+      - same-name courses with different timeslots
+      - same teacher in a different time
+
+    The previous mock showed a hardcoded "機器學習 vs 資料結構" pair
+    with three tabs of fake alternatives.
+    """
     template_name = "planner/conflict_resolver.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        student_record = _resolve_student_record(self.request)
+
+        if student_record is None:
+            context["available"] = False
+            context["conflict_pairs"] = []
+            return context
+
+        enrollment_rows = _resolve_enrolled_rows(student_record)
+        domain_courses = [
+            course_record_to_domain(row.course) for row in enrollment_rows
+        ]
+
+        # Find conflict pairs.
+        pair_data = []
+        for i in range(len(domain_courses)):
+            for j in range(i + 1, len(domain_courses)):
+                a, b = domain_courses[i], domain_courses[j]
+                if not a.conflicts(b):
+                    continue
+                clash_slot = None
+                for sa in a.timeslots:
+                    for sb in b.timeslots:
+                        if sa.overlaps(sb):
+                            clash_slot = sa
+                            break
+                    if clash_slot:
+                        break
+                # Alternatives: other courses with the same name but
+                # different teacher OR different times.
+                alts_for_a = _alternates_for(a)
+                alts_for_b = _alternates_for(b)
+                a_teacher = a.teacher.name if a.teacher else ""
+                b_teacher = b.teacher.name if b.teacher else ""
+                pair_data.append({
+                    "a": {"code": a.code, "name": a.name, "teacher": a_teacher},
+                    "b": {"code": b.code, "name": b.name, "teacher": b_teacher},
+                    "day_label": _DAY_LABEL_FOR_RESOLVER.get(
+                        clash_slot.day, "?",
+                    ) if clash_slot else "",
+                    "period_label": (
+                        clash_slot.period_code or str(clash_slot.period)
+                    ) if clash_slot else "",
+                    "alternatives_a": alts_for_a,
+                    "alternatives_b": alts_for_b,
+                })
+
+        context["available"] = True
+        context["conflict_pairs"] = pair_data
+        return context
+
+
+_DAY_LABEL_FOR_RESOLVER = {1: "一", 2: "二", 3: "三", 4: "四", 5: "五"}
+_PERIOD_LABELS = [
+    "1", "2", "3", "4", "5", "6", "7", "8", "9", "10",
+    "A", "B", "C", "D", "E",
+]
+
+
+def _alternates_for(course, limit: int = 5) -> list[dict]:
+    """Courses sharing the same name but different (teacher, timeslots)."""
+    matches = (
+        CourseRecord.objects
+        .filter(name=course.name)
+        .exclude(code=course.code)
+        .select_related("teacher")[:limit]
+    )
+    return [
+        {
+            "code": m.code,
+            "teacher": m.teacher.name if m.teacher else "—",
+            "slot_label": _slot_summary_for_record(m),
+            "capacity": m.capacity,
+        }
+        for m in matches
+    ]

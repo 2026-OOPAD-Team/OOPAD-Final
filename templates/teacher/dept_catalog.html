@@ -1,234 +1,56 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}系所開課總覽 · NTNU CourseHub{% endblock %}
-{% block extra_head %}
-<style>
-  .matrix-cell { padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-elevated); cursor: pointer; transition: all .12s; min-height: 64px; display: flex; flex-direction: column; gap: 2px; }
-  .matrix-cell:hover { border-color: var(--primary-400); transform: translateY(-1px); box-shadow: 0 4px 10px rgba(0,0,0,.05); }
-  .matrix-cell[data-status="full"] { opacity: .55; cursor: not-allowed; background: var(--bg-subtle); }
-  .matrix-cell[data-status="full"]:hover { transform: none; box-shadow: none; }
-  .matrix-cell[data-required="true"] { border-color: var(--primary-400); border-left-width: 3px; }
-  .matrix-cell[data-elective="suggested"] { border-color: var(--accent-400); border-left-width: 3px; }
-  .matrix-cell[data-completed="true"] { background: rgba(34,138,82,.06); border-color: var(--success-500); }
-  .matrix-cell[data-enrolled="true"] { background: var(--primary-50); border-color: var(--primary-700); }
-  .ratio-bar { height: 3px; border-radius: 999px; background: var(--bg-subtle); overflow: hidden; margin-top: auto; }
-  .ratio-fill { height: 100%; background: var(--success-500); }
-  .ratio-fill[data-warn="true"] { background: var(--accent-500); }
-  .ratio-fill[data-full="true"] { background: var(--danger-500); }
-  .yr-tab { padding: 8px 14px; font-size: 13px; font-weight: 500; cursor: pointer; color: var(--text-soft); border-radius: 999px; transition: all .15s; border: 1px solid transparent; }
-  .yr-tab[data-active="true"] { background: var(--primary-700); color: #fff; }
-  .yr-tab:not([data-active="true"]):hover { background: var(--bg-hover); color: var(--text-strong); }
-</style>
-{% endblock %}
 {% block content %}
-<div class="max-w-[1280px] mx-auto px-6 py-6">
+<div class="max-w-[1180px] mx-auto px-6 py-6">
   <div class="flex items-baseline justify-between mb-1">
-    <h1 class="text-[24px] font-bold tracking-tight">系所開課總覽</h1>
-    <span class="text-xs" style="color: var(--text-muted); font-family: var(--font-mono);">P9 · UC-3</span>
+    <h1 class="text-[24px] font-bold tracking-tight">{{ department|default:"—" }} 系所開課</h1>
+    <span class="text-xs" style="color: var(--text-muted); font-family: var(--font-mono);">UC-18 支援</span>
   </div>
-  <p class="text-sm mb-4" style="color: var(--text-muted)">以年級 × 必選修分類，快速確認本學期該修的課是否都開了</p>
+  <p class="text-sm mb-5" style="color: var(--text-muted)">
+    共 {{ total_courses }} 門課 · {{ total_credits }} 學分
+  </p>
 
-  <!-- Department picker + term -->
-  <div class="app-card p-3 flex items-center gap-3 mb-4 hot" data-hot="dept-picker">
-    <span class="text-[11px] font-semibold" style="color: var(--text-muted); letter-spacing: .04em;">系所</span>
-    <button class="btn btn-secondary btn-sm flex items-center gap-2" style="font-weight: 600;">
-      <span style="color: var(--primary-700)">資訊工程學系</span>
-      <span style="color: var(--text-muted)">▼</span>
-    </button>
-    <span class="text-[11px]" style="color: var(--text-muted)">學位學程</span>
-    <span class="chip" data-selected="true">學士班</span>
-    <span class="chip">碩士班</span>
-    <span class="chip">博士班</span>
-    <div class="flex-1"></div>
-    <span class="text-[11px]" style="color: var(--text-muted)">學期</span>
-    <button class="btn btn-secondary btn-sm">113-1 ▼</button>
-  </div>
-
-  <!-- Year + filter row -->
-  <div class="flex items-center gap-2 mb-4 flex-wrap">
-    <span class="yr-tab" data-active="true">三年級 (本年級)</span>
-    <span class="yr-tab">一年級</span>
-    <span class="yr-tab">二年級</span>
-    <span class="yr-tab">四年級</span>
-    <span class="yr-tab">研究所</span>
-    <div class="flex-1"></div>
-    <span class="chip" data-selected="true">★ 我尚未修</span>
-    <span class="chip">與我課表相容</span>
-    <span class="chip">熱門 (≥80% 滿額)</span>
-  </div>
-
-  <!-- Stats summary -->
-  <div class="grid gap-3 mb-5" style="grid-template-columns: repeat(4, 1fr);">
-    <div class="app-card p-3">
-      <p class="text-[10.5px]" style="color: var(--text-muted); letter-spacing: .04em">本學期開出</p>
-      <p class="text-[20px] font-bold mt-0.5" style="font-variant-numeric: tabular-nums">38 <span class="text-[11px] font-normal" style="color: var(--text-muted)">門 · 117 學分</span></p>
+  {% if category_groups %}
+    <div class="space-y-6">
+      {% for group in category_groups %}
+        <section class="app-card p-5">
+          <div class="flex items-baseline justify-between mb-3">
+            <h2 class="text-[16px] font-semibold">{{ group.label }} ({{ group.rows|length }})</h2>
+          </div>
+          <div class="overflow-hidden rounded-md" style="border: 1px solid var(--border)">
+            <table class="w-full text-sm">
+              <thead style="background: var(--bg-subtle); border-bottom: 1px solid var(--border);">
+                <tr>
+                  <th class="text-left px-3 py-2.5 text-xs font-semibold" style="color:var(--text-muted)">課號</th>
+                  <th class="text-left px-3 py-2.5 text-xs font-semibold" style="color:var(--text-muted)">課名</th>
+                  <th class="text-left px-3 py-2.5 text-xs font-semibold" style="color:var(--text-muted)">任課教師</th>
+                  <th class="text-right px-3 py-2.5 text-xs font-semibold" style="color:var(--text-muted)">學分</th>
+                  <th class="text-right px-3 py-2.5 text-xs font-semibold" style="color:var(--text-muted)">修課人數</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for row in group.rows %}
+                  <tr style="border-top: 1px solid var(--border);">
+                    <td class="px-3 py-2.5 text-xs font-mono" style="color: var(--text-muted)">{{ row.code }}</td>
+                    <td class="px-3 py-2.5">
+                      <a href="{% url 'reviews:detail' course_code=row.code %}" class="font-medium hover:underline">{{ row.name }}</a>
+                    </td>
+                    <td class="px-3 py-2.5 text-xs" style="color: var(--text-muted)">{{ row.teacher }}</td>
+                    <td class="px-3 py-2.5 text-right" style="font-variant-numeric: tabular-nums">{{ row.credits }}</td>
+                    <td class="px-3 py-2.5 text-right text-xs" style="color: var(--text-soft); font-variant-numeric: tabular-nums">{{ row.enrolled }} / {{ row.capacity }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      {% endfor %}
     </div>
-    <div class="app-card p-3">
-      <p class="text-[10.5px]" style="color: var(--text-muted); letter-spacing: .04em">必修開課</p>
-      <p class="text-[20px] font-bold mt-0.5" style="font-variant-numeric: tabular-nums; color: var(--primary-700)">8 / 8 <span class="text-[11px] font-normal" style="color: var(--success-600); font-weight: 500;">完整</span></p>
+  {% else %}
+    <div class="app-card p-6 text-center">
+      <p class="text-sm" style="color: var(--text-muted)">這個系所目前沒有可顯示的課程。</p>
     </div>
-    <div class="app-card p-3">
-      <p class="text-[10.5px]" style="color: var(--text-muted); letter-spacing: .04em">我已選修</p>
-      <p class="text-[20px] font-bold mt-0.5" style="font-variant-numeric: tabular-nums">5 <span class="text-[11px] font-normal" style="color: var(--text-muted)">門 · 15 學分</span></p>
-    </div>
-    <div class="app-card p-3">
-      <p class="text-[10.5px]" style="color: var(--text-muted); letter-spacing: .04em">我候選池</p>
-      <p class="text-[20px] font-bold mt-0.5" style="font-variant-numeric: tabular-nums; color: var(--accent-700)">7 <span class="text-[11px] font-normal" style="color: var(--text-muted)">門</span></p>
-    </div>
-  </div>
-
-  <!-- Legend -->
-  <div class="flex items-center gap-4 mb-4 text-[11px]" style="color: var(--text-muted)">
-    <span class="inline-flex items-center gap-1.5"><span style="width:12px;height:12px;background:var(--primary-50); border:1px solid var(--primary-700); border-radius:3px;"></span>已選</span>
-    <span class="inline-flex items-center gap-1.5"><span style="width:12px;height:12px;background:rgba(34,138,82,.10); border:1px solid var(--success-500); border-radius:3px;"></span>已修畢</span>
-    <span class="inline-flex items-center gap-1.5"><span style="width:12px;height:12px;background:var(--bg-elevated); border-left:3px solid var(--primary-400); border:1px solid var(--border); border-left-width: 3px; border-radius:3px;"></span>必修</span>
-    <span class="inline-flex items-center gap-1.5"><span style="width:12px;height:12px;background:var(--bg-elevated); border-left:3px solid var(--accent-400); border:1px solid var(--border); border-left-width: 3px; border-radius:3px;"></span>建議選修</span>
-    <span class="inline-flex items-center gap-1.5"><span style="width:12px;height:12px;background:var(--bg-subtle); border:1px solid var(--border); opacity:.55; border-radius:3px;"></span>已滿</span>
-  </div>
-
-  <!-- Required courses section -->
-  <section class="mb-6">
-    <div class="flex items-baseline gap-3 mb-3">
-      <h2 class="text-[16px] font-semibold">必修 <span class="text-[12px] font-normal" style="color: var(--text-muted)">8 門 · 24 學分</span></h2>
-      <span class="text-[11px]" style="color: var(--success-600);">● 全數開出</span>
-    </div>
-    <div class="grid gap-2.5" style="grid-template-columns: repeat(4, 1fr);" id="required-grid"></div>
-  </section>
-
-  <!-- Selective required (must pick N) -->
-  <section class="mb-6">
-    <div class="flex items-baseline gap-3 mb-3">
-      <h2 class="text-[16px] font-semibold">必選 (擇一) <span class="text-[12px] font-normal" style="color: var(--text-muted)">需修 1 / 4 門</span></h2>
-      <span class="text-[11px]" style="color: var(--text-muted)">擇一即可</span>
-    </div>
-    <div class="grid gap-2.5" style="grid-template-columns: repeat(4, 1fr);" id="selective-grid"></div>
-  </section>
-
-  <!-- Domain electives -->
-  <section class="mb-6">
-    <div class="flex items-baseline gap-3 mb-3">
-      <h2 class="text-[16px] font-semibold">領域選修 <span class="text-[12px] font-normal" style="color: var(--text-muted)">至少修 9 學分 · 已修 3</span></h2>
-    </div>
-    <div class="space-y-3">
-      <!-- Domain block: AI/ML -->
-      <div class="app-card p-4">
-        <div class="flex items-baseline justify-between mb-3">
-          <p class="text-[14px] font-semibold">AI / 機器學習領域 <span class="text-[11px] font-normal" style="color: var(--accent-700)">★ 推薦領域</span></p>
-          <span class="text-[11px]" style="color: var(--text-muted)">14 門開出</span>
-        </div>
-        <div class="grid gap-2.5" style="grid-template-columns: repeat(4, 1fr);" id="domain-ai"></div>
-      </div>
-
-      <!-- Domain block: System -->
-      <div class="app-card p-4">
-        <div class="flex items-baseline justify-between mb-3">
-          <p class="text-[14px] font-semibold">系統 / 網路領域</p>
-          <span class="text-[11px]" style="color: var(--text-muted)">9 門開出</span>
-        </div>
-        <div class="grid gap-2.5" style="grid-template-columns: repeat(4, 1fr);" id="domain-sys"></div>
-      </div>
-
-      <!-- Domain block: Theory -->
-      <div class="app-card p-4">
-        <div class="flex items-baseline justify-between mb-3">
-          <p class="text-[14px] font-semibold">理論基礎領域</p>
-          <span class="text-[11px]" style="color: var(--text-muted)">5 門開出</span>
-        </div>
-        <div class="grid gap-2.5" style="grid-template-columns: repeat(4, 1fr);" id="domain-thy"></div>
-      </div>
-    </div>
-  </section>
+  {% endif %}
 </div>
-{% endblock %}
-{% block extra_scripts %}
-<script>
-
-// Course tile renderer
-function tile(c) {
-  const ratio = c.cap > 0 ? Math.min(100, (c.enrolled / c.cap) * 100) : 0;
-  const warn = ratio >= 80 && ratio < 100;
-  const full = c.enrolled >= c.cap;
-  const status = full ? 'full' : (warn ? 'warn' : 'open');
-  return `<a href="/reviews/${c.id}/" class="matrix-cell"
-    data-status="${status}"
-    data-required="${c.required || false}"
-    data-elective="${c.suggested ? 'suggested' : ''}"
-    data-completed="${c.completed || false}"
-    data-enrolled="${c.enrolled_by_me || false}">
-    <div class="flex items-baseline justify-between gap-2">
-      <span class="font-mono text-[10.5px]" style="color: var(--text-muted)">${c.code}</span>
-      ${c.completed ? '<span class="text-[10px]" style="color: var(--success-600); font-weight:600">✓ 已修</span>' :
-        c.enrolled_by_me ? '<span class="text-[10px]" style="color: var(--primary-700); font-weight:600">已選</span>' :
-        full ? '<span class="text-[10px]" style="color: var(--danger-700); font-weight:600">滿</span>' : ''}
-    </div>
-    <p class="text-[13px] font-semibold leading-tight" style="margin-top: 2px;">${c.name}</p>
-    <p class="text-[10.5px]" style="color: var(--text-soft);">${c.teacher} · ${c.slots}</p>
-    <div class="flex items-center justify-between mt-1">
-      <span class="text-[10.5px]" style="color: ${c.rating >= 4.5 ? 'var(--success-600)' : 'var(--text-muted)'}; font-variant-numeric: tabular-nums">★ ${c.rating}</span>
-      <span class="text-[10.5px]" style="color: var(--text-muted); font-variant-numeric: tabular-nums">${c.enrolled}/${c.cap}</span>
-    </div>
-    <div class="ratio-bar"><div class="ratio-fill" style="width: ${ratio}%" data-warn="${warn}" data-full="${full}"></div></div>
-  </a>`;
-}
-
-// Required (8)
-const required = [
-  { code:'CSIE2110', name:'資料結構', teacher:'廖世偉', slots:'一/四 3-4', rating:4.2, enrolled:78, cap:80, required:true, enrolled_by_me:true },
-  { code:'CSIE2120', name:'離散數學', teacher:'呂育道', slots:'二 2-4', rating:4.3, enrolled:75, cap:80, required:true, enrolled_by_me:true },
-  { code:'CSIE3110', name:'演算法', teacher:'呂學一', slots:'二/四 5-6', rating:4.5, enrolled:82, cap:80, required:true },
-  { code:'CSIE3170', name:'機器學習', teacher:'林軒田', slots:'一/三 3-4', rating:4.4, enrolled:95, cap:80, required:true },
-  { code:'CSIE3030', name:'系統程式', teacher:'洪士灝', slots:'三 7-9', rating:4.0, enrolled:55, cap:60, required:true, completed:true },
-  { code:'CSIE3220', name:'計算機網路', teacher:'林風', slots:'三/五 5-6', rating:4.1, enrolled:62, cap:80, required:true },
-  { code:'CSIE3010', name:'機率與統計', teacher:'蔡欣穆', slots:'一/三 7-8', rating:4.0, enrolled:78, cap:80, required:true, completed:true },
-  { code:'CSIE3210', name:'人工智慧概論', teacher:'陳信希', slots:'二/五 3-4', rating:4.3, enrolled:72, cap:80, required:true },
-];
-
-// Selective (4 — pick 1)
-const selective = [
-  { code:'CSIE3140', name:'統計學習', teacher:'林守德', slots:'一/四 6-7', rating:4.2, enrolled:48, cap:60 },
-  { code:'CSIE3150', name:'資料庫管理系統', teacher:'李明穗', slots:'二/四 7-8', rating:4.5, enrolled:65, cap:60 },
-  { code:'CSIE3160', name:'軟體工程', teacher:'劉邦鋒', slots:'三 1-3', rating:4.0, enrolled:40, cap:50 },
-  { code:'CSIE3180', name:'計算機圖學', teacher:'歐陽明', slots:'一/三 6-7', rating:4.6, enrolled:55, cap:50, suggested:true },
-];
-
-// Domain: AI/ML (8 visible)
-const domainAI = [
-  { code:'CSIE3220', name:'深度學習', teacher:'李宏毅', slots:'三/五 7-8', rating:4.7, enrolled:120, cap:120, suggested:true },
-  { code:'CSIE5043', name:'機器學習實作', teacher:'林軒田', slots:'四 7-9', rating:4.6, enrolled:42, cap:50 },
-  { code:'CSIE4520', name:'資料探勘', teacher:'林守德', slots:'四/五 3-4', rating:4.1, enrolled:36, cap:50, suggested:true },
-  { code:'CSIE5440', name:'推薦系統', teacher:'林軒田', slots:'二 7-9', rating:4.5, enrolled:36, cap:40 },
-  { code:'CSIE5470', name:'自然語言處理', teacher:'陳縕儂', slots:'三/五 6-7', rating:4.6, enrolled:55, cap:50 },
-  { code:'CSIE5476', name:'計算機視覺', teacher:'徐宏民', slots:'二/四 6-7', rating:4.4, enrolled:48, cap:50 },
-  { code:'CSIE5410', name:'強化學習', teacher:'李宏毅', slots:'三 1-3', rating:4.8, enrolled:50, cap:40 },
-  { code:'CSIE7607', name:'生成式AI', teacher:'李宏毅', slots:'一 7-9', rating:4.9, enrolled:200, cap:120 },
-];
-
-const domainSys = [
-  { code:'CSIE3310', name:'作業系統', teacher:'施吉昇', slots:'二/四 1-2', rating:4.2, enrolled:65, cap:80 },
-  { code:'CSIE3402', name:'計算機結構', teacher:'劉志尉', slots:'三/五 1-2', rating:3.9, enrolled:48, cap:60 },
-  { code:'CSIE5380', name:'分散式系統', teacher:'施吉昇', slots:'二 7-9', rating:4.4, enrolled:38, cap:40 },
-  { code:'CSIE5611', name:'雲端運算', teacher:'廖世偉', slots:'一/四 7-8', rating:4.0, enrolled:32, cap:50 },
-  { code:'CSIE5346', name:'網路安全', teacher:'蕭旭君', slots:'三 6-8', rating:4.3, enrolled:42, cap:40 },
-  { code:'CSIE5430', name:'嵌入式系統', teacher:'楊佳玲', slots:'二/四 7-8', rating:3.8, enrolled:25, cap:40 },
-];
-
-const domainThy = [
-  { code:'CSIE5410', name:'計算理論', teacher:'呂學一', slots:'三/五 3-4', rating:4.1, enrolled:28, cap:50 },
-  { code:'CSIE5500', name:'演算法分析', teacher:'呂學一', slots:'二/四 9-10', rating:4.3, enrolled:35, cap:40 },
-  { code:'CSIE5400', name:'計算複雜度', teacher:'呂學一', slots:'一 7-9', rating:4.2, enrolled:18, cap:30 },
-  { code:'CSIE5202', name:'圖論', teacher:'蔡欣穆', slots:'三/五 6-7', rating:4.0, enrolled:22, cap:40 },
-];
-
-document.getElementById('required-grid').innerHTML = required.map(tile).join('');
-document.getElementById('selective-grid').innerHTML = selective.map(tile).join('');
-document.getElementById('domain-ai').innerHTML = domainAI.map(tile).join('');
-document.getElementById('domain-sys').innerHTML = domainSys.map(tile).join('');
-document.getElementById('domain-thy').innerHTML = domainThy.map(tile).join('');
-
-// Year tabs
-document.querySelectorAll('.yr-tab').forEach(t => t.addEventListener('click', () => {
-  document.querySelectorAll('.yr-tab').forEach(x => x.dataset.active = 'false');
-  t.dataset.active = 'true';
-}));
-</script>
 {% endblock %}

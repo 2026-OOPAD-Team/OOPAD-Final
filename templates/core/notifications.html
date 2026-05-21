@@ -4,23 +4,18 @@
 
 {% block extra_head %}
 <style>
-  .notif-row { display:flex; gap:12px; padding:14px 16px; border-bottom:1px solid var(--border); cursor:pointer; transition:.12s; }
+  .notif-row { display:flex; gap:12px; padding:14px 16px; border-bottom:1px solid var(--border); transition:.12s; }
   .notif-row:hover { background: var(--bg-hover); }
-  .notif-row[data-unread="true"] { background: var(--primary-50); }
-  [data-theme="dark"] .notif-row[data-unread="true"] { background: rgba(58,97,144,.1); }
-  .notif-row[data-unread="true"] .notif-title { font-weight: 600; }
   .notif-icon { width:38px; height:38px; border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:16px; flex-shrink:0; }
-  .ic-syl { background: var(--accent-50); color: var(--accent-600); }
-  .ic-add { background: var(--success-50); color: var(--success-600); }
-  .ic-rem { background: var(--danger-50); color: var(--danger-500); }
-  .ic-rev { background: var(--primary-50); color: var(--primary-700); }
-  .ic-sys { background: var(--bg-subtle); color: var(--text-muted); }
-  [data-theme="dark"] .ic-syl { background: rgba(217,119,6,.15); color:#f5c563; }
-  [data-theme="dark"] .ic-add { background: rgba(46,160,67,.15); color:#7ee2a8; }
-  [data-theme="dark"] .ic-rem { background: rgba(220,38,38,.15); color:#ff9e94; }
-  [data-theme="dark"] .ic-rev { background: rgba(58,97,144,.18); color:#9bbfdf; }
-  .unread-dot { width:8px; height:8px; border-radius:50%; background:var(--accent-500); margin-top:6px; flex-shrink:0; }
-  .filter-tab { padding:8px 14px; font-size:12.5px; color:var(--text-muted); border-bottom:2px solid transparent; cursor:pointer; white-space: nowrap; }
+  .ic-syllabus_change { background: var(--accent-50); color: var(--accent-600); }
+  .ic-classroom_change { background: var(--danger-50); color: var(--danger-500); }
+  .ic-add_request_open { background: var(--success-50); color: var(--success-600); }
+  .ic-generic { background: var(--primary-50); color: var(--primary-700); }
+  [data-theme="dark"] .ic-syllabus_change { background: rgba(217,119,6,.15); color:#f5c563; }
+  [data-theme="dark"] .ic-classroom_change { background: rgba(220,38,38,.15); color:#ff9e94; }
+  [data-theme="dark"] .ic-add_request_open { background: rgba(46,160,67,.15); color:#7ee2a8; }
+  [data-theme="dark"] .ic-generic { background: rgba(58,97,144,.18); color:#9bbfdf; }
+  .filter-tab { padding:8px 14px; font-size:12.5px; color:var(--text-muted); border-bottom:2px solid transparent; white-space: nowrap; }
   .filter-tab[data-on="true"] { color:var(--primary-700); border-bottom-color:var(--primary-700); font-weight:600; }
   [data-theme="dark"] .filter-tab[data-on="true"] { color:#cfe1f5; border-bottom-color:#6996c8; }
 </style>
@@ -30,91 +25,66 @@
 <div class="max-w-[820px] mx-auto py-6">
   <div class="flex items-end justify-between mb-3">
     <div>
-      <p class="text-[11px] mb-1" style="color: var(--text-muted); font-family: var(--font-mono); letter-spacing:.04em;">X4 · UC-19 通知</p>
+      <p class="text-[11px] mb-1" style="color: var(--text-muted); font-family: var(--font-mono); letter-spacing:.04em;">UC-19 通知中心</p>
       <h1 class="text-[26px] font-bold tracking-tight">通知中心</h1>
     </div>
     <div class="flex gap-2">
-      <button class="btn btn-secondary btn-sm" type="button">⚙ 通知設定</button>
-      <button class="btn btn-ghost btn-sm" type="button">全部標為已讀</button>
+      <span class="text-xs" style="color: var(--text-muted)">
+        {% if available %}共 {{ total_count }} 則最近通知{% endif %}
+      </span>
     </div>
   </div>
 
   <div class="flex items-center gap-1 border-b mb-3" style="border-color:var(--border)">
-    <span class="filter-tab" data-on="true">全部 <span class="text-[11px] font-mono" style="color:var(--accent-600)">7</span></span>
-    <span class="filter-tab">課程更新 4</span>
-    <span class="filter-tab">評論 1</span>
-    <span class="filter-tab">系統 2</span>
-    <span class="filter-tab">徵文 0</span>
+    <span class="filter-tab" data-on="true">全部 <span class="text-[11px] font-mono" style="color:var(--accent-600)">{{ total_count|default:0 }}</span></span>
   </div>
 
-  <div class="app-card overflow-hidden" style="padding:0">
-    <p class="text-[11px] px-4 py-2" style="color:var(--text-muted); background:var(--bg-subtle); letter-spacing:.04em">今天</p>
-    <div class="notif-row" data-unread="true">
-      <div class="notif-icon ic-syl">📋</div>
-      <div class="flex-1">
-        <p class="notif-title text-[13.5px]">林教授 調整了 <strong>作業系統</strong> 的課綱</p>
-        <p class="text-[11.5px] mt-0.5" style="color:var(--text-muted)">期末專題佔比 20% → 30%，W7、W9、W14 進度有變動。</p>
-        <p class="text-[10.5px] mt-1" style="color:var(--text-soft); font-family:var(--font-mono)">14:32 · 已自動同步至 Google Calendar</p>
-      </div>
-      <div class="unread-dot"></div>
+  {% if not available %}
+    <div class="app-card p-6 text-center">
+      <p class="text-sm" style="color: var(--text-muted)">
+        <a href="{% url 'core:login' %}" style="color: var(--primary-700)">登入</a> 後可以看到課程相關的最新通知。
+      </p>
     </div>
-    <div class="notif-row" data-unread="true">
-      <div class="notif-icon ic-add">+</div>
-      <div class="flex-1">
-        <p class="notif-title text-[13.5px]"><strong>機器學習導論</strong> 您已加簽成功</p>
-        <p class="text-[11.5px] mt-0.5" style="color:var(--text-muted)">林軒田老師核可加簽，已自動加入您的課表「方案 B」。</p>
-        <p class="text-[10.5px] mt-1" style="color:var(--text-soft); font-family:var(--font-mono)">11:08</p>
-      </div>
-      <div class="unread-dot"></div>
+  {% elif not buckets %}
+    <div class="app-card p-6 text-center">
+      <p class="text-sm" style="color: var(--text-muted)">目前沒有新的通知。</p>
+      <p class="text-[11.5px] mt-2" style="color: var(--text-soft)">
+        當任課老師修改課綱、教室或開放加簽時，會自動推到這裡。
+      </p>
     </div>
-    <div class="notif-row" data-unread="true">
-      <div class="notif-icon ic-rev">⭐</div>
-      <div class="flex-1">
-        <p class="notif-title text-[13.5px]">您的評論獲得 <strong>23 個讚</strong></p>
-        <p class="text-[11.5px] mt-0.5" style="color:var(--text-muted)">「線性代數」評論進入熱門 Top 5，獲得 50 點獎勵。</p>
-        <p class="text-[10.5px] mt-1" style="color:var(--text-soft); font-family:var(--font-mono)">09:42</p>
-      </div>
-      <div class="unread-dot"></div>
+  {% else %}
+    <div class="app-card overflow-hidden" style="padding:0">
+      {% for bucket in buckets %}
+        <p class="text-[11px] px-4 py-2" style="color:var(--text-muted); background:var(--bg-subtle); letter-spacing:.04em">{{ bucket.label }}</p>
+        {% for item in bucket.items %}
+          <a class="notif-row" href="{% url 'reviews:detail' course_code=item.course_code %}" style="color: inherit;">
+            <div class="notif-icon ic-{{ item.change_type|default:'generic' }}">
+              {% if item.change_type == 'syllabus_change' %}📋
+              {% elif item.change_type == 'classroom_change' %}✕
+              {% elif item.change_type == 'add_request_open' %}+
+              {% else %}🔔
+              {% endif %}
+            </div>
+            <div class="flex-1">
+              <p class="notif-title text-[13.5px]">
+                {% if item.teacher_name %}{{ item.teacher_name }} ·{% endif %}
+                <strong>{{ item.course_name }}</strong>
+                {% if item.change_type == 'syllabus_change' %} 課綱異動
+                {% elif item.change_type == 'classroom_change' %} 教室異動
+                {% elif item.change_type == 'add_request_open' %} 開放加簽
+                {% endif %}
+              </p>
+              {% if item.content %}
+                <p class="text-[11.5px] mt-0.5" style="color:var(--text-muted)">{{ item.content }}</p>
+              {% endif %}
+              <p class="text-[10.5px] mt-1" style="color:var(--text-soft); font-family:var(--font-mono)">{{ item.time_label }}</p>
+            </div>
+          </a>
+        {% endfor %}
+      {% endfor %}
     </div>
+  {% endif %}
 
-    <p class="text-[11px] px-4 py-2" style="color:var(--text-muted); background:var(--bg-subtle); letter-spacing:.04em">昨天</p>
-    <div class="notif-row" data-unread="true">
-      <div class="notif-icon ic-rem">✕</div>
-      <div class="flex-1">
-        <p class="notif-title text-[13.5px]"><strong>計算機網路</strong> 教室異動</p>
-        <p class="text-[11.5px] mt-0.5" style="color:var(--text-muted)">本週四 (3/14) 因設備維護，由 資 207 → 綜 401。</p>
-        <p class="text-[10.5px] mt-1" style="color:var(--text-soft); font-family:var(--font-mono)">昨天 19:15</p>
-      </div>
-      <div class="unread-dot"></div>
-    </div>
-    <div class="notif-row">
-      <div class="notif-icon ic-syl">📋</div>
-      <div class="flex-1">
-        <p class="notif-title text-[13.5px]"><strong>分散式系統</strong> 開放加簽</p>
-        <p class="text-[11.5px] mt-0.5" style="color:var(--text-muted)">張副教授開放 5 個加簽名額，先到先得。</p>
-        <p class="text-[10.5px] mt-1" style="color:var(--text-soft); font-family:var(--font-mono)">昨天 14:22</p>
-      </div>
-    </div>
-
-    <p class="text-[11px] px-4 py-2" style="color:var(--text-muted); background:var(--bg-subtle); letter-spacing:.04em">本週稍早</p>
-    <div class="notif-row">
-      <div class="notif-icon ic-sys">ℹ</div>
-      <div class="flex-1">
-        <p class="notif-title text-[13.5px]">第二階段選課將於 <strong>3/8</strong> 開放</p>
-        <p class="text-[11.5px] mt-0.5" style="color:var(--text-muted)">建議您先用「登記模擬」確認志願順序與機率。</p>
-        <p class="text-[10.5px] mt-1" style="color:var(--text-soft); font-family:var(--font-mono)">3 月 5 日</p>
-      </div>
-    </div>
-    <div class="notif-row">
-      <div class="notif-icon ic-sys">🎁</div>
-      <div class="flex-1">
-        <p class="notif-title text-[13.5px]">新主題上架：<strong>霓虹東京</strong> 限時 8 折</p>
-        <p class="text-[11.5px] mt-0.5" style="color:var(--text-muted)">點數兌換僅需 96 點，至 3/15 截止。</p>
-        <p class="text-[10.5px] mt-1" style="color:var(--text-soft); font-family:var(--font-mono)">3 月 4 日</p>
-      </div>
-    </div>
-  </div>
-
-  <p class="text-center text-[11.5px] mt-6" style="color: var(--text-muted)">— 顯示最近 30 天通知 —</p>
+  <p class="text-center text-[11.5px] mt-6" style="color: var(--text-muted)">— 顯示最近 50 則通知 —</p>
 </div>
 {% endblock %}
