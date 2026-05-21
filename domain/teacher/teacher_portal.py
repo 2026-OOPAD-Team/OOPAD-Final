@@ -86,10 +86,20 @@ class TeacherPortal:
     def get_grade_trend(self, records: list[object]) -> list[dict[str, float | str]]:
         """UC-20. Return yearly grade distribution trend.
 
+        Multiple ``GradeDistributionRecord`` rows may exist for a single
+        ``year`` (a teacher who teaches two courses in the same term has
+        one row per course). To keep the trend chart one-data-point-per-
+        term, rows sharing the same ``year`` are aggregated by averaging
+        their rates. If a record carries an ``enrolled_count`` attribute
+        it is used as the weight; otherwise each row contributes equally.
+
+        Results are returned sorted by ``year`` ascending.
+
         Raises:
             ValueError: if any record's rates don't sum to 1.0.
         """
-        trend: list[dict[str, float | str]] = []
+        # Bucket rows by year, validate each row, and remember the weight.
+        buckets: dict[str, list[tuple[object, float]]] = {}
         for record in records:
             total = (
                 record.a_plus_rate
@@ -99,11 +109,31 @@ class TeacherPortal:
             )
             if round(total, 2) != 1.0:
                 raise ValueError("grade distribution rates must sum to 1.0")
+            weight = float(getattr(record, "enrolled_count", 0) or 0)
+            buckets.setdefault(record.year, []).append((record, weight))
+
+        trend: list[dict[str, float | str]] = []
+        for year in sorted(buckets):
+            entries = buckets[year]
+            total_weight = sum(weight for _, weight in entries)
+            use_weighted = total_weight > 0
+            divisor = total_weight if use_weighted else float(len(entries))
+
+            def _mean(
+                attr: str,
+                entries=entries,
+                divisor=divisor,
+                use_weighted=use_weighted,
+            ) -> float:
+                if use_weighted:
+                    return sum(getattr(r, attr) * w for r, w in entries) / divisor
+                return sum(getattr(r, attr) for r, _ in entries) / divisor
+
             trend.append({
-                "year": record.year,
-                "a_plus_rate": record.a_plus_rate,
-                "a_rate": record.a_rate,
-                "b_rate": record.b_rate,
-                "c_or_lower_rate": record.c_or_lower_rate,
+                "year": year,
+                "a_plus_rate": _mean("a_plus_rate"),
+                "a_rate": _mean("a_rate"),
+                "b_rate": _mean("b_rate"),
+                "c_or_lower_rate": _mean("c_or_lower_rate"),
             })
         return trend
