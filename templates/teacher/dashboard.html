@@ -342,10 +342,13 @@
                 {{ review.body }}
               </p>
 
+              {# 有幫助 / 回應 / 檢舉 require a moderation backend (ReviewHelpfulVote,
+                 ReviewReport, ReviewReply models) that's tracked as future work.
+                 Surface the helpful count as a passive label so the data is still
+                 visible, but drop the click affordance so teachers can't tap a
+                 silent no-op. #}
               <div class="flex items-center gap-3 mt-3 text-[11px]" style="color: var(--text-muted);">
-                <button class="hover:underline">👍 有幫助 · {{ review.helpful }}</button>
-                <button class="hover:underline">回應</button>
-                <button class="hover:underline">檢舉</button>
+                <span>👍 有幫助 · {{ review.helpful }}</span>
               </div>
             </div>
           {% empty %}
