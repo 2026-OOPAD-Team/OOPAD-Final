@@ -43,7 +43,12 @@
           <p class="text-xs mt-1" style="color: var(--text-muted)">綜合評分 · {{ review_count }} 則評價</p>
         </div>
         <div class="flex items-center gap-2">
-          <button class="btn btn-secondary btn-sm">加入候選</button>
+          {# 加入候選 deep-links into PlannerView with the slot=… query
+             string the view already consumes (see ``PlannerView.get_context_data``
+             ``slot_request_pairs`` loop). The course lands in bucket ``g1``
+             of the candidate pool the next time the student opens /planner/. #}
+          <a href="{% url 'planner:planner' %}?slot=g1:{{ course.code }}"
+             class="btn btn-secondary btn-sm">加入候選</a>
           <button type="button" id="open-petition-btn" class="btn btn-secondary btn-sm">生成加簽信</button>
           <a href="{% url 'reviews:write-for-course' course_code=course.code %}" class="btn btn-primary btn-sm">
             <span id="plus-icon"></span>我要評分
@@ -169,35 +174,13 @@ document.getElementById('user-icon').innerHTML = window.icon('user','w-4 h-4');
 const plusIcon = document.getElementById('plus-icon');
 if (plusIcon) plusIcon.innerHTML = window.icon('plus','w-4 h-4');
 
-// Legacy mock-based review list removed — reviews are rendered server-side
-// from ReviewRecord via review_view_models. Kept as a placeholder so the
-// rest of this script (radar / grade chart) continues to work.
-const _legacyMockReviewsList = MOCK.reviewsForCS2110.map((r, i) => `
-  <article class="app-card p-5 hot" data-hot="review-${i}" style="display:none">
-    <header class="flex items-center justify-between mb-3">
-      <div class="flex items-center gap-2.5">
-        <span class="avatar">${r.author[0]}</span>
-        <div>
-          <p class="text-sm font-medium">${r.author}</p>
-          <p class="text-[11px]" style="color: var(--text-muted)">${r.semester} · ${r.sem}</p>
-        </div>
-      </div>
-      <div class="flex items-center gap-3 text-xs" style="color: var(--text-muted)">
-        <span class="inline-flex items-center gap-1">${window.icon('heart','w-4 h-4')}${r.likes}</span>
-        <span class="inline-flex items-center gap-1">${window.icon('chat','w-4 h-4')}${r.comments}</span>
-      </div>
-    </header>
-    <dl class="grid gap-x-4 gap-y-3 text-[13.5px]" style="grid-template-columns: 92px 1fr;">
-      ${Object.entries(r.sections).map(([k,v]) => `
-        <dt class="text-xs font-semibold inline-flex items-center gap-1.5" style="color: var(--text-muted); padding-top: 2px;">
-          <span style="color: var(--accent-500)">${window.icon(reviewIcons[k] || 'info','w-3.5 h-3.5')}</span>
-          ${reviewLabels[k]}
-        </dt>
-        <dd style="line-height: 1.65">${v}</dd>
-      `).join('')}
-    </dl>
-  </article>
-`).join('');
+// Reviews are rendered server-side from ReviewRecord via review_view_models
+// (see the for-loop in the template above). The previous client-side
+// fallback referenced a global ``MOCK`` symbol that was retired alongside
+// ``static/js/mock-data.js`` in PR #37 — leaving the dead reference here
+// threw ``ReferenceError: MOCK is not defined`` and broke every script tag
+// on the page (radar chart, grade distribution dropdown, and the
+// petition-modal initialiser).
 
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 

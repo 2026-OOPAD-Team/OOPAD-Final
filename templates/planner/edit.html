@@ -38,11 +38,17 @@
 
   <div class="flex items-center justify-between mb-3">
     <div class="flex items-center gap-1">
-      <button class="btn btn-secondary btn-sm" id="undo-btn">
+      {# UC-5 memento undo / redo is stored on the server via
+         ``TimetableVersionRecord`` (see ``apps.planner.services.load_planner_versions``);
+         in-browser shortcuts to mutate the stack are not part of the
+         demo MVP. Buttons stay visually present so the page header
+         matches the spec mock, but are disabled and labelled so they
+         can't be mistaken for working controls. #}
+      <button type="button" class="btn btn-secondary btn-sm" id="undo-btn" disabled aria-disabled="true" title="尚未開放：UC-5 在介面層的 Undo 仍規劃中">
         Undo
         <span class="kbd ml-2">⌘</span><span class="kbd">Z</span>
       </button>
-      <button class="btn btn-secondary btn-sm" id="redo-btn">
+      <button type="button" class="btn btn-secondary btn-sm" id="redo-btn" disabled aria-disabled="true" title="尚未開放：UC-5 在介面層的 Redo 仍規劃中">
         Redo
         <span class="kbd ml-2">⇧⌘</span><span class="kbd">Z</span>
       </button>
@@ -53,7 +59,7 @@
       <span id="credit-total">— 學分</span>
       <span>·</span>
       <span id="conflict-flag" style="color: var(--success-600)">無衝堂</span>
-      <button class="btn btn-primary btn-sm ml-2">儲存方案</button>
+      <a href="{% url 'planner:planner' %}" class="btn btn-primary btn-sm ml-2">回到編輯</a>
     </div>
   </div>
 
@@ -70,7 +76,10 @@
         <div class="flex items-baseline justify-between px-2 pb-2 mb-1"
              style="border-bottom: 1px solid var(--border)">
           <p class="text-[13px] font-semibold">編輯歷史</p>
-          <button class="text-[11px]" style="color: var(--text-muted)">清除</button>
+          {# 清除 = wipe the memento stack; persistence is server-side
+             (see TimetableVersionRecord), so a browser-only "clear" would
+             desync from the DB. Hidden until a real clear endpoint lands. #}
+          <span class="text-[11px]" style="color: var(--text-soft)" title="尚未開放：清除歷史會由後端版本管理流程處理">—</span>
         </div>
         <div id="hist"></div>
         <div class="mt-3 px-2 pt-3" style="border-top: 1px solid var(--border)">

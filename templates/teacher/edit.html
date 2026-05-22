@@ -47,12 +47,17 @@
         </span>
       </div>
     </div>
+    {# All tabs live inside the form, so without ``type="button"`` they
+       implicitly submit. Use ``type="button"`` so clicking a tab no
+       longer fires a partial-form POST that wipes the course's record.
+       Tab navigation between sub-views is not wired in MVP — only the
+       "基本資訊" pane exists — so the rest stay disabled-looking. #}
     <div class="flex gap-2 mt-3 mb-4 text-[13px]" style="border-bottom: 1px solid var(--border)">
-      <button class="px-3 py-2 font-medium" style="border-bottom: 2px solid var(--primary-500); color: var(--primary-700)">基本資訊</button>
-      <button class="px-3 py-2" style="color: var(--text-muted)">課綱 / 進度</button>
-      <button class="px-3 py-2" style="color: var(--text-muted)">評分方式</button>
-      <button class="px-3 py-2" style="color: var(--text-muted)">學生名單 (95)</button>
-      <button class="px-3 py-2" style="color: var(--text-muted)">公告歷史</button>
+      <button type="button" class="px-3 py-2 font-medium" style="border-bottom: 2px solid var(--primary-500); color: var(--primary-700)">基本資訊</button>
+      <button type="button" class="px-3 py-2" style="color: var(--text-soft); cursor: default;" disabled aria-disabled="true" title="尚未開放">課綱 / 進度</button>
+      <button type="button" class="px-3 py-2" style="color: var(--text-soft); cursor: default;" disabled aria-disabled="true" title="尚未開放">評分方式</button>
+      <button type="button" class="px-3 py-2" style="color: var(--text-soft); cursor: default;" disabled aria-disabled="true" title="尚未開放">學生名單</button>
+      <button type="button" class="px-3 py-2" style="color: var(--text-soft); cursor: default;" disabled aria-disabled="true" title="尚未開放">公告歷史</button>
     </div>
 
     <div class="app-card overflow-hidden">
@@ -251,23 +256,30 @@
         {% endif %}
       </span>
       <div class="ml-auto flex gap-2">
-        <button class="btn btn-ghost" type="button">預覽學生視角</button>
+        {# 預覽學生視角 = open the public course detail page for this
+           course so the teacher sees what students see. For a brand
+           new course (is_create=True) there's no detail URL yet, so
+           we hide the link in that case. #}
+        {% if course %}
+          <a class="btn btn-ghost" href="{% url 'reviews:detail' course_code=course.code %}" target="_blank" rel="noopener">預覽學生視角 ↗</a>
+        {% endif %}
         <button class="btn btn-secondary" type="submit" name="action" value="draft">
           儲存草稿
         </button>
 
         <button class="btn btn-primary" type="submit" name="action" value="publish">
-          {% if is_create %}建立課程{% else %}儲存並通知學生 (95 人){% endif %}
+          {% if is_create %}建立課程{% else %}儲存{% endif %}
         </button>
       </div>
     </div>
   </form>
 </div>
 
-<!-- Toast (mock) -->
-<div id="toast" class="fixed bottom-6 right-6 px-4 py-3 rounded-lg shadow-lg flex items-center gap-2" style="background: var(--success-700); color: #fff; font-size: 13px; display: none;">
-  <span>✓</span> 已儲存並通知 95 名學生 · <button class="underline">復原</button>
-</div>
+{# Mock success toast removed — the previous static HTML included an
+   "已儲存並通知 95 名學生 · 復原" toast that was never shown (display: none)
+   and whose 復原 button had no handler. The real save path now does a
+   server redirect to the same URL on success, which gives the user
+   the standard browser load indicator without a fake toast. #}
 {% endblock %}
 {% block extra_scripts %}
 <script src="{% static 'js/timeslot-grid.js' %}"></script>
