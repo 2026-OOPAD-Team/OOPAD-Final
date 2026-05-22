@@ -249,9 +249,22 @@ try {
   enrolledCoursesData = [];
 }
 
-const existingSlots = (enrolledCoursesData || []).flatMap(c =>
-  (c.slots || []).map(s => ({ d: s.d, p: s.p, label: c.name }))
-);
+// Aggregate per day so each entry's ``p`` is an array of periods —
+// matches the shape ``parseSelectedSlotsStr`` emits and what
+// ``TimeSlotGrid``'s ``expandSlots`` iterates over. The previous shape
+// passed a single string for ``p`` which made ``s.p.forEach`` throw
+// synchronously, killing the rest of the inline init (chip wiring,
+// sort dropdown, grid cell listeners).
+const existingSlots = (() => {
+  const byDay = {};
+  (enrolledCoursesData || []).forEach(c => {
+    (c.slots || []).forEach(s => {
+      if (!byDay[s.d]) byDay[s.d] = { d: s.d, p: [], label: c.name };
+      byDay[s.d].p.push(String(s.p));
+    });
+  });
+  return Object.values(byDay);
+})();
 
 // Parse pre-selected slots from URL ("1_3,2_5") back into the
 // grid's {d, p:[...]} shape so a paginated reload keeps the cells lit.

@@ -23,11 +23,18 @@
   function expandSlots(slots) {
     const set = new Set();
     const meta = {};
-    (slots || []).forEach(s => s.p.forEach(p => {
-      const k = key(s.d, p);
-      set.add(k);
-      if (s.label) meta[k] = s.label;
-    }));
+    (slots || []).forEach(s => {
+      // Tolerate callers that pass a single period instead of an
+      // array. Without this guard, a stray ``{d:1, p:"3"}`` makes
+      // ``s.p.forEach`` throw and aborts any inline init that runs
+      // after the grid is constructed (search page chip wiring).
+      const periods = Array.isArray(s.p) ? s.p : [s.p];
+      periods.forEach(p => {
+        const k = key(s.d, p);
+        set.add(k);
+        if (s.label) meta[k] = s.label;
+      });
+    });
     return { set, meta };
   }
 
