@@ -4,20 +4,26 @@
 
 {% block content %}
 <form method="GET" action="{% url 'courses:search' %}" id="search-form" class="max-w-[1280px] mx-auto px-6 py-6">
-  <!-- Hidden inputs to capture filter values -->
-  <input type="hidden" name="min_rating" id="min_rating_input">
-  <input type="hidden" name="min_a_plus_pct" id="min_a_plus_pct_input">
-  <input type="hidden" name="selected_slots" id="selected_slots_input">
-  <input type="hidden" name="no_conflict" id="no_conflict_input">
-  <input type="hidden" name="department" id="department_input">
-  <input type="hidden" name="credits" id="credits_input">
-  <input type="hidden" name="max_workload" id="max_workload_input">
+  <!-- Hidden inputs that mirror the active chip / grid / sort state.
+       Chip toggles redirect via URL (search-filters.js) so these only
+       come into play when the user types ?q= and presses 搜尋 — the
+       form preserves the rest of the active filters across submit. -->
+  <input type="hidden" name="min_rating" id="min_rating_input" value="{{ request.GET.min_rating|default:'' }}">
+  <input type="hidden" name="min_a_plus_pct" id="min_a_plus_pct_input" value="{{ request.GET.min_a_plus_pct|default:'' }}">
+  <input type="hidden" name="selected_slots" id="selected_slots_input" value="{{ request.GET.selected_slots|default:'' }}">
+  <input type="hidden" name="no_conflict" id="no_conflict_input" value="{{ request.GET.no_conflict|default:'' }}">
+  <input type="hidden" name="department" id="department_input" value="{{ request.GET.department|default:'' }}">
+  <input type="hidden" name="credits" id="credits_input" value="{{ request.GET.credits|default:'' }}">
+  <input type="hidden" name="max_workload" id="max_workload_input" value="{{ request.GET.max_workload|default:'' }}">
+  <input type="hidden" name="sort" id="sort_input" value="{{ sort_key|default:'rating' }}">
 
   <div class="max-w-[1280px] mx-auto px-6 py-6">
     <!-- breadcrumb / title -->
     <div class="flex items-baseline justify-between mb-1">
       {% if request.GET.no_conflict %}
         <h1 class="text-[24px] font-bold tracking-tight">不衝堂課程搜尋</h1>
+      {% elif q %}
+        <h1 class="text-[24px] font-bold tracking-tight">搜尋結果</h1>
       {% else %}
         <h1 class="text-[24px] font-bold tracking-tight">課程搜尋</h1>
       {% endif %}
@@ -25,6 +31,8 @@
     </div>
     {% if request.GET.no_conflict %}
       <p class="text-sm mb-5" style="color: var(--text-muted)">點選你有空的時段，下方僅顯示與既有課表「完全不衝突」的選擇。</p>
+    {% elif q %}
+      <p class="text-sm mb-5" style="color: var(--text-muted)">關鍵字：「{{ q }}」 · 共 {{ total_count }} 門符合</p>
     {% else %}
       <p class="text-sm mb-5" style="color: var(--text-muted)">挑選你有空的時段，下方僅顯示與既有課表相容的選擇。</p>
     {% endif %}
@@ -34,8 +42,10 @@
       <aside class="space-y-4">
         <div class="app-card p-4 hot" data-hot="timeslot-filter">
           <div class="flex justify-between items-center mb-3">
-            <p class="text-sm font-semibold">可用時段</p>
-            <button class="btn btn-ghost btn-sm" id="clear-tsg-btn">清空</button>
+            <p class="text-sm font-semibold">可用時段
+              <span id="tsg-count" class="text-xs font-normal" style="color: var(--text-muted)"></span>
+            </p>
+            <button type="button" class="btn btn-ghost btn-sm" id="clear-tsg-btn">清空</button>
           </div>
           <p class="text-xs mb-3" style="color: var(--text-muted)">點擊或拖曳選範圍 · 右鍵單格清除 · Shift+右鍵全清</p>
           <div id="search-tsg"></div>
@@ -65,7 +75,14 @@
         <!-- search bar + nl shortcut -->
         <div class="app-card p-3 flex items-center gap-2 hot" data-hot="search-input">
           <span style="color: var(--text-muted)" id="search-icon"></span>
-          <input class="flex-1 bg-transparent outline-none text-sm" placeholder="搜尋課名、教師、課號…"/>
+          <input
+            type="text"
+            name="q"
+            id="search-q-input"
+            class="flex-1 bg-transparent outline-none text-sm"
+            placeholder="搜尋課名、教師、課號…"
+            value="{{ q|default:'' }}"
+          />
           <a href="{% url 'courses:search-nl' %}" class="btn btn-ghost btn-sm" style="color: var(--accent-600)">
             <span id="search-sparkle"></span>自然語言搜尋
           </a>
@@ -75,7 +92,14 @@
         <div class="flex flex-wrap items-center gap-2 hot" data-hot="filter-chips">
           <span class="text-xs font-semibold mr-1" style="color: var(--text-muted)">篩選：</span>
           {% for chip in filter_chips %}
-            <span class="chip" {% if chip.selected %}data-selected="true"{% endif %} data-filter-type="{{ chip.type }}" data-filter-value="{{ chip.value|default:'' }}">{{ chip.label }}</span>
+            <span
+              class="chip"
+              role="button"
+              tabindex="0"
+              {% if chip.selected %}data-selected="true"{% endif %}
+              data-filter-type="{{ chip.type }}"
+              data-filter-value="{{ chip.value|default:'' }}"
+            >{{ chip.label }}</span>
           {% endfor %}
         </div>
 
@@ -84,7 +108,30 @@
           <span><strong>{{ total_count }}</strong> 門符合條件{% if request.GET.no_conflict %} · <span style="color: var(--text-muted)">已剔除 {{ filtered_out }} 門衝堂</span>{% endif %}</span>
           <div class="flex items-center gap-2 text-xs" style="color: var(--text-muted)">
             <span>排序</span>
-            <button type="button" class="btn btn-ghost btn-sm">綜合評分 ↓</button>
+            <div class="relative inline-block" id="sort-dropdown">
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm"
+                id="sort-toggle"
+                aria-haspopup="listbox"
+                aria-expanded="false"
+              >{{ sort_label }}</button>
+              <ul
+                id="sort-menu"
+                role="listbox"
+                class="hidden absolute right-0 top-full mt-1 app-card p-1 z-10"
+                style="min-width: 140px; list-style: none;"
+              >
+                {% for opt in sort_options %}
+                  <li
+                    role="option"
+                    class="px-3 py-1.5 text-xs cursor-pointer rounded hover:bg-[var(--bg-subtle)]"
+                    data-sort-value="{{ opt.value }}"
+                    {% if opt.selected %}data-selected="true" style="background: var(--bg-subtle)"{% endif %}
+                  >{{ opt.label }}</li>
+                {% endfor %}
+              </ul>
+            </div>
             <button type="submit" class="btn btn-primary btn-sm">搜尋</button>
           </div>
         </div>
@@ -176,7 +223,7 @@
             <p class="text-sm font-semibold">這就是全部不衝堂結果</p>
             <p class="text-xs" style="color: var(--text-muted)">想看更多？嘗試移除一個篩選條件，或調整可用時段。</p>
           </div>
-          <button class="btn btn-secondary btn-sm">調整時段</button>
+          <button type="button" class="btn btn-secondary btn-sm">調整時段</button>
         </div>
         {% endif %}
       </main>
@@ -187,6 +234,7 @@
 
 {% block extra_scripts %}
 <script src="{% static 'js/timeslot-grid.js' %}"></script>
+<script src="{% static 'js/search-filters.js' %}"></script>
 <script>
 document.getElementById('search-icon').innerHTML = window.icon('search','w-4 h-4');
 document.getElementById('search-sparkle').innerHTML = window.icon('sparkle','w-4 h-4');
@@ -205,13 +253,25 @@ const existingSlots = (enrolledCoursesData || []).flatMap(c =>
   (c.slots || []).map(s => ({ d: s.d, p: s.p, label: c.name }))
 );
 
+// Parse pre-selected slots from URL ("1_3,2_5") back into the
+// grid's {d, p:[...]} shape so a paginated reload keeps the cells lit.
+const initialSlotsStr = document.getElementById('selected_slots_input').value || '';
+const initialSelected = window.SearchFilters
+  ? window.SearchFilters.parseSelectedSlotsStr(initialSlotsStr)
+  : [];
+
 const tsg = window.TimeSlotGrid({
   mount: document.getElementById('search-tsg'),
-  selected: [],
+  selected: initialSelected,
   existing: existingSlots,
   cellH: 28,
+  onChange: function(selected) {
+    window.SearchFilters.syncSelectedSlots(selected);
+  },
 });
-document.getElementById('clear-tsg-btn').onclick = () => { tsg.setSelected([]); };
+
+// Wire up clear + sort + chip behaviour through the shared module.
+window.SearchFilters.init({ grid: tsg });
 
 // ========================================================================
 // Initialize Rating Bars - Apply data attributes to actual styles
@@ -228,99 +288,7 @@ function initializeRatingBars() {
   });
 }
 
-// Initialize on page load
 document.addEventListener('DOMContentLoaded', initializeRatingBars);
-// Also initialize immediately in case DOM is already loaded
 initializeRatingBars();
-
-// ========================================================================
-// Filter State Tracking - Track all chip selections
-// ========================================================================
-const filterState = {
-  min_rating: null,
-  min_a_plus_pct: null,
-  no_conflict: false,
-  department: null,
-  credits: null,
-  max_workload: null,
-};
-
-// ========================================================================
-// Chip Click Handler - Update filter state from chip interactions
-// ========================================================================
-document.querySelectorAll('.chip').forEach(chip => {
-  chip.addEventListener('click', function(e) {
-    e.preventDefault();
-    
-    const text = this.textContent.trim();
-    const filterType = this.dataset.filterType || '';
-    const filterValue = this.dataset.filterValue || '';
-    
-    // Toggle visual state
-    if (this.hasAttribute('data-selected')) {
-      this.removeAttribute('data-selected');
-    } else {
-      this.setAttribute('data-selected', 'true');
-    }
-    
-    // Track filter values based on filter type
-    const isSelected = this.hasAttribute('data-selected');
-    
-    switch(filterType) {
-      case 'rating':
-        filterState.min_rating = isSelected ? parseFloat(filterValue) : null;
-        break;
-      case 'aplus':
-        filterState.min_a_plus_pct = isSelected ? parseInt(filterValue) : null;
-        break;
-      case 'workload':
-        filterState.max_workload = isSelected ? parseFloat(filterValue) : null;
-        break;
-      case 'department':
-        filterState.department = isSelected ? filterValue : null;
-        break;
-      case 'credits':
-        filterState.credits = isSelected ? filterValue : null;
-        break;
-    }
-    
-    console.log('Filter state updated:', filterState);
-  });
-});
-
-// ========================================================================
-// Form Submission Handler - Capture and submit all filter values
-// ========================================================================
-document.getElementById('search-form').addEventListener('submit', function(e) {
-  // Capture selected time slots from TimeSlotGrid
-  const selectedSlots = tsg.getSelected ? tsg.getSelected() : [];
-  const slotsStr = selectedSlots
-    .flatMap(slot => {
-      // Convert {d: 1, p: [2,3,4]} to ["1_2", "1_3", "1_4"]
-      return (slot.p || [slot.p]).map(period => `${slot.d}_${period}`);
-    })
-    .join(',');
-
-  // Populate all hidden inputs with current filter state
-  document.getElementById('selected_slots_input').value = slotsStr;
-  document.getElementById('min_rating_input').value = filterState.min_rating || '';
-  document.getElementById('min_a_plus_pct_input').value = filterState.min_a_plus_pct || '';
-  document.getElementById('no_conflict_input').value = filterState.no_conflict ? 'on' : '';
-  document.getElementById('department_input').value = filterState.department || '';
-  document.getElementById('credits_input').value = filterState.credits || '';
-  document.getElementById('max_workload_input').value = filterState.max_workload || '';
-
-  console.log('Form submitted with filters:', {
-    selected_slots: slotsStr,
-    min_rating: filterState.min_rating,
-    min_a_plus_pct: filterState.min_a_plus_pct,
-    no_conflict: filterState.no_conflict,
-    department: filterState.department,
-    credits: filterState.credits,
-    max_workload: filterState.max_workload
-  });
-
-  // Form will submit with all hidden inputs populated
-});
 </script>
 {% endblock %}
