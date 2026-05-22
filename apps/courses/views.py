@@ -849,6 +849,65 @@ def _filter_by_rating_inclusive(courses, min_rating: float):
     return result
 
 
+_SORT_LABELS: dict[str, str] = {
+    "rating": "綜合評分 ↓",
+    "enrolled": "修課人數 ↓",
+    "aplus": "A+ 率 ↓",
+    "code": "課號 ↑",
+}
+
+
+def _q_filter(courses, query: str):
+    """Case-insensitive substring match across name / code / teacher fields.
+
+    Composes with the chip / grid / rating filters by being applied
+    BEFORE them — the user expects "資料結構" to narrow the catalog
+    down to a few rows that subsequent filters can refine.
+    """
+    needle = query.strip().lower()
+    if not needle:
+        return list(courses)
+    matched = []
+    for c in courses:
+        teacher_name = (c.teacher.name if c.teacher else "") or ""
+        teacher_dept = (c.teacher.department if c.teacher else "") or ""
+        haystack = " ".join([
+            (c.name or "").lower(),
+            (c.code or "").lower(),
+            teacher_name.lower(),
+            teacher_dept.lower(),
+        ])
+        if needle in haystack:
+            matched.append(c)
+    return matched
+
+
+def _sort_results(courses, sort_key: str, stats: dict) -> list:
+    """Apply the user-selected sort to the filtered result list.
+
+    ``stats`` is the per-code ``{capacity, enrolled}`` dict produced by
+    :func:`_annotated_courses_with_stats`. Sort happens before pagination
+    so the order is stable across pages.
+
+    Defaults to descending rating; falls back to descending rating for
+    any unrecognised key so a stale bookmark doesn't 500.
+    """
+    if sort_key == "enrolled":
+        return sorted(
+            courses,
+            key=lambda c: -stats.get(c.code, {}).get("enrolled", 0),
+        )
+    if sort_key == "aplus":
+        def _aplus(c):
+            dist = c.get_grade_dist()
+            return -(getattr(dist, "a_plus_pct", 0) or 0) if dist else 0
+        return sorted(courses, key=_aplus)
+    if sort_key == "code":
+        return sorted(courses, key=lambda c: c.code or "")
+    # Default: rating descending.
+    return sorted(courses, key=lambda c: -(c.get_avg_rating() or 0.0))
+
+
 class SearchView(BaseCourseView):
     """UC-1: course search with TimeSlot Grid + filters."""
     template_name = "courses/search.html"
@@ -876,11 +935,15 @@ class SearchView(BaseCourseView):
         student_domain_obj = self._get_student_domain()
 
         # STEP 3: Extract filter params from request.GET.
+        q = self.request.GET.get('q', '').strip()
         min_rating = self.request.GET.get('min_rating')
         min_a_plus_pct = self.request.GET.get('min_a_plus_pct')
         selected_department = self.request.GET.get('department')
         selected_credits = self.request.GET.get('credits')
         max_workload = self.request.GET.get('max_workload')
+        sort_key = self.request.GET.get('sort', 'rating')
+        if sort_key not in _SORT_LABELS:
+            sort_key = 'rating'
 
         # Parse time slot grid selection from request (format: "1_3,2_5").
         selected_slots_str = self.request.GET.get('selected_slots', '')
@@ -947,8 +1010,13 @@ class SearchView(BaseCourseView):
             extras=extras,
         )
 
+        # STEP 5a: Free-text query narrows the catalog FIRST so the
+        # chip / grid / rating filters compose on top of the keyword
+        # subset. Empty ``q`` is a no-op pass-through.
+        course_pool = _q_filter(all_courses, q) if q else all_courses
+
         facade = SearchFacade(strategies=strategies)
-        results = facade.search(all_courses, search_context)
+        results = facade.search(course_pool, search_context)
 
         # STEP 6: Department + rating filters live here, not in the
         # strategy chain. ``DepartmentFilter`` only knows the legacy
@@ -966,6 +1034,10 @@ class SearchView(BaseCourseView):
                 threshold = 0.0
             if threshold > 0:
                 results = _filter_by_rating_inclusive(results, threshold)
+
+        # STEP 6a: Sort the filtered list before pagination so the
+        # ordering is stable across pages.
+        results = _sort_results(results, sort_key, course_stats)
 
         # STEP 7: Paginate the filtered result list. Build cards only
         # for the current page so the response stays small even when
@@ -994,6 +1066,13 @@ class SearchView(BaseCourseView):
         context['paginator'] = paginator
         context['page_querystring'] = querystring
         context['student'] = student_domain_obj
+        context['q'] = q
+        context['sort_key'] = sort_key
+        context['sort_label'] = _SORT_LABELS[sort_key]
+        context['sort_options'] = [
+            {'value': key, 'label': label, 'selected': key == sort_key}
+            for key, label in _SORT_LABELS.items()
+        ]
 
         # Pass enrolled courses to template (both domain objects and JSON)
         enrolled_list = student_domain_obj.enrolled_courses if student_domain_obj else []
