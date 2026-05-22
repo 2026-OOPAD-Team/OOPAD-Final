@@ -19,10 +19,12 @@
         <div class="flex items-center gap-2 mb-1">
           <span class="text-xs font-mono" style="color: var(--text-muted)">{{ course.code }}</span>
           <span class="badge">{{ course.category_label }}</span>
-          {# Only show the A+ pill when a real GradeDistributionRecord
-             exists. ``course.get_grade_dist`` from the domain layer
-             always returns a default-zero dataclass which is truthy,
-             so an empty record set used to surface as "A+ 0%". #}
+          {% comment %}
+          Only show the A+ pill when a real GradeDistributionRecord
+          exists. course.get_grade_dist from the domain layer always
+          returns a default-zero dataclass which is truthy, so an
+          empty record set used to surface as "A+ 0%".
+          {% endcomment %}
           {% if latest_grade and latest_grade.a_plus_pct > 0 %}
           <span class="badge badge-aplus">A+ {{ latest_grade.a_plus_pct }}%</span>
           {% endif %}
@@ -43,10 +45,12 @@
           <p class="text-xs mt-1" style="color: var(--text-muted)">綜合評分 · {{ review_count }} 則評價</p>
         </div>
         <div class="flex items-center gap-2">
-          {# 加入候選 deep-links into PlannerView with the slot=… query
-             string the view already consumes (see ``PlannerView.get_context_data``
-             ``slot_request_pairs`` loop). The course lands in bucket ``g1``
-             of the candidate pool the next time the student opens /planner/. #}
+          {% comment %}
+          加入候選 deep-links into PlannerView with the slot=... query
+          string the view already consumes (see PlannerView.get_context_data
+          slot_request_pairs loop). The course lands in bucket g1 of the
+          candidate pool the next time the student opens /planner/.
+          {% endcomment %}
           <a href="{% url 'planner:planner' %}?slot=g1:{{ course.code }}"
              class="btn btn-secondary btn-sm">加入候選</a>
           <button type="button" id="open-petition-btn" class="btn btn-secondary btn-sm">生成加簽信</button>
@@ -161,11 +165,13 @@
 {% block extra_scripts %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="{% static 'js/petition.js' %}"></script>
-{# Petition config rendered via Django's ``json_script`` filter — it
-   HTML-escapes the JSON safely for ``<script type="application/json">``.
-   The previous ``escapejs`` implementation was wrong: ``escapejs`` is
-   for JS-string contexts, not JSON, and could produce invalid JSON for
-   strings containing backslash or curly braces. #}
+{% comment %}
+Petition config rendered via Django's json_script filter — it
+HTML-escapes the JSON safely for <script type="application/json">.
+The previous escapejs implementation was wrong: escapejs is for
+JS-string contexts, not JSON, and could produce invalid JSON for
+strings containing backslash or curly braces.
+{% endcomment %}
 {{ petition_config|json_script:"petition-config" }}
 <script>
 document.getElementById('back-icon').innerHTML = window.icon('chevLeft','w-3.5 h-3.5');
