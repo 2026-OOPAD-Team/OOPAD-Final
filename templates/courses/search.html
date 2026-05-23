@@ -236,8 +236,22 @@
 <script src="{% static 'js/timeslot-grid.js' %}"></script>
 <script src="{% static 'js/search-filters.js' %}"></script>
 <script>
-document.getElementById('search-icon').innerHTML = window.icon('search','w-4 h-4');
-document.getElementById('search-sparkle').innerHTML = window.icon('sparkle','w-4 h-4');
+(function () {
+  function paintIcons() {
+    if (typeof window.icon !== 'function') return;
+    [['search-icon', 'search'], ['search-sparkle', 'sparkle']].forEach(function (p) {
+      var n = document.getElementById(p[0]);
+      if (n) n.innerHTML = window.icon(p[1], 'w-4 h-4');
+    });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', paintIcons);
+  } else {
+    paintIcons();
+  }
+})();
+</script>
+<script>
 
 // Initialize TimeSlotGrid with enrolled courses
 let enrolledCoursesData = [];

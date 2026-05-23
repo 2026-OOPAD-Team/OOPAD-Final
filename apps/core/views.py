@@ -4,7 +4,6 @@ from __future__ import annotations
 import sys
 from datetime import UTC
 
-from django.conf import settings
 from django.contrib.auth import authenticate, login, logout
 from django.http import HttpResponseRedirect
 from django.urls import reverse
@@ -22,18 +21,25 @@ def resolve_authenticated_student(request) -> StudentRecord | None:
        ``StudentRecord.student_id == request.user.username``
        (the login form ties the two together — see
        ``seed_data._seed_users``).
-    2. Otherwise, in DEBUG mode or under pytest, fall back to the first
-       seeded student so demos / fixture-style integration tests keep
-       rendering useful data without forcing every test through
-       ``force_login``.
-    3. In production (``DEBUG=False``, no pytest), return ``None``. The
-       caller is then expected to either render an empty / guest state
-       or redirect to the login page — *never* leak the first student's
-       data to an anonymous visitor.
+    2. Otherwise, under pytest, fall back to the first seeded student
+       so fixture-style integration tests keep rendering useful data
+       without forcing every test through ``force_login``.
+    3. Any other context (development server, production) returns
+       ``None``. The caller is then expected to either render an empty
+       / guest state or redirect to the login page — *never* leak the
+       first student's data to an anonymous visitor.
 
     Centralised here so graduation / reviews / planner / personalization
     all agree on one rule. Previously each app re-implemented it; some
     silently leaked PII because they skipped the auth check entirely.
+
+    The DEBUG-mode fallback was removed: in prod ``DEBUG=False`` so the
+    fallback never fired, but if any deployment ever flipped
+    ``DJANGO_DEBUG=true`` (or the dev server ran with DEBUG=True) the
+    first seeded student would surface to anonymous visitors, with the
+    nav still showing 「登入」. The dissonance was confusing and the
+    leak was real — pytest is the only context where the test-mode
+    fallback genuinely helps.
     """
     user = getattr(request, "user", None)
     if user is not None and user.is_authenticated:
@@ -42,7 +48,8 @@ def resolve_authenticated_student(request) -> StudentRecord | None:
         except StudentRecord.DoesNotExist:
             pass
 
-    if settings.DEBUG or "pytest" in sys.modules:
+    # Test-only fallback. Production / dev never reaches here.
+    if "pytest" in sys.modules:
         return StudentRecord.objects.order_by("id").first()
 
     return None

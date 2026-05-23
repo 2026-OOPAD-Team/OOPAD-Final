@@ -11,10 +11,20 @@
   </a>
 </nav>
 <script>
-  [['t-search','search'],['t-planner','cal'],['t-set','user']].forEach(([id,ic]) => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    const span = el.querySelector('span');
-    if (span) span.innerHTML = window.icon(ic,'w-6 h-6');
-  });
+(function () {
+  function paint() {
+    if (typeof window.icon !== 'function') return;
+    [['t-search','search'],['t-planner','cal'],['t-set','user']].forEach(function (pair) {
+      var el = document.getElementById(pair[0]);
+      if (!el) return;
+      var span = el.querySelector('span');
+      if (span) span.innerHTML = window.icon(pair[1],'w-6 h-6');
+    });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', paint);
+  } else {
+    paint();
+  }
+})();
 </script>

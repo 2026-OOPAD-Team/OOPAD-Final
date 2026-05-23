@@ -174,11 +174,26 @@ strings containing backslash or curly braces.
 {% endcomment %}
 {{ petition_config|json_script:"petition-config" }}
 <script>
-document.getElementById('back-icon').innerHTML = window.icon('chevLeft','w-3.5 h-3.5');
-document.getElementById('cal-icon').innerHTML = window.icon('cal','w-4 h-4');
-document.getElementById('user-icon').innerHTML = window.icon('user','w-4 h-4');
-const plusIcon = document.getElementById('plus-icon');
-if (plusIcon) plusIcon.innerHTML = window.icon('plus','w-4 h-4');
+(function () {
+  function paintIcons() {
+    if (typeof window.icon !== 'function') return;
+    var pairs = [
+      ['back-icon', 'chevLeft', 'w-3.5 h-3.5'],
+      ['cal-icon', 'cal', 'w-4 h-4'],
+      ['user-icon', 'user', 'w-4 h-4'],
+      ['plus-icon', 'plus', 'w-4 h-4'],
+    ];
+    pairs.forEach(function (p) {
+      var n = document.getElementById(p[0]);
+      if (n) n.innerHTML = window.icon(p[1], p[2]);
+    });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', paintIcons);
+  } else {
+    paintIcons();
+  }
+})();
 
 // Reviews are rendered server-side from ReviewRecord via review_view_models
 // (see the for-loop in the template above). The previous client-side

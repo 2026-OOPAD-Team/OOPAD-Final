@@ -11,6 +11,17 @@
     <span class="text-xs font-mono" style="color: var(--text-muted)">N3 · UC-9</span>
   </div>
   <p class="text-sm mb-4" style="color: var(--text-muted)">把每一門課拖到合適的學期；先修課以細線連接相依關係。</p>
+  {% if available is False %}
+  <div class="app-card p-6 text-center" style="border: 1px dashed var(--border-strong);">
+    <p class="text-[15px] font-semibold mb-2">請先登入以使用未來預排</p>
+    <p class="text-[13px]" style="color: var(--text-muted);">
+      未來預排會根據你的學籍、已修課程與畢業需求推薦下一學期該排哪幾門課。
+    </p>
+    <div class="mt-4">
+      <a class="btn btn-primary btn-sm" href="{% url 'core:login' %}?next={{ request.path }}">前往登入</a>
+    </div>
+  </div>
+  {% else %}
 
   <div class="flex items-center justify-between mb-4">
     <div class="flex items-center gap-4 text-[13px] flex-wrap">
@@ -36,12 +47,14 @@
       {% endif %}
     </div>
     <div class="flex items-center gap-2">
-      {# 匯入歷年成績、檢查先修、儲存預排 are presentational placeholders —
-         the cross-semester planning persistence layer is part of the
-         post-graduate roadmap and not part of UC-9's MVP scope. We keep
-         the chips visible so the page composition matches the original
-         spec mock, but render them as passive labels so the page no
-         longer ships clickable controls that do nothing. #}
+      {% comment %}
+      匯入歷年成績、檢查先修、儲存預排 are presentational placeholders —
+      the cross-semester planning persistence layer is part of the
+      post-graduate roadmap and not part of UC-9's MVP scope. We keep
+      the chips visible so the page composition matches the original
+      spec mock, but render them as passive labels so the page no
+      longer ships clickable controls that do nothing.
+      {% endcomment %}
       <span class="btn btn-secondary btn-sm" style="pointer-events: none; opacity: .55; cursor: default;">匯入歷年成績（尚未開放）</span>
       <a href="{% url 'graduation:dashboard' %}" class="btn btn-secondary btn-sm">檢查先修 →</a>
       <span class="btn btn-primary btn-sm" style="pointer-events: none; opacity: .55; cursor: default;">儲存預排（尚未開放）</span>
@@ -69,6 +82,7 @@
     <p class="text-xs text-[var(--text-muted)] mt-1">這些是系統為您推薦的未來課程，可以拖曳到上方的學期中。</p>
   </div>
   <div id="predictions" class="flex flex-wrap gap-2.5 p-4 bg-[var(--bg-subtle)] rounded-lg border border-[var(--border)]" ondragover="dragOver(event)" ondrop="drop(event)"></div>
+  {% endif %}
 
 </div>
 {% endblock %}

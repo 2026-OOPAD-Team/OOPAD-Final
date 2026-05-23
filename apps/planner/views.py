@@ -744,15 +744,30 @@ class FuturePlannerView(MobileAwareView):
         context = super().get_context_data(**kwargs)
         student_record = _resolve_student_record(self.request)
         if student_record is None:
-            # Anonymous demo fallback: pick the first student in the DB so
-            # the page has something to render. If the DB is empty, build
-            # a non-persisted stub.
-            student_record = StudentRecord.objects.first() or StudentRecord(
-                student_id="DEMO001",
-                name="訪客",
-                department="CSIE",
-                grade=1,
-            )
+            # Anonymous visitor: render an empty-state instead of leaking
+            # a real student's planned semesters. The previous demo
+            # fallback picked the first student in the DB, but the nav
+            # already says 「登入」 in that branch (per the auth guard
+            # in templates/components/_nav.html) and the dissonance was
+            # confusing on prod.
+            context["available"] = False
+            context["credit_summary"] = {
+                "total_earned": 0,
+                "total_required": 0,
+                "categories": [],
+            }
+            context["planner_payload"] = json.dumps({
+                "available": False,
+                "semesters": [
+                    "大一上", "大一下", "大二上", "大二下",
+                    "大三上", "大三下", "大四上", "大四下",
+                ],
+                "predictions": [],
+                "current_plan": {str(i): [] for i in range(8)},
+                "credit_summary": context["credit_summary"],
+            }, ensure_ascii=False)
+            return context
+        context["available"] = True
 
         planner = build_future_planner_for_student(student_record)
 

@@ -61,18 +61,30 @@ class TestFuturePlannerView:
         assert "CS101" in codes, "CS101 應該出現在建議名單中"
         assert "CS999" not in codes, "已修課程 (CS999) 不應該出現在建議名單中"
 
-    def test_visitor_fallback(self, client):
-        """測試在沒有學生登入的情況下，是否有訪客保底機制。"""
-        # 刪除所有學生
+    def test_visitor_empty_state(self, client):
+        """When no student record resolves, the page renders an empty
+        state instead of leaking the first student's plan.
+
+        Previously the view fell back to ``StudentRecord.objects.first()``
+        whenever ``resolve_authenticated_student`` returned ``None``. On
+        prod this meant anonymous visitors saw the first seeded student's
+        semesters while the nav still said 「登入」 — a confusing leak.
+        The view now emits ``available: False`` and the template renders
+        a "please log in" card.
+        """
+        # No students in DB → resolve helper returns None.
         StudentRecord.objects.all().delete()
         response = client.get(self.url)
         assert response.status_code == 200
 
-        # 訪客模式下 payload 應仍可用且顯示訪客相關內容 (或不崩潰)
         payload = json.loads(response.context["planner_payload"])
-        assert payload["available"] is True
-        # 檢查是否有預設推薦
-        assert len(payload["predictions"]) > 0
+        assert payload["available"] is False
+        assert payload["predictions"] == []
+        # Empty per-semester buckets still present so the JS can iterate.
+        assert all(v == [] for v in payload["current_plan"].values())
+        # Login CTA renders on the empty state.
+        body = response.content.decode("utf-8")
+        assert "請先登入以使用未來預排" in body
 
     def test_recommendations_carry_reason_string(self, client):
         """Every prediction chip exposes a non-empty ``reason`` so the
