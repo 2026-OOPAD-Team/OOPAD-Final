@@ -38,12 +38,14 @@
 
   <div class="flex items-center justify-between mb-3">
     <div class="flex items-center gap-1">
-      {# UC-5 memento undo / redo is stored on the server via
-         ``TimetableVersionRecord`` (see ``apps.planner.services.load_planner_versions``);
-         in-browser shortcuts to mutate the stack are not part of the
-         demo MVP. Buttons stay visually present so the page header
-         matches the spec mock, but are disabled and labelled so they
-         can't be mistaken for working controls. #}
+      {% comment %}
+      UC-5 memento undo / redo is stored on the server via
+      ``TimetableVersionRecord`` (see ``apps.planner.services.load_planner_versions``);
+      in-browser shortcuts to mutate the stack are not part of the
+      demo MVP. Buttons stay visually present so the page header
+      matches the spec mock, but are disabled and labelled so they
+      can't be mistaken for working controls.
+      {% endcomment %}
       <button type="button" class="btn btn-secondary btn-sm" id="undo-btn" disabled aria-disabled="true" title="尚未開放：UC-5 在介面層的 Undo 仍規劃中">
         Undo
         <span class="kbd ml-2">⌘</span><span class="kbd">Z</span>
@@ -76,9 +78,11 @@
         <div class="flex items-baseline justify-between px-2 pb-2 mb-1"
              style="border-bottom: 1px solid var(--border)">
           <p class="text-[13px] font-semibold">編輯歷史</p>
-          {# 清除 = wipe the memento stack; persistence is server-side
-             (see TimetableVersionRecord), so a browser-only "clear" would
-             desync from the DB. Hidden until a real clear endpoint lands. #}
+          {% comment %}
+          清除 = wipe the memento stack; persistence is server-side
+          (see TimetableVersionRecord), so a browser-only "clear" would
+          desync from the DB. Hidden until a real clear endpoint lands.
+          {% endcomment %}
           <span class="text-[11px]" style="color: var(--text-soft)" title="尚未開放：清除歷史會由後端版本管理流程處理">—</span>
         </div>
         <div id="hist"></div>

@@ -342,11 +342,13 @@
                 {{ review.body }}
               </p>
 
-              {# 有幫助 / 回應 / 檢舉 require a moderation backend (ReviewHelpfulVote,
-                 ReviewReport, ReviewReply models) that's tracked as future work.
-                 Surface the helpful count as a passive label so the data is still
-                 visible, but drop the click affordance so teachers can't tap a
-                 silent no-op. #}
+              {% comment %}
+              有幫助 / 回應 / 檢舉 require a moderation backend (ReviewHelpfulVote,
+              ReviewReport, ReviewReply models) that's tracked as future work.
+              Surface the helpful count as a passive label so the data is still
+              visible, but drop the click affordance so teachers can't tap a
+              silent no-op.
+              {% endcomment %}
               <div class="flex items-center gap-3 mt-3 text-[11px]" style="color: var(--text-muted);">
                 <span>👍 有幫助 · {{ review.helpful }}</span>
               </div>
@@ -438,7 +440,18 @@
 
 {% block extra_scripts %}
 <script>
-document.getElementById('back-icon').innerHTML = window.icon('chevLeft','w-3 h-3');
+(function () {
+  function paintBack() {
+    if (typeof window.icon !== 'function') return;
+    var back = document.getElementById('back-icon');
+    if (back) back.innerHTML = window.icon('chevLeft','w-3 h-3');
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', paintBack);
+  } else {
+    paintBack();
+  }
+})();
 
 const toggleTermsButton = document.getElementById('toggle-terms');
 let termsExpanded = false;

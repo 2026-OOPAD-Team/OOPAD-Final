@@ -157,13 +157,15 @@
         <input type="checkbox" name="channels" value="course_page"/>同步至課程網頁
       </label>
       <div class="ml-auto flex gap-2">
-        {# 預覽通知卡片 + 排程發布 are presentational placeholders — the
-           announcement-card preview UI and the scheduled-publish flow
-           are tracked as future work and live outside this MVP. The
-           發布並推播 submit button is the real path; it fires the
-           SyllabusUpdate Subject → DjangoAnnouncementObserver chain
-           that persists a SyllabusAnnouncementRecord and surfaces it on
-           the /notifications/ page. #}
+        {% comment %}
+        預覽通知卡片 + 排程發布 are presentational placeholders — the
+        announcement-card preview UI and the scheduled-publish flow
+        are tracked as future work and live outside this MVP. The
+        發布並推播 submit button is the real path; it fires the
+        SyllabusUpdate Subject → DjangoAnnouncementObserver chain
+        that persists a SyllabusAnnouncementRecord and surfaces it on
+        the /notifications/ page.
+        {% endcomment %}
         <button type="button" class="btn btn-ghost" disabled aria-disabled="true" title="尚未開放" style="opacity: .55; cursor: default;">預覽通知卡片</button>
         <button type="button" class="btn btn-secondary" disabled aria-disabled="true" title="尚未開放" style="opacity: .55; cursor: default;">排程發布</button>
         <button class="btn btn-primary" type="submit" name="action" value="publish">發布並推播</button>

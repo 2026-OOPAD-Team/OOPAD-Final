@@ -157,10 +157,20 @@
 
 {% block extra_scripts %}
 <script>
-const ctaArrow = document.getElementById('cta-arrow');
-const progArrow = document.getElementById('prog-arrow');
-if (ctaArrow) ctaArrow.innerHTML = window.icon('arrowR','w-4 h-4');
-if (progArrow) progArrow.innerHTML = window.icon('chevRight','w-4 h-4');
+(function () {
+  function paintArrows() {
+    if (typeof window.icon !== 'function') return;
+    var ctaArrow = document.getElementById('cta-arrow');
+    var progArrow = document.getElementById('prog-arrow');
+    if (ctaArrow) ctaArrow.innerHTML = window.icon('arrowR','w-4 h-4');
+    if (progArrow) progArrow.innerHTML = window.icon('chevRight','w-4 h-4');
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', paintArrows);
+  } else {
+    paintArrows();
+  }
+})();
 document.querySelectorAll('[data-progress-width]').forEach((bar) => {
   bar.style.width = `${bar.dataset.progressWidth}%`;
   bar.style.background = bar.dataset.progressColor;

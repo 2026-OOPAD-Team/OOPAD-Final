@@ -21,7 +21,18 @@
   <button class="btn btn-ghost btn-sm" id="bell-btn" aria-label="通知"></button>
 </header>
 <script>
-  document.getElementById('bell-btn').innerHTML = window.icon('bell','w-5 h-5');
+(function () {
+  function paint() {
+    if (typeof window.icon !== 'function') return;
+    var bell = document.getElementById('bell-btn');
+    if (bell) bell.innerHTML = window.icon('bell','w-5 h-5');
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', paint);
+  } else {
+    paint();
+  }
+})();
 </script>
 
 <main style="padding: 14px 14px 80px;">

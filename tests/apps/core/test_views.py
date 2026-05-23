@@ -144,6 +144,67 @@ def _extract_nav(html: str) -> str:
     return html[start:end + len("</header>")]
 
 
+def test_anonymous_returns_none_when_pytest_sentinel_absent(
+    _two_students, monkeypatch,
+) -> None:
+    """Bug 3 regression: dropping the DEBUG branch means the only
+    fallback context is pytest.
+
+    Even with ``settings.DEBUG = True`` (which used to trigger the
+    fallback), an anonymous request resolves to ``None`` once the
+    pytest sentinel is removed from ``sys.modules``. The pytest module
+    is the only context where the test-mode fallback should still fire
+    — never DEBUG.
+    """
+    # Pretend we're not running under pytest by removing the sentinel.
+    # The fallback's guard is ``"pytest" in sys.modules``; with that
+    # cleared, the helper must return None for an anonymous request.
+    monkeypatch.delitem(sys.modules, "pytest", raising=False)
+    req = RequestFactory().get("/")
+    req.user = AnonymousUser()
+    assert resolve_authenticated_student(req) is None
+
+
+@pytest.mark.django_db
+def test_anonymous_future_planner_renders_empty_state(monkeypatch) -> None:
+    """Bug 3 — anonymous visitor to ``/planner/future/`` should see an
+    empty / "請先登入" state, not the first seeded student's plan.
+
+    Even when the DB has a student row, an anonymous request that
+    bypasses the pytest fallback must NOT leak that student's data
+    onto the future planner page. We patch the helper to behave like
+    prod (no pytest fallback) and assert the page renders the login CTA.
+    """
+    StudentRecord.objects.create(
+        student_id="leak-canary", name="Should Not Appear",
+        department="CSIE", grade=2,
+    )
+
+    from apps.core import views as core_views
+    from apps.planner import views as planner_views
+
+    def _prod_like_resolve(request):
+        # Mirror the prod-time codepath: authenticated user → match,
+        # otherwise None. Anonymous client here means None.
+        user = getattr(request, "user", None)
+        if user is not None and user.is_authenticated:
+            try:
+                return StudentRecord.objects.get(student_id=user.username)
+            except StudentRecord.DoesNotExist:
+                return None
+        return None
+
+    monkeypatch.setattr(core_views, "resolve_authenticated_student", _prod_like_resolve)
+    monkeypatch.setattr(planner_views, "_resolve_student_record", _prod_like_resolve)
+
+    client = Client()
+    response = client.get(reverse("planner:future"))
+    assert response.status_code == 200
+    body = response.content.decode("utf-8")
+    assert "請先登入以使用未來預排" in body
+    assert "Should Not Appear" not in body
+
+
 @pytest.mark.django_db
 def test_anonymous_home_does_not_leak_user_name_in_nav() -> None:
     """Anonymous GET of "/" must:

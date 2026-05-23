@@ -37,10 +37,28 @@
 
 {% block extra_scripts %}
 <script>
-document.getElementById('search-i').innerHTML = window.icon('search','w-4 h-4');
-document.getElementById('filter-i').innerHTML = window.icon('filter','w-4 h-4');
-document.getElementById('cal-i').innerHTML = window.icon('cal','w-5 h-5');
-document.getElementById('chev').innerHTML = window.icon('chevRight','w-4 h-4');
+(function () {
+  function paintIcons() {
+    if (typeof window.icon !== 'function') return;
+    var pairs = [
+      ['search-i', 'search', 'w-4 h-4'],
+      ['filter-i', 'filter', 'w-4 h-4'],
+      ['cal-i', 'cal', 'w-5 h-5'],
+      ['chev', 'chevRight', 'w-4 h-4'],
+    ];
+    pairs.forEach(function (p) {
+      var n = document.getElementById(p[0]);
+      if (n) n.innerHTML = window.icon(p[1], p[2]);
+    });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', paintIcons);
+  } else {
+    paintIcons();
+  }
+})();
+</script>
+<script>
 
 const list = MOCK.courses.filter(c => !MOCK.enrolled.includes(c.id)).slice(0,8);
 document.getElementById('results').innerHTML = list.map((c,i) => {

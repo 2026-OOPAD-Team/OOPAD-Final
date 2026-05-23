@@ -44,8 +44,22 @@
 {% endblock %}
 {% block extra_scripts %}
 <script>
-document.getElementById('go-i').innerHTML = window.icon('sparkle','w-4 h-4');
-document.getElementById('sp-i').innerHTML = window.icon('sparkle','w-4 h-4');
+(function () {
+  function paintIcons() {
+    if (typeof window.icon !== 'function') return;
+    [['go-i', 'sparkle'], ['sp-i', 'sparkle']].forEach(function (p) {
+      var n = document.getElementById(p[0]);
+      if (n) n.innerHTML = window.icon(p[1], 'w-4 h-4');
+    });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', paintIcons);
+  } else {
+    paintIcons();
+  }
+})();
+</script>
+<script>
 
 function card(c) {
   const slots = MOCK_HELPERS.fmtSlots(c);
