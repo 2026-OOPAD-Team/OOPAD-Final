@@ -9,6 +9,11 @@ urlpatterns = [
     path("compare/", views.CompareView.as_view(), name="compare"),
     path("<str:version_id>/edit/", views.EditView.as_view(), name="edit"),
     path("future/", views.FuturePlannerView.as_view(), name="future"),
+    path(
+        "future/save/",
+        views.FuturePlanSaveView.as_view(),
+        name="future-save",
+    ),
     path("empty-slots/", views.EmptySlotsView.as_view(), name="empty-slots"),
     path("simulate/", views.SimulateView.as_view(), name="simulate"),
     path("<str:version_id>/email/", views.EmailView.as_view(), name="email"),

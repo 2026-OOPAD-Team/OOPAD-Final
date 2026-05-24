@@ -59,33 +59,34 @@ def test_edit_view_undo_redo_buttons_are_disabled(client) -> None:
     assert "disabled" in redo_chunk
 
 
-def test_future_planner_check_prereq_links_to_graduation_dashboard(
+def test_future_planner_check_prereq_button_wired_client_side(
     client,
 ) -> None:
-    """檢查先修 is the only future-planner header chip that maps to a
-    real shipped feature — the graduation dashboard already aggregates
-    prereq status per course. The link should point there rather than
-    being a dead button."""
+    """檢查先修 now runs a client-side dependency walk over the saved
+    plan (see ``static/js/future-planner.js`` :: ``window.checkPrereqs``).
+    The header button hands off to it via an onclick handler."""
     _seed_student_session(client)
     response = client.get("/planner/future/")
     html = response.content.decode("utf-8")
 
     assert response.status_code == 200
     assert "檢查先修" in html
-    # graduation:dashboard resolves to /graduation/
-    assert "/graduation/" in html
+    assert "window.checkPrereqs" in html
 
 
-def test_future_planner_unsupported_chips_are_passive(client) -> None:
-    """匯入歷年成績 / 儲存預排 don't have a backend yet, so they should
-    render as passive labels ("尚未開放") rather than clickable buttons."""
+def test_future_planner_save_button_wired_to_endpoint(client) -> None:
+    """儲存預排 is now a live button — clicking it force-flushes the
+    debounced save handler exposed by future-planner.js. The 匯入歷年
+    成績 chip stays passive (out of UC-9 scope)."""
     _seed_student_session(client)
     response = client.get("/planner/future/")
     html = response.content.decode("utf-8")
 
     assert "匯入歷年成績" in html
     assert "儲存預排" in html
-    # Passive labels carry the "尚未開放" suffix so students know not to
-    # expect a working control.
+    # The save chip is now an active <button> wired to savePlanNow.
+    assert "window.savePlanNow" in html
+    # 匯入歷年成績 stays passive.
     assert "匯入歷年成績（尚未開放）" in html
-    assert "儲存預排（尚未開放）" in html
+    # Endpoint URL is reachable from the template payload.
+    assert "/planner/future/save/" in html

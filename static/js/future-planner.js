@@ -1,190 +1,598 @@
-const payloadText = document.getElementById('planner-payload') ? document.getElementById('planner-payload').textContent : '{}';
-let payload = {};
-try {
-  payload = JSON.parse(payloadText);
-} catch (e) {
-  console.error("Invalid JSON payload", e);
-  payload = { semesters: [], predictions: [], current_plan: {} };
-}
+// UC-9 future planner.
+// ---------------------
+// Hydrates the canvas from <script id="planner-payload">, lets the
+// student drag recommendation chips into editable semester columns,
+// debounces an autosave to /planner/future/save/, and surfaces
+// prerequisite violations as red borders on offending course chips.
+//
+// State shape (kept in memory only):
+//
+//   {
+//     semesters: string[],
+//     plan: { "0": [ {code,name,credits,prereqs}, ... ], ... },
+//     editable: Set<string>,
+//     recommendations: [ {code,name,credits,category,reason,prereqs}, ... ],
+//   }
+//
+// Past / current semester columns and prediction chips already placed
+// somewhere on the canvas are stripped from the tray server-side.
 
-const categoryMap = { "必修": 0, "通識": 1, "必選": 2, "選修": 3 };
-const semestersData = payload.semesters || ['大一上', '大一下', '大二上', '大二下', '大三上', '大三下', '大四上', '大四下'];
-const currentPlan = payload.current_plan || {};
+(function () {
+  'use strict';
 
-const terms = semestersData.map((name, i) => {
-  const planForTerm = currentPlan[String(i)] || [];
-  const credits = planForTerm.reduce((acc, c) => acc + (c.credits || 0), 0);
-  
-  let status = 'planned';
-  if (i < 3) status = 'done';
-  else if (i === 3) status = 'current';
+  const payloadEl = document.getElementById('planner-payload');
+  let payload = {};
+  try {
+    payload = JSON.parse(payloadEl ? payloadEl.textContent : '{}');
+  } catch (e) {
+    console.error('UC-9: invalid planner payload', e);
+    payload = {};
+  }
 
-  return {
-    name: name,
-    credits: credits,
-    status: status,
-    cs: planForTerm.map(c => ({
-      n: c.name,
-      m: c.code,
-      c: categoryMap[c.category] !== undefined ? categoryMap[c.category] : 0,
-      anchor: c.code,
-      locked: false
-    }))
+  const SEMESTERS = payload.semesters || [
+    '大一上', '大一下', '大二上', '大二下',
+    '大三上', '大三下', '大四上', '大四下',
+  ];
+  const CATEGORY_CLASS = { '必修': 0, '通識': 1, '必選': 2, '選修': 3 };
+
+  const state = {
+    plan: {},
+    editable: new Set(payload.editable_keys || []),
+    recommendations: (payload.predictions || []).map(p => ({
+      code: p.code,
+      name: p.name,
+      credits: p.credits || 0,
+      category: p.category || '',
+      reason: p.reason || '',
+      is_required: !!p.is_required,
+      prereqs: p.prereqs || [],
+    })),
+    saveUrl: payload.save_url || '/planner/future/save/',
+    available: payload.available !== false,
   };
-});
 
-const html = terms.map(t => {
-  const statusBadge = t.status==='done' ? '<span class="badge" style="background:var(--success-500); color:#fff">已修</span>'
-    : t.status==='current' ? '<span class="badge" style="background:var(--primary-700); color:#fff">本學期</span>'
-    : '';
-  return `<div class="term-col">
-    <div class="term-head">
-      <div class="flex items-baseline justify-between">
-        <p class="text-[13px] font-semibold">${t.name}</p>
-        ${statusBadge}
-      </div>
-      <p class="text-[10.5px] mt-0.5" style="color: var(--text-muted); font-family: var(--font-mono);">${t.cs.length} 門 · ${t.credits} 學分</p>
-    </div>
-    <div class="term-body ${t.status==='done'?'term-done':''} ${t.status==='current'?'term-current':''}" ondragover="dragOver(event)" ondrop="drop(event)">
-      ${t.cs.map(c => `<div class="course-chip course-c${c.c} group" draggable="true" ondragstart="dragStart(event)" data-anchor="${c.anchor||''}" data-locked="${!!c.locked}">
-        <button class="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-red-500 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity z-10 hover:bg-red-600 shadow-sm" style="font-size: 10px;" onclick="removeCourse(event, this)">✕</button>
-        <span class="font-medium hover:underline cursor-pointer" onclick="goToReview('${c.m}')">${c.n}</span>
-        <span class="meta">${c.m}${c.locked?' · 🔒':''}</span>
-      </div>`).join('')}
-      <div style="border: 1.5px dashed var(--border-strong); border-radius: 6px; padding: 8px; text-align: center; font-size: 11px; color: var(--text-soft); margin-top: auto;">+ 拖入課程</div>
-    </div>
-  </div>`;
-}).join('');
-document.getElementById('terms').innerHTML = html;
+  // Seed plan from server snapshot. Server emits { "0": [{code,...}], ... }
+  // already including past/current real enrollment + any saved future
+  // entries we previously persisted, so we just clone it.
+  const seedPlan = payload.current_plan || {};
+  for (let i = 0; i < 8; i++) {
+    state.plan[String(i)] = (seedPlan[String(i)] || []).map(c => ({
+      code: c.code,
+      name: c.name,
+      credits: c.credits || 0,
+      category: c.category || '',
+      prereqs: c.prereqs || [],
+    }));
+  }
 
-function escapeHtml(value) {
-  // Predictions strings come from the server payload (course names,
-  // teacher names, reason labels); escape them before stitching into
-  // ``innerHTML`` so a stray "<" in a course title doesn't break the
-  // chip layout.
-  return String(value == null ? '' : value)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
+  // ------- helpers -----------------------------------------------------
 
-const predictionsHtml = (payload.predictions || []).map(c => {
-  const cat = categoryMap[c.category] !== undefined ? categoryMap[c.category] : 0;
-  const reason = c.reason ? `<span class="meta" style="color: var(--text-soft); font-size: 10px;">${escapeHtml(c.reason)}</span>` : '';
-  return `<div class="course-chip course-c${cat} group" style="width: 140px; background: var(--bg-elevated); border: 1px solid var(--border);" draggable="true" ondragstart="dragStart(event)" data-anchor="${escapeHtml(c.code)}">
-    <button class="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-red-500 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity z-10 hover:bg-red-600 shadow-sm" style="font-size: 10px;" onclick="removeCourse(event, this)">✕</button>
-    <span class="font-medium hover:underline cursor-pointer" onclick="goToReview('${escapeHtml(c.code)}')">${escapeHtml(c.name)}</span>
-    <span class="meta">${escapeHtml(c.code)} ${c.is_required ? '· 必修' : ''}</span>
-    ${reason}
-  </div>`;
-}).join('');
-document.getElementById('predictions').innerHTML = predictionsHtml;
+  function escapeHtml(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
 
-let draggedEl = null;
-window.dragStart = function(e) {
-  draggedEl = e.currentTarget;
-  e.dataTransfer.effectAllowed = 'move';
-  e.dataTransfer.setData('text/plain', e.currentTarget.dataset.anchor);
-};
-window.dragOver = function(e) {
-  e.preventDefault();
-};
-window.drop = function(e) {
-  e.preventDefault();
-  if (draggedEl) {
-    let container = e.currentTarget;
-    let placeholder = container.querySelector('div[style*="dashed"]');
-    if (placeholder) {
-      container.insertBefore(draggedEl, placeholder);
+  function isEditableSemester(idx) {
+    return state.editable.has(String(idx));
+  }
+
+  function getCsrfToken() {
+    // Django writes csrftoken to the cookie on first GET when {% csrf_token %}
+    // is rendered (the _nav.html include guarantees that on every page).
+    const match = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
+    return match ? decodeURIComponent(match[1]) : '';
+  }
+
+  function termStatus(idx) {
+    if (isEditableSemester(idx)) return 'planned';
+    // Anything not editable is either fully in the past or the current
+    // term. We pick "current" for the last non-editable slot so the
+    // badge matches what the page used to render hard-coded.
+    const editableList = Array.from(state.editable).map(Number).sort((a, b) => a - b);
+    const firstEditable = editableList.length ? editableList[0] : 8;
+    if (idx === firstEditable - 1) return 'current';
+    return 'done';
+  }
+
+  // ------- rendering ---------------------------------------------------
+
+  function renderColumns() {
+    const root = document.getElementById('terms');
+    if (!root) return;
+    const html = SEMESTERS.map((name, i) => {
+      const idxStr = String(i);
+      const courses = state.plan[idxStr] || [];
+      const credits = courses.reduce((acc, c) => acc + (c.credits || 0), 0);
+      const editable = isEditableSemester(i);
+      const status = termStatus(i);
+      const badge = status === 'done'
+        ? '<span class="badge" style="background:var(--success-500); color:#fff">已修</span>'
+        : status === 'current'
+          ? '<span class="badge" style="background:var(--primary-700); color:#fff">本學期</span>'
+          : '';
+
+      const chipsHtml = courses.map(c => {
+        const cls = CATEGORY_CLASS[c.category] !== undefined ? CATEGORY_CLASS[c.category] : 0;
+        const dragAttr = editable ? 'draggable="true"' : '';
+        const closeBtn = editable
+          ? `<button class="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-red-500 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity z-10 hover:bg-red-600 shadow-sm" style="font-size: 10px;" data-act="remove" data-code="${escapeHtml(c.code)}">✕</button>`
+          : '';
+        return `<div class="course-chip course-c${cls} group" ${dragAttr}
+          data-anchor="${escapeHtml(c.code)}"
+          data-code="${escapeHtml(c.code)}"
+          data-source="plan"
+          data-source-idx="${i}">
+          ${closeBtn}
+          <span class="font-medium hover:underline cursor-pointer" data-act="open" data-code="${escapeHtml(c.code)}">${escapeHtml(c.name)}</span>
+          <span class="meta">${escapeHtml(c.code)}${!editable ? ' · 🔒' : ''}</span>
+        </div>`;
+      }).join('');
+
+      const dropHint = editable
+        ? '<div class="future-drop-hint" style="border: 1.5px dashed var(--border-strong); border-radius: 6px; padding: 8px; text-align: center; font-size: 11px; color: var(--text-soft); margin-top: auto;">+ 拖入課程</div>'
+        : '';
+      const bodyClasses = ['term-body'];
+      if (status === 'done') bodyClasses.push('term-done');
+      if (status === 'current') bodyClasses.push('term-current');
+      const dropAttrs = editable ? 'data-drop="semester" data-idx="' + i + '"' : '';
+
+      return `<div class="term-col">
+        <div class="term-head">
+          <div class="flex items-baseline justify-between">
+            <p class="text-[13px] font-semibold">${escapeHtml(name)}</p>
+            ${badge}
+          </div>
+          <p class="text-[10.5px] mt-0.5" style="color: var(--text-muted); font-family: var(--font-mono);">${courses.length} 門 · ${credits} 學分</p>
+        </div>
+        <div class="${bodyClasses.join(' ')}" ${dropAttrs}>
+          ${chipsHtml}
+          ${dropHint}
+        </div>
+      </div>`;
+    }).join('');
+    root.innerHTML = html;
+  }
+
+  function renderTray() {
+    const tray = document.getElementById('predictions');
+    if (!tray) return;
+    if (!state.recommendations.length) {
+      tray.innerHTML = `<div class="text-[12px]" style="color: var(--text-muted); padding: 8px;">推薦清單目前沒有額外候選課程，已全部安排在學期內。</div>`;
+      return;
+    }
+    tray.innerHTML = state.recommendations.map(c => {
+      const cls = CATEGORY_CLASS[c.category] !== undefined ? CATEGORY_CLASS[c.category] : 0;
+      const reasonLine = c.reason
+        ? `<span class="meta" style="color: var(--text-soft); font-size: 10px;">${escapeHtml(c.reason)}</span>`
+        : '';
+      return `<div class="course-chip course-c${cls} group"
+        style="width: 140px; background: var(--bg-elevated); border: 1px solid var(--border);"
+        draggable="true"
+        data-anchor="${escapeHtml(c.code)}"
+        data-code="${escapeHtml(c.code)}"
+        data-source="tray">
+        <span class="font-medium hover:underline cursor-pointer" data-act="open" data-code="${escapeHtml(c.code)}">${escapeHtml(c.name)}</span>
+        <span class="meta">${escapeHtml(c.code)} ${c.is_required ? '· 必修' : ''}</span>
+        ${reasonLine}
+      </div>`;
+    }).join('');
+  }
+
+  function rerender() {
+    renderColumns();
+    renderTray();
+    drawLines();
+  }
+
+  // ------- drag/drop ---------------------------------------------------
+
+  let dragState = null;
+
+  function onDragStart(e) {
+    const chip = e.target.closest('.course-chip');
+    if (!chip) return;
+    const source = chip.dataset.source;
+    const code = chip.dataset.code;
+    if (!code) return;
+    if (source === 'plan') {
+      const idx = chip.dataset.sourceIdx;
+      if (!isEditableSemester(Number(idx))) {
+        e.preventDefault();
+        return;
+      }
+      dragState = { code, from: 'plan', fromIdx: idx };
     } else {
-      container.appendChild(draggedEl);
+      dragState = { code, from: 'tray' };
     }
-    drawLines();
-  }
-};
-
-window.removeCourse = function(e, btn) {
-  e.stopPropagation();
-  const chip = btn.closest('.course-chip');
-  if (chip) {
-    document.getElementById('predictions').appendChild(chip);
-    drawLines();
-  }
-};
-
-window.goToReview = function(code) {
-  window.open(`/reviews/${code}/`, '_blank');
-};
-
-function drawLines() {
-  const svg = document.getElementById('prereq-svg');
-  if (!svg) return;
-  const root = svg.parentElement.getBoundingClientRect();
-  svg.setAttribute('width', root.width);
-  svg.setAttribute('height', root.height);
-  
-  const termNodes = Array.from(document.querySelectorAll('.term-body'));
-  function getTermIndex(el) {
-    const termBody = el.closest('.term-body');
-    return termNodes.indexOf(termBody);
+    e.dataTransfer.effectAllowed = 'move';
+    try { e.dataTransfer.setData('text/plain', code); } catch (_) { /* noop */ }
   }
 
-  function pos(anchor, side='right') {
-    const el = document.querySelector(`#terms [data-anchor="${anchor}"]`);
-    if (!el) return null;
-    const r = el.getBoundingClientRect();
-    return { x: side==='right' ? r.right - root.left : r.left - root.left,
-             y: r.top + r.height/2 - root.top };
+  function onDragOver(e) {
+    if (!dragState) return;
+    const dropTarget = e.target.closest('[data-drop]');
+    if (!dropTarget) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
   }
-  
-  const pairs = [];
-  const allCourses = [];
-  Object.values(currentPlan).forEach(list => allCourses.push(...list));
-  (payload.predictions || []).forEach(c => allCourses.push(c));
-  
-  allCourses.forEach(c => {
-      if (c.prereqs && c.prereqs.length > 0) {
-          c.prereqs.forEach(pre => {
-              pairs.push([pre, c.code]);
-          });
+
+  function applyMove(toTarget /* {kind:'semester', idx} | {kind:'tray'} */) {
+    if (!dragState) return;
+    const code = dragState.code;
+
+    // Pull from source.
+    let course = null;
+    if (dragState.from === 'plan') {
+      const arr = state.plan[String(dragState.fromIdx)] || [];
+      const idx = arr.findIndex(c => c.code === code);
+      if (idx >= 0) {
+        course = arr.splice(idx, 1)[0];
       }
-  });
-
-  document.querySelectorAll('.prereq-warning').forEach(el => el.remove());
-
-  let svgHtml = '';
-  pairs.forEach(([a,b]) => {
-    const elA = document.querySelector(`#terms [data-anchor="${a}"]`);
-    const elB = document.querySelector(`#terms [data-anchor="${b}"]`);
-    if (!elA || !elB) return;
-    
-    const idxA = getTermIndex(elA);
-    const idxB = getTermIndex(elB);
-    
-    let color = 'var(--accent-500)';
-    if (idxA >= idxB) {
-      color = 'var(--danger-500, #ef4444)';
-      if (!elB.querySelector('.prereq-warning')) {
-        const warn = document.createElement('span');
-        warn.className = 'prereq-warning absolute -left-1.5 -top-1.5 w-4 h-4 bg-red-500 text-white rounded-full flex items-center justify-center text-[11px] font-bold shadow-sm z-10 cursor-help';
-        warn.title = '先修課尚未滿足或順序錯誤';
-        warn.innerText = '!';
-        elB.appendChild(warn);
+    } else if (dragState.from === 'tray') {
+      const idx = state.recommendations.findIndex(c => c.code === code);
+      if (idx >= 0) {
+        // Re-shape the recommendation entry to a plan entry; both
+        // shapes carry code/name/credits/prereqs but the recommendation
+        // has extra fields we don't persist.
+        const rec = state.recommendations.splice(idx, 1)[0];
+        course = {
+          code: rec.code,
+          name: rec.name,
+          credits: rec.credits,
+          category: rec.category,
+          prereqs: rec.prereqs || [],
+        };
       }
     }
-    
-    const A = pos(a, 'right');
-    const B = pos(b, 'left');
-    if (!A || !B) return;
-    
-    const dx = Math.abs(B.x - A.x) * 0.45;
-    svgHtml += `<path d="M ${A.x} ${A.y} C ${A.x+dx} ${A.y}, ${B.x-dx} ${B.y}, ${B.x} ${B.y}" stroke="${color}" stroke-width="1.5" fill="none" stroke-dasharray="3 3" opacity="0.85"/>`;
-    svgHtml += `<circle cx="${A.x}" cy="${A.y}" r="3" fill="${color}"/>`;
-    svgHtml += `<circle cx="${B.x}" cy="${B.y}" r="3" fill="${color}"/>`;
-  });
-  svg.innerHTML = svgHtml;
-}
+    if (!course) {
+      dragState = null;
+      return;
+    }
 
-requestAnimationFrame(drawLines);
+    // Push to destination.
+    if (toTarget.kind === 'semester') {
+      const destIdx = String(toTarget.idx);
+      if (!isEditableSemester(toTarget.idx)) {
+        // Drop on read-only column = revert.
+        revertDragSource(course);
+      } else {
+        state.plan[destIdx] = state.plan[destIdx] || [];
+        // Guard against duplicate inside the same column (rare — only
+        // possible if the user drags between two visible copies, which
+        // server-side dedupe prevents).
+        if (!state.plan[destIdx].some(c => c.code === course.code)) {
+          state.plan[destIdx].push(course);
+        } else {
+          revertDragSource(course);
+        }
+      }
+    } else if (toTarget.kind === 'tray') {
+      // Returning to the tray reconstructs a recommendation row from the
+      // course bag — we lost reason / is_required on the way out but
+      // both fields are decorative, so we recover them as best we can
+      // from the original recommendation payload.
+      const original = (payload.predictions || []).find(p => p.code === course.code);
+      state.recommendations.push({
+        code: course.code,
+        name: course.name,
+        credits: course.credits || 0,
+        category: course.category || '',
+        reason: original ? (original.reason || '') : '',
+        is_required: original ? !!original.is_required : false,
+        prereqs: course.prereqs || [],
+      });
+    }
+
+    dragState = null;
+    rerender();
+    queueSave();
+  }
+
+  function revertDragSource(course) {
+    // Used when the drop target was invalid; we already spliced the
+    // course out of its source, so re-insert it.
+    if (dragState.from === 'plan') {
+      const idx = String(dragState.fromIdx);
+      state.plan[idx] = state.plan[idx] || [];
+      state.plan[idx].push(course);
+    } else {
+      state.recommendations.push({
+        code: course.code,
+        name: course.name,
+        credits: course.credits || 0,
+        category: course.category || '',
+        reason: '',
+        is_required: false,
+        prereqs: course.prereqs || [],
+      });
+    }
+  }
+
+  function onDrop(e) {
+    if (!dragState) return;
+    const dropTarget = e.target.closest('[data-drop]');
+    if (!dropTarget) return;
+    e.preventDefault();
+    const kind = dropTarget.dataset.drop;
+    if (kind === 'semester') {
+      applyMove({ kind: 'semester', idx: Number(dropTarget.dataset.idx) });
+    } else if (kind === 'tray') {
+      applyMove({ kind: 'tray' });
+    }
+  }
+
+  // ------- save (debounced) --------------------------------------------
+
+  let saveTimer = null;
+  let inflight = false;
+
+  function planForSave() {
+    // Only future semesters go up; past/current is read-only.
+    const out = {};
+    for (const idx of state.editable) {
+      const arr = state.plan[idx] || [];
+      out[idx] = arr.map(c => c.code);
+    }
+    return out;
+  }
+
+  function queueSave() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(doSave, 500);
+  }
+
+  function setStatus(text, kind) {
+    const el = document.getElementById('future-save-status');
+    if (!el) return;
+    el.textContent = text || '';
+    if (kind === 'err') {
+      el.style.color = 'var(--danger-500, #ef4444)';
+    } else if (kind === 'ok') {
+      el.style.color = 'var(--success-700, var(--success-500))';
+    } else {
+      el.style.color = 'var(--text-muted)';
+    }
+  }
+
+  function showToast(text, kind) {
+    const el = document.getElementById('future-toast');
+    if (!el) return;
+    el.textContent = text;
+    el.style.display = 'block';
+    el.style.borderColor = kind === 'err'
+      ? 'var(--danger-500, #ef4444)'
+      : kind === 'ok'
+        ? 'var(--success-500)'
+        : 'var(--border)';
+    clearTimeout(el._timer);
+    el._timer = setTimeout(() => { el.style.display = 'none'; }, 3500);
+  }
+
+  function doSave() {
+    if (inflight) {
+      // Retry once the in-flight save finishes — applies the very
+      // latest state, so we never persist a stale draft.
+      saveTimer = setTimeout(doSave, 250);
+      return;
+    }
+    if (!state.available) return;
+    inflight = true;
+    setStatus('儲存中…', 'info');
+    const body = JSON.stringify({ plan: planForSave() });
+    fetch(state.saveUrl, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': getCsrfToken(),
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body,
+    }).then(resp => resp.json().then(d => ({ status: resp.status, data: d })))
+      .then(({ status, data }) => {
+        inflight = false;
+        if (status === 200 && data && data.ok) {
+          const ts = new Date();
+          const hh = String(ts.getHours()).padStart(2, '0');
+          const mm = String(ts.getMinutes()).padStart(2, '0');
+          setStatus(`已儲存 ${hh}:${mm}`, 'ok');
+        } else {
+          const msg = (data && data.error) || `HTTP ${status}`;
+          setStatus(`儲存失敗：${msg}`, 'err');
+          showToast(`儲存失敗：${msg}`, 'err');
+        }
+      })
+      .catch(err => {
+        inflight = false;
+        setStatus('儲存失敗（網路錯誤）', 'err');
+        showToast(`儲存失敗：${err && err.message ? err.message : err}`, 'err');
+      });
+  }
+
+  window.savePlanNow = function () {
+    clearTimeout(saveTimer);
+    doSave();
+  };
+
+  // ------- prereq check ------------------------------------------------
+
+  function allPlacedCodesUpTo(idx) {
+    // Codes the student "will have taken" by the end of semester idx-1.
+    // Past/current columns ship pre-filled by the server, so anything
+    // in plan[0..idx-1] counts as a satisfied prereq.
+    const set = new Set();
+    for (let i = 0; i < idx; i++) {
+      const arr = state.plan[String(i)] || [];
+      arr.forEach(c => set.add(c.code));
+    }
+    return set;
+  }
+
+  window.checkPrereqs = function () {
+    // Clear previous highlights.
+    document.querySelectorAll('.course-chip').forEach(el => {
+      el.style.border = '';
+      el.removeAttribute('data-prereq-violation');
+      el.title = '';
+    });
+
+    let violations = 0;
+    for (let i = 0; i < 8; i++) {
+      const arr = state.plan[String(i)] || [];
+      const earlier = allPlacedCodesUpTo(i);
+      arr.forEach(course => {
+        const pre = course.prereqs || [];
+        if (!pre.length) return;
+        const missing = pre.filter(p => !earlier.has(p));
+        if (missing.length) {
+          const chip = document.querySelector(`.course-chip[data-code="${CSS.escape(course.code)}"][data-source="plan"][data-source-idx="${i}"]`);
+          if (chip) {
+            chip.style.border = '2px solid var(--danger-500, #ef4444)';
+            chip.setAttribute('data-prereq-violation', '1');
+            chip.title = '尚未先修：' + missing.join('、');
+            violations += 1;
+          }
+        }
+      });
+    }
+    if (violations === 0) {
+      showToast('先修依賴檢查通過', 'ok');
+    } else {
+      showToast(`偵測到 ${violations} 門課的先修課未滿足`, 'err');
+    }
+  };
+
+  // ------- legacy prereq SVG lines (kept from original render) --------
+
+  function drawLines() {
+    const svg = document.getElementById('prereq-svg');
+    if (!svg) return;
+    const root = svg.parentElement.getBoundingClientRect();
+    svg.setAttribute('width', root.width);
+    svg.setAttribute('height', root.height);
+
+    const allCourses = [];
+    Object.values(state.plan).forEach(list => allCourses.push(...list));
+    state.recommendations.forEach(c => allCourses.push(c));
+
+    const pairs = [];
+    allCourses.forEach(c => {
+      const pre = c.prereqs || [];
+      pre.forEach(p => pairs.push([p, c.code]));
+    });
+
+    document.querySelectorAll('.prereq-warning').forEach(el => el.remove());
+
+    function pos(anchor, side) {
+      const el = document.querySelector(`#terms [data-anchor="${CSS.escape(anchor)}"]`);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return {
+        x: side === 'right' ? r.right - root.left : r.left - root.left,
+        y: r.top + r.height / 2 - root.top,
+      };
+    }
+
+    function termIndex(el) {
+      const body = el.closest('.term-body');
+      const all = Array.from(document.querySelectorAll('.term-body'));
+      return all.indexOf(body);
+    }
+
+    let svgHtml = '';
+    pairs.forEach(([a, b]) => {
+      const elA = document.querySelector(`#terms [data-anchor="${CSS.escape(a)}"]`);
+      const elB = document.querySelector(`#terms [data-anchor="${CSS.escape(b)}"]`);
+      if (!elA || !elB) return;
+      const idxA = termIndex(elA);
+      const idxB = termIndex(elB);
+      let color = 'var(--accent-500)';
+      if (idxA >= idxB) {
+        color = 'var(--danger-500, #ef4444)';
+        if (!elB.querySelector('.prereq-warning')) {
+          const warn = document.createElement('span');
+          warn.className = 'prereq-warning absolute -left-1.5 -top-1.5 w-4 h-4 bg-red-500 text-white rounded-full flex items-center justify-center text-[11px] font-bold shadow-sm z-10 cursor-help';
+          warn.title = '先修課尚未滿足或順序錯誤';
+          warn.innerText = '!';
+          elB.appendChild(warn);
+        }
+      }
+      const A = pos(a, 'right');
+      const B = pos(b, 'left');
+      if (!A || !B) return;
+      const dx = Math.abs(B.x - A.x) * 0.45;
+      svgHtml += `<path d="M ${A.x} ${A.y} C ${A.x + dx} ${A.y}, ${B.x - dx} ${B.y}, ${B.x} ${B.y}" stroke="${color}" stroke-width="1.5" fill="none" stroke-dasharray="3 3" opacity="0.85"/>`;
+      svgHtml += `<circle cx="${A.x}" cy="${A.y}" r="3" fill="${color}"/>`;
+      svgHtml += `<circle cx="${B.x}" cy="${B.y}" r="3" fill="${color}"/>`;
+    });
+    svg.innerHTML = svgHtml;
+  }
+
+  // ------- event delegation -------------------------------------------
+
+  function onClick(e) {
+    const act = e.target.closest('[data-act]');
+    if (!act) return;
+    const kind = act.dataset.act;
+    const code = act.dataset.code;
+    if (kind === 'remove' && code) {
+      e.stopPropagation();
+      // Find the placed course and send it back to the tray.
+      let found = null;
+      let fromIdx = null;
+      for (let i = 0; i < 8; i++) {
+        const arr = state.plan[String(i)] || [];
+        const at = arr.findIndex(c => c.code === code);
+        if (at >= 0 && isEditableSemester(i)) {
+          found = arr.splice(at, 1)[0];
+          fromIdx = i;
+          break;
+        }
+      }
+      if (found) {
+        const original = (payload.predictions || []).find(p => p.code === found.code);
+        state.recommendations.push({
+          code: found.code,
+          name: found.name,
+          credits: found.credits,
+          category: found.category,
+          reason: original ? (original.reason || '') : '',
+          is_required: original ? !!original.is_required : false,
+          prereqs: found.prereqs || [],
+        });
+        rerender();
+        queueSave();
+      }
+      return;
+    }
+    if (kind === 'open' && code) {
+      window.open(`/reviews/${code}/`, '_blank');
+    }
+  }
+
+  function bindEvents() {
+    document.addEventListener('dragstart', onDragStart);
+    document.addEventListener('dragover', onDragOver);
+    document.addEventListener('drop', onDrop);
+    document.addEventListener('click', onClick);
+
+    // Make the recommendation tray a valid drop target.
+    const tray = document.getElementById('predictions');
+    if (tray) {
+      tray.setAttribute('data-drop', 'tray');
+    }
+    window.addEventListener('resize', () => requestAnimationFrame(drawLines));
+  }
+
+  // ------- bootstrap ---------------------------------------------------
+
+  if (state.available) {
+    bindEvents();
+    rerender();
+    requestAnimationFrame(drawLines);
+  }
+})();

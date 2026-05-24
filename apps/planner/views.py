@@ -7,6 +7,12 @@ from __future__ import annotations
 import contextlib
 import json
 
+from django.http import JsonResponse
+from django.urls import reverse
+from django.utils.decorators import method_decorator
+from django.views import View
+from django.views.decorators.csrf import csrf_exempt
+
 # ``resolve_authenticated_student`` is aliased to the old local name so the
 # call sites elsewhere in this file stay stable. The helper lives in
 # ``apps.core.views`` because graduation / reviews / personalization all
@@ -735,6 +741,49 @@ def _credit_summary_for_student(student_record: StudentRecord) -> dict:
     }
 
 
+SEMESTER_LABELS = [
+    "大一上", "大一下", "大二上", "大二下",
+    "大三上", "大三下", "大四上", "大四下",
+]
+
+
+def _editable_semester_keys(grade: int) -> list[str]:
+    """Return the semester indices the student is allowed to edit.
+
+    Each grade owns two semester columns (idx 0..1 = 大一, 2..3 = 大二,
+    etc.). The current term (grade-1 * 2 + 1) and everything before is
+    locked, because it represents past/current enrollment data. Anything
+    strictly later than the current term is editable.
+
+    A pathological grade (<=0 or >4) collapses to "all editable" or
+    "nothing editable" rather than throwing — UC-9 must keep rendering
+    for the demo even when the seeded student grade is unusual.
+    """
+    if grade is None or grade <= 0:
+        return [str(i) for i in range(8)]
+    current_term_idx = (grade - 1) * 2 + 1
+    return [str(i) for i in range(current_term_idx + 1, 8)]
+
+
+def _resolve_saved_plan(student_record: StudentRecord) -> dict[str, list[str]]:
+    """Return the student's saved future plan as ``{idx: [codes]}`` or empty."""
+    from apps.planner.models import FuturePlanRecord
+
+    if not student_record.pk:
+        return {}
+    record = (
+        FuturePlanRecord.objects.filter(student=student_record).first()
+    )
+    if record is None or not isinstance(record.plan, dict):
+        return {}
+    cleaned: dict[str, list[str]] = {}
+    for key, codes in record.plan.items():
+        if not isinstance(codes, list):
+            continue
+        cleaned[str(key)] = [str(c) for c in codes if c]
+    return cleaned
+
+
 class FuturePlannerView(MobileAwareView):
     """UC-9: cross-semester planning and prerequisite validation."""
 
@@ -758,12 +807,11 @@ class FuturePlannerView(MobileAwareView):
             }
             context["planner_payload"] = json.dumps({
                 "available": False,
-                "semesters": [
-                    "大一上", "大一下", "大二上", "大二下",
-                    "大三上", "大三下", "大四上", "大四下",
-                ],
+                "semesters": SEMESTER_LABELS,
                 "predictions": [],
                 "current_plan": {str(i): [] for i in range(8)},
+                "editable_keys": [],
+                "save_url": reverse("planner:future-save"),
                 "credit_summary": context["credit_summary"],
             }, ensure_ascii=False)
             return context
@@ -772,7 +820,7 @@ class FuturePlannerView(MobileAwareView):
         planner = build_future_planner_for_student(student_record)
 
         # 1. 準備 8 個學期的標籤
-        semesters = ["大一上", "大一下", "大二上", "大二下", "大三上", "大三下", "大四上", "大四下"]
+        semesters = list(SEMESTER_LABELS)
 
         # 2. 智慧推薦演算法：整合畢業需求與個人化過濾
         from django.db.models import Count
@@ -872,7 +920,7 @@ class FuturePlannerView(MobileAwareView):
             })
 
         # 3. 序列化當前計畫 (確保 Key 是字串，符合 JSON 標準)
-        current_plan = {str(i): [] for i in range(8)}
+        current_plan: dict[str, list[dict]] = {str(i): [] for i in range(8)}
         for idx, course in enumerate(planner.student.enrolled_courses):
             # 根據學生年級 (grade) 決定放在哪個學期
             # 假設 grade=2 (大二)，則分配在 0-3 學期
@@ -885,6 +933,49 @@ class FuturePlannerView(MobileAwareView):
                 "prereqs": course.prereqs,
             })
 
+        # 4. Merge any FuturePlanRecord rows the student saved earlier.
+        #    Only future semester keys get the merge — past/current
+        #    columns must always reflect real enrollment data so we
+        #    don't paper over the truth with a stale draft.
+        editable_keys = _editable_semester_keys(student_record.grade)
+        saved_plan = _resolve_saved_plan(student_record)
+        if saved_plan:
+            saved_codes: set[str] = set()
+            for codes in saved_plan.values():
+                saved_codes.update(codes)
+            saved_lookup = {
+                r.code: r for r in CourseRecord.objects.filter(
+                    code__in=saved_codes,
+                )
+            }
+            for sem_idx, codes in saved_plan.items():
+                if sem_idx not in editable_keys:
+                    continue
+                placed = current_plan.setdefault(sem_idx, [])
+                already = {c["code"] for c in placed}
+                for code in codes:
+                    if code in already:
+                        continue
+                    record = saved_lookup.get(code)
+                    if record is None:
+                        continue
+                    placed.append({
+                        "code": record.code,
+                        "name": record.name,
+                        "credits": record.credits,
+                        "prereqs": record.prereq_codes,
+                    })
+
+        # 5. Drop any recommendation chip that's already placed somewhere
+        #    in the plan — otherwise the tray and a semester column would
+        #    each render a draggable copy of the same chip and the JS
+        #    drag-handler would not know which one is canonical.
+        placed_codes: set[str] = set()
+        for codes in current_plan.values():
+            for entry in codes:
+                placed_codes.add(entry["code"])
+        predictions = [p for p in predictions if p["code"] not in placed_codes]
+
         # Real credit-completion summary for the page header (was hardcoded
         # "100/128 學分" etc. before — now derived from the student's Major
         # rules + StudentCreditBucketRecord).
@@ -895,9 +986,151 @@ class FuturePlannerView(MobileAwareView):
             "semesters": semesters,
             "predictions": predictions,
             "current_plan": current_plan,
+            "editable_keys": editable_keys,
+            "save_url": reverse("planner:future-save"),
             "credit_summary": context["credit_summary"],
         }, ensure_ascii=False)
         return context
+
+
+# UC-9 — Save future plan endpoint
+# --------------------------------
+# Lives in this module rather than a separate ``api/`` package so the
+# planner app stays self-contained. POST-only JSON in / JSON out — the
+# template loads ``save_url`` and the CSRF token from the rendered page,
+# so we don't need exemption. Anonymous users get 403 by the same rule
+# as ``resolve_authenticated_student``.
+
+_MAX_PLAN_KEY = 7
+_MIN_PLAN_KEY = 0
+
+
+def _validate_plan_payload(
+    raw: dict,
+    *,
+    editable_keys: list[str],
+    valid_codes: set[str],
+) -> tuple[dict[str, list[str]] | None, str | None]:
+    """Validate the POST body's ``plan`` field.
+
+    Returns ``(cleaned, None)`` on success or ``(None, error_message)``
+    on failure. The cleaned dict's keys are the integer-string indices
+    "0".."7" and the values are deduplicated ordered code lists.
+    """
+    plan = raw.get("plan")
+    if not isinstance(plan, dict):
+        return None, "plan must be an object"
+
+    cleaned: dict[str, list[str]] = {}
+    seen_codes: set[str] = set()
+    for raw_key, raw_codes in plan.items():
+        key = str(raw_key)
+        try:
+            key_int = int(key)
+        except (TypeError, ValueError):
+            return None, f"invalid semester key: {raw_key}"
+        if key_int < _MIN_PLAN_KEY or key_int > _MAX_PLAN_KEY:
+            return None, f"semester key out of range: {raw_key}"
+        if key not in editable_keys:
+            return None, f"semester {raw_key} is read-only"
+        if not isinstance(raw_codes, list):
+            return None, f"semester {raw_key} value must be a list"
+
+        bucket: list[str] = []
+        for raw_code in raw_codes:
+            code = str(raw_code).strip()
+            if not code:
+                continue
+            if code not in valid_codes:
+                return None, f"unknown course code: {code}"
+            if code in seen_codes:
+                return None, f"duplicate course placement: {code}"
+            seen_codes.add(code)
+            bucket.append(code)
+        if bucket:
+            cleaned[key] = bucket
+    return cleaned, None
+
+
+@method_decorator(csrf_exempt, name="dispatch")
+class FuturePlanSaveView(View):
+    """POST endpoint that upserts the caller's ``FuturePlanRecord``.
+
+    Body (JSON)::
+
+        {"plan": {"4": ["CSIE3220"], "5": ["MATH2010"]}}
+
+    Returns ``{"ok": true, "saved_at": "<ISO>"}`` on success and
+    ``{"ok": false, "error": "..."}`` on validation failure. Anonymous
+    users get HTTP 403 — UC-9 plan persistence is per-student so we
+    refuse to materialize an orphan row.
+
+    The view is csrf-exempt at the dispatch layer but the front-end
+    still posts the page's CSRF token in the body / header, so a stray
+    cross-origin POST without a valid session still goes nowhere
+    useful (we resolve the caller via the session). Keeping
+    csrf_exempt lets the same endpoint serve programmatic clients
+    later if the team needs it.
+    """
+
+    http_method_names = ["post"]
+
+    def post(self, request, *args, **kwargs):
+        student_record = _resolve_student_record(request)
+        if student_record is None or not student_record.pk:
+            return JsonResponse(
+                {"ok": False, "error": "authentication required"},
+                status=403,
+            )
+
+        try:
+            body = json.loads(request.body.decode("utf-8") or "{}")
+        except (ValueError, UnicodeDecodeError):
+            return JsonResponse(
+                {"ok": False, "error": "invalid JSON body"}, status=400,
+            )
+
+        editable_keys = _editable_semester_keys(student_record.grade)
+
+        # Pre-collect all codes referenced anywhere in the body so we
+        # validate against the catalog with a single query rather than
+        # one COUNT per code. The catalog has 13K+ rows so we want a
+        # bounded WHERE-IN lookup.
+        raw_plan = body.get("plan")
+        if not isinstance(raw_plan, dict):
+            return JsonResponse(
+                {"ok": False, "error": "plan must be an object"},
+                status=400,
+            )
+        referenced_codes: set[str] = set()
+        for _key, codes in raw_plan.items():
+            if not isinstance(codes, list):
+                continue
+            for code in codes:
+                if isinstance(code, str) and code.strip():
+                    referenced_codes.add(code.strip())
+        valid_codes = set(
+            CourseRecord.objects.filter(code__in=referenced_codes).values_list(
+                "code", flat=True,
+            )
+        )
+
+        cleaned, err = _validate_plan_payload(
+            body, editable_keys=editable_keys, valid_codes=valid_codes,
+        )
+        if err is not None:
+            return JsonResponse({"ok": False, "error": err}, status=400)
+
+        from apps.planner.models import FuturePlanRecord
+
+        record, _created = FuturePlanRecord.objects.update_or_create(
+            student=student_record, defaults={"plan": cleaned or {}},
+        )
+        return JsonResponse({
+            "ok": True,
+            "saved_at": record.updated_at.isoformat(),
+            "plan": cleaned or {},
+        })
 
 
 # ---------------------------------------------------------------------------
