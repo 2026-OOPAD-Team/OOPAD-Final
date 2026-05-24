@@ -43,3 +43,31 @@ class TimetableVersionRecord(models.Model):
     def __str__(self) -> str:
         marker = " ★" if self.is_active else ""
         return f"{self.student.student_id} {self.version_id}{marker}"
+
+
+class FuturePlanRecord(models.Model):
+    """UC-9 user-saved four-year course plan.
+
+    One row per student; the plan itself lives as JSON because it is a
+    sparse mapping of (semester_key -> ordered course code list) and we
+    never query inside it. Updated atomically on every save.
+
+    Semester keys are the integer-string indices "0".."7" that match the
+    ``FuturePlannerView`` semester labels 大一上 (0) ... 大四下 (7), so
+    the front-end and the persisted plan share the same key space the
+    template already renders.
+    """
+
+    student = models.OneToOneField(
+        StudentRecord,
+        on_delete=models.CASCADE,
+        related_name="future_plan",
+    )
+    plan = models.JSONField(default=dict, blank=True)
+    # plan shape: {"4": ["CSIE3220", "MATH2010"], "5": [...], ...}
+    # Keys are semester indices ("0".."7"); values are ordered course
+    # code lists.
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self) -> str:
+        return f"FuturePlan({self.student.student_id})"
