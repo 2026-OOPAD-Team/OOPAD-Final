@@ -1,3 +1,17 @@
+/* 8-semester grid — fixed columns on desktop, horizontal scroll on mobile.
+ * The container `.future-terms-scroll` has overflow-x:auto.
+ * On mobile we set a min-width so columns keep ~180px each and the
+ * user swipes horizontally instead of the columns collapsing.
+ */
+.future-terms-grid { grid-template-columns: repeat(8, 1fr); }
+
+@media (max-width: 767px) {
+  .future-terms-grid {
+    grid-template-columns: repeat(8, 180px) !important;
+    min-width: max-content;
+  }
+}
+
 .term-col { display: flex; flex-direction: column; min-height: 450px; }
 .term-head { padding: 10px 12px; background: var(--bg-subtle); border: 1px solid var(--border); border-bottom: 0; border-top-left-radius: var(--radius); border-top-right-radius: var(--radius); }
 .term-body { flex: 1; padding: 8px; background: var(--bg-elevated); border: 1px solid var(--border); border-bottom-left-radius: var(--radius); border-bottom-right-radius: var(--radius); display: flex; flex-direction: column; gap: 6px; position: relative; }
