@@ -6,11 +6,18 @@
       <span>NTNU CourseHub</span>
     </a>
     <nav class="hidden md:flex gap-1 text-sm">
-      <a href="{% url 'courses:search' %}" class="px-3 py-1.5 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.namespace == 'courses' %}bg-[var(--primary-100)] text-[var(--primary-700)]{% endif %}">課程搜尋</a>
-      <a href="{% url 'planner:planner' %}" class="px-3 py-1.5 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.url_name == 'planner' %}bg-[var(--primary-100)] text-[var(--primary-700)]{% endif %}">我的課表</a>
-      <a href="{% url 'graduation:dashboard' %}" class="px-3 py-1.5 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.namespace == 'graduation' %}bg-[var(--primary-100)] text-[var(--primary-700)]{% endif %}">畢業規劃</a>
-      <a href="{% url 'planner:future' %}" class="px-3 py-1.5 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.url_name == 'future' %}bg-[var(--primary-100)] text-[var(--primary-700)]{% endif %}">未來預排</a>
-      <a href="{% url 'reviews:feed' %}" class="px-3 py-1.5 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.namespace == 'reviews' %}bg-[var(--primary-100)] text-[var(--primary-700)]{% endif %}">課程評價</a>
+      {% if is_teacher %}
+        <a href="{% url 'teacher:dashboard' %}" class="px-3 py-1.5 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.namespace == 'teacher' and request.resolver_match.url_name == 'dashboard' %}bg-[var(--primary-100)] text-[var(--primary-700)]{% endif %}">我的儀表板</a>
+        <a href="{% url 'teacher:courses' %}" class="px-3 py-1.5 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.namespace == 'teacher' and request.resolver_match.url_name == 'courses' %}bg-[var(--primary-100)] text-[var(--primary-700)]{% endif %}">我的課程</a>
+        <a href="{% url 'reviews:feed' %}" class="px-3 py-1.5 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.namespace == 'reviews' %}bg-[var(--primary-100)] text-[var(--primary-700)]{% endif %}">課程評價</a>
+        <a href="{% url 'courses:search' %}" class="px-3 py-1.5 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.namespace == 'courses' %}bg-[var(--primary-100)] text-[var(--primary-700)]{% endif %}">課程搜尋</a>
+      {% else %}
+        <a href="{% url 'courses:search' %}" class="px-3 py-1.5 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.namespace == 'courses' %}bg-[var(--primary-100)] text-[var(--primary-700)]{% endif %}">課程搜尋</a>
+        <a href="{% url 'planner:planner' %}" class="px-3 py-1.5 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.url_name == 'planner' %}bg-[var(--primary-100)] text-[var(--primary-700)]{% endif %}">我的課表</a>
+        <a href="{% url 'graduation:dashboard' %}" class="px-3 py-1.5 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.namespace == 'graduation' %}bg-[var(--primary-100)] text-[var(--primary-700)]{% endif %}">畢業規劃</a>
+        <a href="{% url 'planner:future' %}" class="px-3 py-1.5 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.url_name == 'future' %}bg-[var(--primary-100)] text-[var(--primary-700)]{% endif %}">未來預排</a>
+        <a href="{% url 'reviews:feed' %}" class="px-3 py-1.5 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.namespace == 'reviews' %}bg-[var(--primary-100)] text-[var(--primary-700)]{% endif %}">課程評價</a>
+      {% endif %}
     </nav>
     <div class="hidden md:flex items-center gap-3 text-sm text-[var(--text-muted)]">
       {% if request.user.is_authenticated %}

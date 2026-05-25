@@ -102,31 +102,7 @@
         <span class="text-[12px] font-semibold">Markdown 編輯</span>
         <span class="text-[11px]" style="color: var(--text-muted)">支援 ins/del 標記變更</span>
       </div>
-      <div class="editor" contenteditable="true" id="editor"># 課綱調整公告 · 期中考改線上
-
-各位同學好，
-
-考量近期確診人數上升及外籍生的時區差異，本學期 **期中考方式調整如下**：
-
-## 調整內容
-
-- 期中考改為 **線上 Take-home** ，時間 24 小時。
-- 期中考權重從 &lt;del&gt;30%&lt;/del&gt; 調整為 &lt;ins&gt;25%&lt;/ins&gt;
-- 釋出的 5% 權重 **轉移至期末專題** ，使期末專題從 25% → 30%。
-
-## 考試形式
-
-- 考題為 5 大題、含程式實作 2 題，題目於 11/15 週一 09:00 釋出，需於 11/16 週二 09:00 前繳交。
-- 開放查閱講義、書籍、自製筆記，**禁止與其他同學討論**。
-- 程式題請以 Python 提交 ipynb，附完整 commit 紀錄。
-
-## 注意事項
-
-&gt; 若需特殊考量 (e.g. 確診、隔離)，請於 11/12 前以 e-mail 告知助教，個案處理。
-
-如有疑問，請於下次上課時間舉手或直接 e-mail 我。
-
-— 林軒田 老師</div>
+      <div class="editor" contenteditable="true" id="editor" data-placeholder="在此撰寫課綱調整內容…">{{ announcement_draft|default:"" }}</div>
 <input type="hidden" name="content" id="content-input"/>
     </div>
 

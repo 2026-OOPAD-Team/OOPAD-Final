@@ -335,3 +335,117 @@ def test_create_course_view_creates_course_record(
 
     assert response.status_code == 302
     assert CourseRecord.objects.filter(code="CSIE9999").exists()
+
+
+@pytest.mark.django_db
+def test_create_course_view_rejects_hijack_of_other_teachers_code(
+    client,
+    teacher_record: TeacherRecord,
+) -> None:
+    """A logged-in teacher must not be able to overwrite a course
+    that belongs to a different teacher by re-using its code.
+
+    Pre-fix: ``CourseRecord.objects.update_or_create(code=code, ...)``
+    silently re-assigned ``teacher`` to the attacker. Now the view
+    must return 403 and leave the original row's owner untouched.
+    """
+    other_teacher = TeacherRecord.objects.create(
+        name="他校老師",
+        email="other@ntnu.edu.tw",
+        department="EE",
+        title="副教授",
+    )
+    victim = CourseRecord.objects.create(
+        code="CSIE7777",
+        name="他人的課",
+        credits=3,
+        teacher=other_teacher,
+        category="elective",
+    )
+
+    response = client.post(
+        reverse("teacher:create"),
+        data={
+            "code": victim.code,
+            "name": "改名",
+            "credits": "3",
+            "category": "elective",
+            "capacity": "10",
+        },
+    )
+
+    assert response.status_code == 403
+
+    victim.refresh_from_db()
+    assert victim.teacher_id == other_teacher.id
+    assert victim.name == "他人的課"
+
+
+@pytest.mark.django_db
+def test_create_course_view_rejects_malformed_timeslots(
+    client,
+    teacher_record: TeacherRecord,
+) -> None:
+    """Malformed timeslots JSON now triggers a 400; previously any
+    parseable JSON was silently written into ``CourseRecord.timeslots``.
+    """
+    response = client.post(
+        reverse("teacher:create"),
+        data={
+            "code": "CSIE8888",
+            "name": "驗證測試",
+            "credits": "3",
+            "category": "elective",
+            "capacity": "10",
+            # Missing period_end; day out of range.
+            "timeslots": '[{"day": 99, "period_start": "1"}]',
+        },
+    )
+
+    assert response.status_code == 400
+    assert not CourseRecord.objects.filter(code="CSIE8888").exists()
+
+
+@pytest.mark.django_db
+def test_edit_course_view_rejects_malformed_timeslots(
+    client,
+    course_record: CourseRecord,
+) -> None:
+    url = reverse("teacher:edit", kwargs={"course_code": course_record.code})
+
+    response = client.post(
+        url,
+        data={
+            "code": course_record.code,
+            "name": course_record.name,
+            "classroom": "Room 101",
+            "capacity": "60",
+            "timeslots": '{"not": "a list"}',
+        },
+    )
+
+    assert response.status_code == 400
+
+
+@pytest.mark.django_db
+def test_dashboard_url_is_explicitly_at_dashboard_path() -> None:
+    """The prod browser audit URL ``/teacher/dashboard/`` must resolve.
+
+    Pinned here so a future urls.py refactor can't silently re-collapse
+    the dashboard back onto the bare ``/teacher/`` root.
+    """
+    assert reverse("teacher:dashboard") == "/teacher/dashboard/"
+
+
+@pytest.mark.django_db
+def test_courses_list_url_is_routed() -> None:
+    assert reverse("teacher:courses") == "/teacher/courses/"
+
+
+@pytest.mark.django_db
+def test_syllabus_audit_url_resolves(course_record: CourseRecord) -> None:
+    """``/teacher/syllabus/<code>/`` must point at SyllabusView."""
+    assert (
+        reverse("teacher:syllabus", kwargs={"course_code": course_record.code})
+        == f"/teacher/syllabus/{course_record.code}/"
+    )

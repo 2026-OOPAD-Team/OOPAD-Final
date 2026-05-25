@@ -50,6 +50,9 @@ TEMPLATES = [
                 # UC-17: pick the current TimetableTheme + emit its
                 # CSS variable overrides via base.html.
                 "apps.personalization.services.theme_context",
+                # Expose ``is_teacher`` so the desktop nav can switch
+                # its link set without each page re-running the lookup.
+                "apps.core.context_processors.is_teacher",
             ],
         },
     },
