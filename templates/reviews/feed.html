@@ -8,12 +8,30 @@
     <h1 class="text-[24px] font-bold tracking-tight">課程評價</h1>
     <span class="text-xs" style="color: var(--text-muted); font-family: var(--font-mono);">P12 · UC-11 / UC-12 / UC-13</span>
   </div>
-  <p class="text-sm mb-3" style="color: var(--text-muted)">瀏覽同學對課程的真實 4 維評價與結構化心得。點任一張卡進入課程詳情。</p>
+  <p class="text-sm mb-3" style="color: var(--text-muted)">
+    {% if include_all %}
+      顯示完整課表（含尚無評價的課程）。<a href="{% url 'reviews:feed' %}" style="color: var(--primary-700)">只看已有評價的課程</a>
+    {% else %}
+      只顯示已有同學評價的課程，點任一張卡進入課程詳情。<a href="?include_all=1" style="color: var(--primary-700)">顯示完整課表</a>
+    {% endif %}
+  </p>
 
   {% if page_obj %}
     <div class="flex items-center justify-between mb-4 text-xs" style="color: var(--text-muted)">
-      <span>第 {{ page_obj.number }} 頁，共 {{ paginator.num_pages }} 頁，共 {{ total_count }} 門課</span>
+      <span>第 {{ page_obj.number }} 頁，共 {{ paginator.num_pages }} 頁，共 {{ total_count }} 門{% if include_all %}課{% else %}已評價課程{% endif %}</span>
       <span class="font-mono">每頁 {{ paginator.per_page }} 門</span>
+    </div>
+  {% endif %}
+
+  {% if page_clamped %}
+    <div class="app-card p-3 mb-4" style="background: var(--accent-50); border-color: rgba(217, 119, 6, .3);">
+      <p class="text-[13px]" style="color: var(--accent-700)">指定的頁碼超出範圍，已自動跳轉至第 {{ page_obj.number }} 頁。</p>
+    </div>
+  {% endif %}
+
+  {% if not cards %}
+    <div class="app-card p-6 text-center" style="border: 1px dashed var(--border);">
+      <p class="text-sm" style="color: var(--text-muted)">目前沒有任何已評價的課程。<a href="?include_all=1" style="color: var(--primary-700)">瀏覽完整課表</a> 從中挑一門寫第一筆評價。</p>
     </div>
   {% endif %}
 

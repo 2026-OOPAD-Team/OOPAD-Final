@@ -723,11 +723,13 @@ class BaseCourseView(MobileAwareView):
         )
 
 
-def _safe_int(value, default: int) -> int:
+def _safe_int(value, default):
     """Return ``int(value)`` or ``default`` when conversion fails.
 
     Used to validate query-string parameters that originate from the
-    browser (``?page=foo`` shouldn't crash the view).
+    browser (``?page=foo`` shouldn't crash the view). ``default`` may be
+    ``None`` when the caller wants to distinguish "valid integer" from
+    "non-numeric input".
     """
     try:
         return int(value)
@@ -1047,9 +1049,20 @@ class SearchView(BaseCourseView):
         # STEP 7: Paginate the filtered result list. Build cards only
         # for the current page so the response stays small even when
         # 13k+ courses match.
-        page_number = _safe_int(self.request.GET.get('page'), 1)
+        raw_page_param = self.request.GET.get('page')
+        page_number = _safe_int(raw_page_param, 1)
         paginator = Paginator(results, SEARCH_PAGE_SIZE)
         page_obj = paginator.get_page(page_number)
+        # `get_page` silently clamps out-of-range numbers; surface that
+        # to the user so they're not confused about why ?page=999
+        # landed them on a different number.
+        page_clamped = (
+            raw_page_param not in (None, "")
+            and (
+                _safe_int(raw_page_param, None) is None
+                or page_obj.number != page_number
+            )
+        )
 
         results_cards = [
             course_to_card_dict(course, **course_stats.get(course.code, {}))
@@ -1070,6 +1083,7 @@ class SearchView(BaseCourseView):
         context['page_obj'] = page_obj
         context['paginator'] = paginator
         context['page_querystring'] = querystring
+        context['page_clamped'] = page_clamped
         context['student'] = student_domain_obj
         context['q'] = q
         context['sort_key'] = sort_key

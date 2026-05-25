@@ -46,14 +46,21 @@
   <div id="mobile-drawer" class="hidden md:hidden border-t border-[var(--border)] bg-[var(--bg-elevated)] px-4 py-2 space-y-1">
       {% if request.user.is_authenticated %}
         <div class="px-3 py-2 text-xs" style="color: var(--text-muted);">
-          已登入：<strong style="color: var(--text);">{% if request.user.first_name %}{{ request.user.first_name }}{% else %}{{ request.user.username }}{% endif %}</strong>
+          已登入：<strong style="color: var(--text);">{% if request.user.first_name %}{{ request.user.first_name }}{% else %}{{ request.user.username }}{% endif %}</strong>{% if is_teacher %} · 教師{% endif %}
         </div>
       {% endif %}
-      <a href="{% url 'courses:search' %}" class="block px-3 py-2 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.namespace == 'courses' %}font-bold text-[var(--primary-700)]{% endif %}">課程搜尋</a>
-      <a href="{% url 'planner:planner' %}" class="block px-3 py-2 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.url_name == 'planner' %}font-bold text-[var(--primary-700)]{% endif %}">我的課表</a>
-      <a href="{% url 'graduation:dashboard' %}" class="block px-3 py-2 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.namespace == 'graduation' %}font-bold text-[var(--primary-700)]{% endif %}">畢業規劃</a>
-      <a href="{% url 'planner:future' %}" class="block px-3 py-2 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.url_name == 'future' %}font-bold text-[var(--primary-700)]{% endif %}">未來預排</a>
-      <a href="{% url 'reviews:feed' %}" class="block px-3 py-2 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.namespace == 'reviews' %}font-bold text-[var(--primary-700)]{% endif %}">課程評價</a>
+      {% if is_teacher %}
+        <a href="{% url 'teacher:dashboard' %}" class="block px-3 py-2 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.namespace == 'teacher' and request.resolver_match.url_name == 'dashboard' %}font-bold text-[var(--primary-700)]{% endif %}">我的儀表板</a>
+        <a href="{% url 'teacher:courses' %}" class="block px-3 py-2 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.namespace == 'teacher' and request.resolver_match.url_name == 'courses' %}font-bold text-[var(--primary-700)]{% endif %}">我的課程</a>
+        <a href="{% url 'reviews:feed' %}" class="block px-3 py-2 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.namespace == 'reviews' %}font-bold text-[var(--primary-700)]{% endif %}">課程評價</a>
+        <a href="{% url 'courses:search' %}" class="block px-3 py-2 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.namespace == 'courses' %}font-bold text-[var(--primary-700)]{% endif %}">課程搜尋</a>
+      {% else %}
+        <a href="{% url 'courses:search' %}" class="block px-3 py-2 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.namespace == 'courses' %}font-bold text-[var(--primary-700)]{% endif %}">課程搜尋</a>
+        <a href="{% url 'planner:planner' %}" class="block px-3 py-2 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.url_name == 'planner' %}font-bold text-[var(--primary-700)]{% endif %}">我的課表</a>
+        <a href="{% url 'graduation:dashboard' %}" class="block px-3 py-2 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.namespace == 'graduation' %}font-bold text-[var(--primary-700)]{% endif %}">畢業規劃</a>
+        <a href="{% url 'planner:future' %}" class="block px-3 py-2 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.url_name == 'future' %}font-bold text-[var(--primary-700)]{% endif %}">未來預排</a>
+        <a href="{% url 'reviews:feed' %}" class="block px-3 py-2 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.namespace == 'reviews' %}font-bold text-[var(--primary-700)]{% endif %}">課程評價</a>
+      {% endif %}
       <div class="border-t border-[var(--border)] my-1"></div>
       {% if request.user.is_authenticated %}
         <a href="{% url 'personalization:themes' %}" class="block px-3 py-2 rounded hover:bg-[var(--bg-subtle)] text-sm" style="color: var(--text-muted);">主題設定</a>

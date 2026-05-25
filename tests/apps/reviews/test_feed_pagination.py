@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import pytest
 
-from apps.core.models import CourseRecord, TeacherRecord
+from apps.core.models import CourseRecord, StudentRecord, TeacherRecord
+from apps.reviews.models import ReviewRecord
 from apps.reviews.views import ReviewsFeedView
 
 pytestmark = pytest.mark.django_db
@@ -18,13 +19,21 @@ def _seed_courses(n: int) -> None:
     """Create N CourseRecord rows with a shared teacher.
 
     Codes are zero-padded so the secondary sort by ``code`` is stable
-    across SQLite / Postgres.
+    across SQLite / Postgres. Every course gets one ReviewRecord so it
+    passes the default ``review_count > 0`` filter that the feed
+    applies to keep unreviewed catalog noise off the landing page.
     """
     teacher = TeacherRecord.objects.create(
         name="林教授",
         email="lin@ntnu.edu.tw",
         department="CSIE",
         title="教授",
+    )
+    student = StudentRecord.objects.create(
+        student_id="pag001",
+        name="王同學",
+        department="CSIE",
+        grade=2,
     )
     CourseRecord.objects.bulk_create([
         CourseRecord(
@@ -37,6 +46,22 @@ def _seed_courses(n: int) -> None:
             capacity=60,
         )
         for i in range(n)
+    ])
+    courses = list(CourseRecord.objects.filter(code__startswith="PAG"))
+    ReviewRecord.objects.bulk_create([
+        ReviewRecord(
+            course=c,
+            author=student,
+            semester="113-1",
+            rating=4,
+            teaching_quality=4,
+            content_depth=4,
+            workload=3,
+            grading_sweetness=4,
+            body="seeded for pagination test",
+            is_anonymous=True,
+        )
+        for c in courses
     ])
 
 

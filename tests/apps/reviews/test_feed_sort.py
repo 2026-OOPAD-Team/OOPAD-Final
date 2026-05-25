@@ -48,7 +48,13 @@ def _make_course(code: str, teacher: TeacherRecord, credits: int = 3) -> CourseR
 
 def test_reviewed_courses_appear_before_zero_review_courses(client) -> None:
     """A course with even one review must outrank a 0-review course
-    whose code sorts alphabetically earlier — that was the bug."""
+    whose code sorts alphabetically earlier — that was the bug.
+
+    The default landing view filters out 0-review courses entirely
+    (see ReviewsFeedView), so this test verifies sorting under the
+    explicit ``?include_all=1`` opt-in which preserves the legacy
+    catalog view.
+    """
     teacher = _make_teacher()
     student = _make_student()
 
@@ -70,7 +76,7 @@ def test_reviewed_courses_appear_before_zero_review_courses(client) -> None:
         grading_sweetness=4,
     )
 
-    response = client.get("/reviews/")
+    response = client.get("/reviews/?include_all=1")
     assert response.status_code == 200
     codes = [c["code"] for c in response.context["cards"]]
     assert codes[0] == "CSIE2030", (
@@ -79,6 +85,27 @@ def test_reviewed_courses_appear_before_zero_review_courses(client) -> None:
     # The 0-review courses must still be on the page but below the reviewed one.
     assert codes.index("CSIE2030") < codes.index("0000079")
     assert codes.index("CSIE2030") < codes.index("0000080")
+
+
+def test_default_view_excludes_zero_review_courses(client) -> None:
+    """The default landing view (no query string) should not include
+    any 0-review course — that was the new feed contract added after
+    pages 200+ were observed to be all empty-rating cards."""
+    teacher = _make_teacher()
+    student = _make_student()
+    _make_course("0000079", teacher, credits=0)
+    reviewed = _make_course("CSIE2030", teacher)
+    ReviewRecord.objects.create(
+        course=reviewed, author=student, semester="113-1", rating=4,
+        body="實用", teaching_quality=4, content_depth=4,
+        workload=3, grading_sweetness=4,
+    )
+
+    response = client.get("/reviews/")
+    assert response.status_code == 200
+    codes = [c["code"] for c in response.context["cards"]]
+    assert "0000079" not in codes
+    assert "CSIE2030" in codes
 
 
 def test_higher_rated_course_sorts_above_lower_rated(client) -> None:

@@ -194,6 +194,11 @@
           {% endfor %}
         </div>
 
+        {% if page_clamped %}
+        <div class="app-card p-3 mb-3" style="background: var(--accent-50); border-color: rgba(217, 119, 6, .3);">
+          <p class="text-[13px]" style="color: var(--accent-700)">指定的頁碼超出範圍，已自動跳轉至第 {{ page_obj.number }} 頁。</p>
+        </div>
+        {% endif %}
         {% if page_obj.paginator.num_pages > 1 %}
         <nav class="app-card p-3 flex items-center justify-between text-sm" aria-label="分頁">
           <div style="color: var(--text-muted)">
