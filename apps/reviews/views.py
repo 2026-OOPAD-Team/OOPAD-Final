@@ -92,6 +92,12 @@ class ReviewsFeedView(MobileAwareView):
         # alphabetically-earliest 0-credit / 0-review service-learning
         # courses (codes 0000079, 0000080, ...). Among reviewed courses,
         # higher overall rating wins; ties fall back to course code.
+        # Scope: only courses that actually have a review on file. The
+        # full catalog (~13k rows) was previously bleeding through pages
+        # 200+ as empty-rating placeholder cards. /search/ already covers
+        # the unfiltered catalog; this feed is reviews-only by intent.
+        # An explicit ``?include_all=1`` falls back to the full catalog
+        # so the older UX is still reachable for QA / debugging.
         annotated = (
             CourseRecord.objects
             .select_related("teacher")
@@ -105,18 +111,28 @@ class ReviewsFeedView(MobileAwareView):
             )
             .order_by("-review_count", "-avg_rating", "code")
         )
+        include_all = self.request.GET.get("include_all") == "1"
+        if not include_all:
+            annotated = annotated.filter(review_count__gt=0)
 
         paginator = Paginator(annotated, self.PAGE_SIZE)
         raw_page = self.request.GET.get("page")
+        page_clamped = False
         try:
             page_obj = paginator.page(raw_page)
         except PageNotAnInteger:
             page_obj = paginator.page(1)
+            # Treat non-numeric ?page=... as a clamp too, so the user
+            # gets a hint that something was off.
+            if raw_page is not None and raw_page != "":
+                page_clamped = True
         except EmptyPage:
             # Out-of-range page numbers (e.g. ?page=999) fall back to the
-            # last page rather than raising a 500.
+            # last page rather than raising a 500, with a notice to the
+            # user instead of silently jumping.
             last_page = paginator.num_pages or 1
             page_obj = paginator.page(last_page)
+            page_clamped = True
 
         cards = []
         for r in page_obj.object_list:
@@ -139,6 +155,8 @@ class ReviewsFeedView(MobileAwareView):
         context["page_obj"] = page_obj
         context["paginator"] = paginator
         context["total_count"] = paginator.count
+        context["page_clamped"] = page_clamped
+        context["include_all"] = include_all
         return context
 
 
@@ -229,6 +247,7 @@ class WriteReviewView(LoginRequiredMixin, MobileAwareView):
         code = self.request.GET.get("course") or self.kwargs.get("course_code", "")
         mode = self.request.GET.get("mode", "rating")
         course_record = None
+        self_review_blocked = False
         if code:
             # Resolve the course strictly: a bogus / typo'd code must 404
             # so the form can't be rendered against a nonexistent target.
@@ -236,6 +255,16 @@ class WriteReviewView(LoginRequiredMixin, MobileAwareView):
                 CourseRecord.objects.select_related("teacher"),
                 code=code,
             )
+            # A teacher writing a review on their own course is suspect
+            # at best and a self-promotion vector at worst. Block at the
+            # form-render step so the UI explains why the form is
+            # disabled, and again at POST.
+            if (
+                course_record.teacher_id is not None
+                and self.request.user.is_authenticated
+                and course_record.teacher.email == self.request.user.username
+            ):
+                self_review_blocked = True
 
         form_values = context.get("form_values") or {}
         # Pre-shape so the template can iterate without custom filters.
@@ -264,14 +293,29 @@ class WriteReviewView(LoginRequiredMixin, MobileAwareView):
             "section_meta": section_meta,
             "semester_value": form_values.get("semester", "113-1"),
             "body_value": form_values.get("body", ""),
-            "form_error": context.get("form_error", ""),
+            "form_error": context.get("form_error", "")
+                or ("無法替自己授課的課程撰寫評價。" if self_review_blocked else ""),
+            "self_review_blocked": self_review_blocked,
         })
         return context
 
     def post(self, request, *args, **kwargs):
         code = request.POST.get("course_code", "").strip()
         mode = request.POST.get("mode", "rating")
-        course_record = get_object_or_404(CourseRecord, code=code)
+        course_record = get_object_or_404(
+            CourseRecord.objects.select_related("teacher"),
+            code=code,
+        )
+        # Same self-review block as on GET — defense in depth.
+        if (
+            course_record.teacher_id is not None
+            and request.user.is_authenticated
+            and course_record.teacher.email == request.user.username
+        ):
+            return self._rerender(
+                request, code, mode,
+                form_error="無法替自己授課的課程撰寫評價。",
+            )
         student_record = _resolve_student(request)
         student_domain = _student_to_domain(student_record)
         if student_domain is None:

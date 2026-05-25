@@ -50,8 +50,8 @@
           <form action="{% url 'personalization:calendar' %}" method="post" class="inline">
             {% csrf_token %}
             <input type="hidden" name="adapter" value="ics">
-            <input type="hidden" name="semester" value="114-1">
-            <input type="hidden" name="semester_start" value="2025-09-08">
+            <input type="hidden" name="semester" value="{{ current_semester_label }}">
+            <input type="hidden" name="semester_start" value="{{ current_semester_start }}">
             <button type="submit" class="btn btn-primary btn-sm">
               下載 .ics
             </button>

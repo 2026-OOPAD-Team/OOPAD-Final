@@ -61,6 +61,12 @@ class CalendarSyncView(MobileAwareView):
 
     template_name = "personalization/calendar.html"
 
+    # Current academic semester. TODO: lift into apps/core/semester.py so
+    # courses / planner / personalization stop duplicating this constant.
+    # Update each new term to match the canonical NTNU calendar.
+    CURRENT_SEMESTER_LABEL = "114-2"
+    CURRENT_SEMESTER_START = "2026-02-17"  # Monday of week 1, spring 2026
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         version = _student_version(self.request)
@@ -70,6 +76,10 @@ class CalendarSyncView(MobileAwareView):
         context["sync_result"] = self.request.session.pop(
             "personalization.calendar.last_result", None
         )
+        # Expose so the template doesn't have to hardcode these values
+        # inside the ICS download form.
+        context["current_semester_label"] = self.CURRENT_SEMESTER_LABEL
+        context["current_semester_start"] = self.CURRENT_SEMESTER_START
         return context
 
     def post(self, request, *args, **kwargs):
@@ -81,9 +91,13 @@ class CalendarSyncView(MobileAwareView):
 
         if adapter_name == "ics":
             adapter = build_ics_adapter(
-                semester_label=request.POST.get("semester", "114-1"),
+                semester_label=request.POST.get(
+                    "semester", self.CURRENT_SEMESTER_LABEL,
+                ),
                 semester_start_monday=_parse_semester_start(
-                    request.POST.get("semester_start", "")
+                    request.POST.get(
+                        "semester_start", self.CURRENT_SEMESTER_START,
+                    )
                 ),
             )
             report = adapter.sync(version)

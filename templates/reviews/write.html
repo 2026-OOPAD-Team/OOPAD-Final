@@ -117,7 +117,11 @@
 
     <div class="field-section flex items-center justify-end gap-2">
       <a href="{% if course %}{% url 'reviews:detail' course_code=course.code %}{% else %}{% url 'reviews:feed' %}{% endif %}" class="btn btn-ghost btn-sm">取消</a>
-      <button type="submit" class="btn btn-primary btn-sm">送出評價</button>
+      {% if self_review_blocked %}
+        <button type="submit" class="btn btn-primary btn-sm" disabled style="opacity:.5; cursor:not-allowed">無法評價自己的課程</button>
+      {% else %}
+        <button type="submit" class="btn btn-primary btn-sm">送出評價</button>
+      {% endif %}
     </div>
   </form>
 </div>
