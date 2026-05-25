@@ -53,19 +53,33 @@
     </div>
   </div>
 
-  <div class="app-card p-4 mb-4 status-card" data-status="{% if feasibility_summary.feasible %}ok{% else %}risk{% endif %}">
-    <div class="flex items-start gap-3">
-      <div class="status-icon" data-status="{% if feasibility_summary.feasible %}ok{% else %}risk{% endif %}">{% if feasibility_summary.feasible %}✓{% else %}!{% endif %}</div>
-      <div class="flex-1">
-        <p class="text-[15px] font-semibold status-title" data-status="{% if feasibility_summary.feasible %}ok{% else %}risk{% endif %}">{{ feasibility_summary.status_title }}{% if feasibility_summary.blocker_count %} — 偵測到 {{ feasibility_summary.blocker_count }} 個阻擋風險{% endif %}</p>
-        <p class="text-[12.5px] mt-0.5" style="color: var(--text-muted)">{{ feasibility_summary.status_detail }}</p>
+  {% if request.user.is_authenticated and identity_progress %}
+    <div class="app-card p-4 mb-4 status-card" data-status="{% if feasibility_summary.feasible %}ok{% else %}risk{% endif %}">
+      <div class="flex items-start gap-3">
+        <div class="status-icon" data-status="{% if feasibility_summary.feasible %}ok{% else %}risk{% endif %}">{% if feasibility_summary.feasible %}✓{% else %}!{% endif %}</div>
+        <div class="flex-1">
+          <p class="text-[15px] font-semibold status-title" data-status="{% if feasibility_summary.feasible %}ok{% else %}risk{% endif %}">{{ feasibility_summary.status_title }}{% if feasibility_summary.blocker_count %} — 偵測到 {{ feasibility_summary.blocker_count }} 個阻擋風險{% endif %}</p>
+          <p class="text-[12.5px] mt-0.5" style="color: var(--text-muted)">{{ feasibility_summary.status_detail }}</p>
+        </div>
+        {% if not feasibility_summary.feasible %}
+          <a class="btn btn-secondary btn-sm" href="?target={{ feasibility_summary.suggested_semester }}">改選 {{ feasibility_summary.suggested_semester }}</a>
+        {% endif %}
+        <a class="btn btn-primary btn-sm" href="{% url 'planner:planner' %}">套用建議排課</a>
       </div>
-      {% if not feasibility_summary.feasible %}
-        <a class="btn btn-secondary btn-sm" href="?target={{ feasibility_summary.suggested_semester }}">改選 {{ feasibility_summary.suggested_semester }}</a>
-      {% endif %}
-      <a class="btn btn-primary btn-sm" href="{% url 'planner:planner' %}">套用建議排課</a>
     </div>
-  </div>
+  {% else %}
+    <div class="app-card p-4 mb-4" style="background: var(--bg-subtle); border-style: dashed;">
+      <div class="flex items-start gap-3">
+        <div class="flex-1">
+          <p class="text-[15px] font-semibold">請以學生身分登入後才能看到畢業建議</p>
+          <p class="text-[12.5px] mt-0.5" style="color: var(--text-muted)">教師與訪客頁面不會顯示個人化的畢業可行性分析。</p>
+        </div>
+        {% if not request.user.is_authenticated %}
+          <a class="btn btn-primary btn-sm" href="{% url 'core:login' %}">登入</a>
+        {% endif %}
+      </div>
+    </div>
+  {% endif %}
 
   {% if timeline_terms %}
     <div class="grid gap-3 timeline-grid">
@@ -119,17 +133,19 @@
     {% endif %}
   </div>
 
-  <div class="app-card p-4 mt-4" style="background: var(--primary-50); border-color: rgba(58,97,144,.25);">
-    <div class="flex items-baseline justify-between mb-3">
-      <p class="text-[14px] font-semibold">建議方案：{% if feasibility_summary.feasible %}維持 {{ target_semester }}{% else %}調整至 {{ feasibility_summary.suggested_semester }}{% endif %}</p>
-      <span class="text-[11px] summary-status" data-status="{% if feasibility_summary.feasible %}ok{% else %}risk{% endif %}">{% if feasibility_summary.feasible %}完全可行{% else %}需調整{% endif %}</span>
+  {% if request.user.is_authenticated and identity_progress %}
+    <div class="app-card p-4 mt-4" style="background: var(--primary-50); border-color: rgba(58,97,144,.25);">
+      <div class="flex items-baseline justify-between mb-3">
+        <p class="text-[14px] font-semibold">建議方案：{% if feasibility_summary.feasible %}維持 {{ target_semester }}{% else %}調整至 {{ feasibility_summary.suggested_semester }}{% endif %}</p>
+        <span class="text-[11px] summary-status" data-status="{% if feasibility_summary.feasible %}ok{% else %}risk{% endif %}">{% if feasibility_summary.feasible %}完全可行{% else %}需調整{% endif %}</span>
+      </div>
+      <div class="grid gap-3 text-[12.5px]" style="grid-template-columns: repeat(4, 1fr);">
+        <div><p style="color: var(--text-muted)">總學分</p><p class="text-[16px] font-bold mt-1">{{ feasibility_summary.total_earned_credits }} / {{ feasibility_summary.total_required_credits }}</p></div>
+        {% for item in identity_progress %}
+          <div><p style="color: var(--text-muted)">{{ item.name }}</p><p class="text-[16px] font-bold mt-1">{{ item.earned_credits }} / {{ item.required_credits }}{% if item.satisfied %} ✓{% endif %}</p></div>
+        {% endfor %}
+      </div>
     </div>
-    <div class="grid gap-3 text-[12.5px]" style="grid-template-columns: repeat(4, 1fr);">
-      <div><p style="color: var(--text-muted)">總學分</p><p class="text-[16px] font-bold mt-1">{{ feasibility_summary.total_earned_credits }} / {{ feasibility_summary.total_required_credits }}</p></div>
-      {% for item in identity_progress %}
-        <div><p style="color: var(--text-muted)">{{ item.name }}</p><p class="text-[16px] font-bold mt-1">{{ item.earned_credits }} / {{ item.required_credits }}{% if item.satisfied %} ✓{% endif %}</p></div>
-      {% endfor %}
-    </div>
-  </div>
+  {% endif %}
 </div>
 {% endblock %}

@@ -1,4 +1,5 @@
 import pytest
+from django.contrib.auth.models import User
 
 from apps.core.models import (
     CourseRecord,
@@ -100,6 +101,13 @@ def test_feasibility_view_exposes_backend_context(rf) -> None:
 
 def test_feasibility_page_renders_backend_data(client) -> None:
     _setup_feasibility_case()
+    # Status card + bottom summary panel are now gated on
+    # ``request.user.is_authenticated`` so that anonymous / teacher
+    # traffic can't see student-facing copy. Force-login the seeded
+    # student so the existing assertions on the rendered panels stay
+    # meaningful.
+    user, _ = User.objects.get_or_create(username="41143206s")
+    client.force_login(user)
 
     response = client.get("/graduation/feasibility/?target=113-1")
 
@@ -112,6 +120,8 @@ def test_feasibility_page_renders_backend_data(client) -> None:
 
 def test_mobile_feasibility_page_renders_backend_data(client) -> None:
     _setup_feasibility_case()
+    user, _ = User.objects.get_or_create(username="41143206s")
+    client.force_login(user)
 
     response = client.get(
         "/graduation/feasibility/?target=113-1",

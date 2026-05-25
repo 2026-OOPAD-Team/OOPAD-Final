@@ -7,10 +7,12 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
+from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
 from django.db.models import Avg, Count
 from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404
+from django.urls import reverse_lazy
 
 # ``resolve_authenticated_student`` is aliased so the call sites lower in
 # this file stay stable. The helper centralises the rule that anonymous
@@ -198,7 +200,7 @@ def _wanted_category_label(category: str) -> str:
     )
 
 
-class WriteReviewView(MobileAwareView):
+class WriteReviewView(LoginRequiredMixin, MobileAwareView):
     """UC-11 / UC-13 review write form.
 
     GET renders the form with one of two modes (``mode=rating`` or
@@ -206,9 +208,14 @@ class WriteReviewView(MobileAwareView):
     (``submit_course_rating`` / ``submit_structured_review``) and
     redirects back to the course detail page on success or re-renders
     with ``form_error`` on validation failure.
+
+    Anonymous visitors are bounced to the login page — only an
+    authenticated student can author a review, and we never want a
+    bogus / spoofed ``course_code`` POST to silently 200.
     """
 
     template_name = "reviews/write.html"
+    login_url = reverse_lazy("core:login")
 
     _DIM_LABELS = (
         ("teaching_quality", "教學品質"),
@@ -223,11 +230,11 @@ class WriteReviewView(MobileAwareView):
         mode = self.request.GET.get("mode", "rating")
         course_record = None
         if code:
-            course_record = (
-                CourseRecord.objects
-                .select_related("teacher")
-                .filter(code=code)
-                .first()
+            # Resolve the course strictly: a bogus / typo'd code must 404
+            # so the form can't be rendered against a nonexistent target.
+            course_record = get_object_or_404(
+                CourseRecord.objects.select_related("teacher"),
+                code=code,
             )
 
         form_values = context.get("form_values") or {}
