@@ -1,3 +1,4 @@
+from apps.core import semester as current_semester
 from apps.core.models import StudentRecord
 from apps.core.views import MobileAwareView, resolve_authenticated_student
 from apps.graduation.models import StudentIdentityRecord
@@ -20,11 +21,9 @@ _IDENTITY_ORDER = {
     "program": 3,
 }
 
-# Single source of truth for the active NTNU academic year + term. When the
-# term rolls over (e.g. NTNU enters 115-1), bump this single tuple. All
-# feasibility tab labels are computed relative to this constant + the
-# student's current grade.
-CURRENT_SEMESTER: tuple[int, int] = (114, 2)
+# Alias the project-wide semester tuple. Bump ``apps.core.semester``
+# at term rollover; this module no longer carries its own constant.
+CURRENT_SEMESTER: tuple[int, int] = current_semester.TUPLE
 
 # Tab definitions for a "typical" 4-year track. Each entry is
 # (grade_year, term, label_prefix) where label_prefix is the Chinese

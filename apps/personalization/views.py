@@ -6,6 +6,7 @@ from datetime import date
 from django.http import HttpResponse, HttpResponseRedirect
 from django.urls import reverse
 
+from apps.core import semester as current_semester
 from apps.core.models import StudentCourseEnrollmentRecord, StudentRecord
 from apps.core.views import MobileAwareView
 from apps.personalization.services import (
@@ -61,11 +62,11 @@ class CalendarSyncView(MobileAwareView):
 
     template_name = "personalization/calendar.html"
 
-    # Current academic semester. TODO: lift into apps/core/semester.py so
-    # courses / planner / personalization stop duplicating this constant.
-    # Update each new term to match the canonical NTNU calendar.
-    CURRENT_SEMESTER_LABEL = "114-2"
-    CURRENT_SEMESTER_START = "2026-02-17"  # Monday of week 1, spring 2026
+    # Alias the project-wide semester constants from ``apps.core.semester``.
+    # Update there once per term rollover; this view picks the change up
+    # without further edits.
+    CURRENT_SEMESTER_LABEL = current_semester.CODE
+    CURRENT_SEMESTER_START = current_semester.START_MONDAY
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
