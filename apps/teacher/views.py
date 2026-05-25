@@ -12,6 +12,7 @@ from django.db.models import Count, Q
 from django.http import Http404, HttpResponseBadRequest, HttpResponseForbidden, HttpResponseRedirect
 from django.shortcuts import get_object_or_404
 
+from apps.core import semester as current_semester
 from apps.core.models import (
     CourseRecord,
     StudentCourseEnrollmentRecord,
@@ -24,7 +25,10 @@ from apps.teacher.forms import TimeslotValidationError, validate_timeslots_json
 from domain.teacher.syllabus_update import SyllabusUpdate
 from domain.teacher.teacher_portal import TeacherPortal
 
-_CURRENT_SEMESTER = "113-1"
+# Keep a module-local alias so the rest of the file reads naturally;
+# centralised in ``apps.core.semester`` so we only update one constant
+# at term rollover.
+_CURRENT_SEMESTER = current_semester.CODE
 
 # Synthetic email suffix produced by ``tools.scrapers`` when the NTNU
 # course page does not expose a real address. Treat these as missing in

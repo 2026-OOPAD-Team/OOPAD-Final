@@ -10,6 +10,7 @@ from django.core.paginator import Paginator
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db.models import Count, Q
 
+from apps.core import semester as current_semester
 from apps.core.models import (
     CourseOffering,
     CourseRecord,
@@ -242,10 +243,10 @@ NTNU_114_2_KEY_DATES: tuple[dict, ...] = (
     {"date": date(2026, 6, 27), "label": "暑假開始",         "kind": "neutral"},
     {"date": date(2026, 9, 8),  "label": "114-3 暑修開始",   "kind": "neutral"},
 )
-# Single source of truth for the active semester label rendered in the
-# hero greeting and on the per-version rows downstream. Update here when
-# the term rolls over.
-CURRENT_SEMESTER_LABEL = "114 學年度 · 春季學期"
+# Alias the project-wide semester label. The hero greeting and per-version
+# rows downstream read from this name; the value lives in
+# ``apps.core.semester`` so the term rollover is a one-line edit.
+CURRENT_SEMESTER_LABEL = current_semester.LABEL
 # NTNU CSIE undergraduate minimum credit threshold for graduation.
 # Used by the dashboard progress bar; can be overridden per-identity
 # via the graduation module once that's hooked up here.
