@@ -269,3 +269,47 @@ def test_empty_query_returns_all(teacher: TeacherRecord) -> None:
     response = Client().get("/search/nl/?q=")
     assert response.status_code == 200
     assert response.context["total_count"] == 1
+
+
+# ---------------------------------------------------------------------------
+# Source-path tracking — the UI shows "規則引擎" / "Claude Haiku 模型"
+# based on which path actually produced the parse.
+# ---------------------------------------------------------------------------
+
+
+def test_rules_only_mode_reports_rule_unavailable_source(
+    teacher: TeacherRecord, monkeypatch,
+) -> None:
+    """When provider is ``rules``, the source flag pins ``rule_only``.
+
+    The legacy provider name distinguishes deliberate rule-only setups
+    (tests, demos) from the "LLM is configured but not needed" case.
+    """
+    monkeypatch.setenv("DJANGO_NL_PROVIDER", "rules")
+    _make_course(
+        teacher, "S1", "資料結構",
+        timeslots=[{"day": 1, "period": 3}],
+    )
+    response = Client().get("/search/nl/?q=週一的課")
+    assert response.status_code == 200
+    assert response.context["nl_source"] == "rule_only"
+
+
+def test_hybrid_without_api_key_reports_unavailable(
+    teacher: TeacherRecord, monkeypatch,
+) -> None:
+    """Hybrid provider + no ``ANTHROPIC_API_KEY`` → ``rule_unavailable``.
+
+    This is the live prod state today: the env var hasn't been set on
+    Railway yet, so the LLM parser is never wired up and every query
+    is served by the rule engine.
+    """
+    monkeypatch.setenv("DJANGO_NL_PROVIDER", "hybrid")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    _make_course(
+        teacher, "S2", "演算法概論",
+        timeslots=[{"day": 2, "period": 4}],
+    )
+    response = Client().get("/search/nl/?q=週二的演算法")
+    assert response.status_code == 200
+    assert response.context["nl_source"] == "rule_unavailable"
