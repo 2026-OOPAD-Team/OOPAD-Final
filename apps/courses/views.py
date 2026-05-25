@@ -19,6 +19,7 @@ from apps.core.models import (
 )
 from apps.core.services import course_record_to_domain, school_period_map
 from apps.core.views import MobileAwareView, resolve_authenticated_student
+from apps.courses.services import llm_throttle
 from apps.planner.models import TimetableVersionRecord
 from apps.planner.services import (
     _student_with_enrollments,
@@ -1225,7 +1226,44 @@ def _anthropic_call(prompt: str) -> str:
     return text or ""
 
 
-def _build_dispatcher() -> NLQueryDispatcher:
+class _LLMCallTracker:
+    """Wraps ``_anthropic_call`` so the view can see whether the LLM
+    actually fired this request, and gate the call on the throttle.
+
+    The dispatcher calls into ``self.invoke`` instead of the raw
+    ``_anthropic_call``. We check the throttle first; if the request
+    is over quota we raise so the dispatcher catches and falls back
+    to the rule result.  On success we record one unit against the
+    counters AFTER the API returns, so a network failure doesn't burn
+    quota.
+    """
+
+    def __init__(self, request):
+        self.request = request
+        self.was_called = False
+        self.was_throttled = False
+        self.throttle_reason = ""
+        self.throttle_used = 0
+        self.throttle_limit = 0
+
+    def invoke(self, prompt: str) -> str:
+        decision = llm_throttle.check(self.request)
+        if not decision.allowed:
+            self.was_throttled = True
+            self.throttle_reason = decision.reason
+            self.throttle_used = decision.used
+            self.throttle_limit = decision.limit
+            raise RuntimeError(
+                f"NL LLM call throttled: {decision.reason} "
+                f"({decision.used}/{decision.limit})"
+            )
+        result = _anthropic_call(prompt)
+        self.was_called = True
+        llm_throttle.record(self.request)
+        return result
+
+
+def _build_dispatcher(tracker: _LLMCallTracker | None = None) -> NLQueryDispatcher:
     """Construct a configured :class:`NLQueryDispatcher` for the current env.
 
     The LLM parser is wired in only when the provider asks for it AND
@@ -1233,12 +1271,17 @@ def _build_dispatcher() -> NLQueryDispatcher:
     is set. Missing any of those three silently degrades to the
     rule-based path — the endpoint must never 500 just because the
     optional LLM is offline.
+
+    Pass a :class:`_LLMCallTracker` to gate calls on the throttle and
+    surface which path actually ran. Omitting it (e.g. in tests) uses
+    the raw ``_anthropic_call`` with no throttling and no tracking.
     """
     provider = _nl_provider()
     rule_parser = RuleBasedNLParser(dept_resolver=_live_dept_resolver)
     llm_parser: AnthropicLLMParser | None = None
     if provider in {"llm", "hybrid"} and _llm_available():
-        llm_parser = AnthropicLLMParser(anthropic_call=_anthropic_call)
+        call_fn = tracker.invoke if tracker is not None else _anthropic_call
+        llm_parser = AnthropicLLMParser(anthropic_call=call_fn)
     return NLQueryDispatcher(
         provider=provider,  # type: ignore[arg-type]
         rule_parser=rule_parser,
@@ -1433,15 +1476,24 @@ class NLSearchView(BaseCourseView):
             results = facade.search(all_courses, search_context)
             parsed_filters = dict(search_context.extras)
             parsed_filters.pop('query_string', None)
+            context['nl_source'] = 'keybert_legacy'
         else:
             # New default: hybrid rule + LLM dispatcher. Returns a
             # ParsedQuery with structured filters; we project that
             # into SearchContext.extras and run the strategy chain.
-            results, parsed_filters = self._run_hybrid_pipeline(
+            (
+                results,
+                parsed_filters,
+                nl_source_info,
+            ) = self._run_hybrid_pipeline(
                 query=query,
                 all_courses=all_courses,
                 search_context=search_context,
             )
+            context['nl_source'] = nl_source_info.get('source', 'rule')
+            context['nl_throttle_reason'] = nl_source_info.get('reason', '')
+            context['nl_throttle_used'] = nl_source_info.get('used', 0)
+            context['nl_throttle_limit'] = nl_source_info.get('limit', 0)
 
         # Paginate so 16 MB responses become 200 KB responses.
         page_number = _safe_int(self.request.GET.get('page'), 1)
@@ -1474,7 +1526,7 @@ class NLSearchView(BaseCourseView):
         query: str,
         all_courses: list,
         search_context: SearchContext,
-    ) -> tuple[list, dict]:
+    ) -> tuple[list, dict, dict]:
         """Run the rule + LLM dispatcher and apply the strategy chain.
 
         Steps:
@@ -1488,17 +1540,44 @@ class NLSearchView(BaseCourseView):
            pattern as :class:`SearchView`, where we keep dept matching
            in the view because the live ``CourseOffering.department``
            strings don't fit the legacy strategy's static map.
+
+        Returns ``(results, parsed_filters, source_info)`` where
+        ``source_info`` carries the path actually taken so the UI can
+        say "AI 模型解析" vs "規則引擎" honestly.
         """
         # Empty query — return everything (frontend treats this as
         # "show me the whole catalog" so the user can browse).
         if not query.strip():
-            return list(all_courses), {}
+            return list(all_courses), {}, {"source": "empty"}
 
-        dispatcher = _build_dispatcher()
+        tracker = _LLMCallTracker(self.request)
+        dispatcher = _build_dispatcher(tracker=tracker)
         try:
             parsed: ParsedQuery = dispatcher.parse(query)
         except Exception:  # noqa: BLE001 — keep endpoint alive on any parser glitch
             parsed = ParsedQuery()
+
+        # Decide which path actually produced the parse.
+        # - "llm": LLM was invoked and returned successfully
+        # - "rule_high_confidence": LLM available but rule was sufficient
+        # - "rule_throttled": LLM call was blocked by the per-IP / global cap
+        # - "rule_unavailable": LLM not configured (no API key / SDK)
+        # - "rule_only": provider is set to "rules" or "none"
+        if tracker.was_called:
+            source = "llm"
+        elif tracker.was_throttled:
+            source = "rule_throttled"
+        elif dispatcher.llm_parser is None:
+            source = "rule_unavailable" if _nl_provider() in {"llm", "hybrid"} else "rule_only"
+        else:
+            source = "rule_high_confidence"
+
+        source_info = {
+            "source": source,
+            "reason": tracker.throttle_reason,
+            "used": tracker.throttle_used,
+            "limit": tracker.throttle_limit,
+        }
 
         extras = _parsed_to_extras(parsed)
         # ConflictFilter consumes the student object plus an explicit
@@ -1572,4 +1651,4 @@ class NLSearchView(BaseCourseView):
             k: v for k, v in parsed_filters.items()
             if v not in (None, [], (), False)
         }
-        return results, parsed_filters
+        return results, parsed_filters, source_info

@@ -30,7 +30,24 @@
 {% if query %}
   {% if parsed_filters %}
     <div class="mb-6 p-4 bg-blue-50 rounded-lg border border-blue-100">
-      <p class="text-xs font-bold text-blue-800 mb-2 uppercase tracking-wider">AI 檢測到的過濾條件：</p>
+      <p class="text-xs font-bold text-blue-800 mb-2 uppercase tracking-wider">
+        {% if nl_source == 'llm' %}
+          Claude Haiku 模型解析的過濾條件
+        {% elif nl_source == 'rule_high_confidence' %}
+          規則引擎解析的過濾條件
+          <span class="text-blue-500 font-normal normal-case">（LLM 備援已啟用，但這個 query 規則引擎已能完整解析，未呼叫模型）</span>
+        {% elif nl_source == 'rule_throttled' %}
+          規則引擎解析的過濾條件
+          <span class="text-amber-600 font-normal normal-case">（Claude Haiku LLM 配額已用盡：{{ nl_throttle_used }} / {{ nl_throttle_limit }}）</span>
+        {% elif nl_source == 'rule_unavailable' %}
+          規則引擎解析的過濾條件
+          <span class="text-gray-500 font-normal normal-case">（LLM 備援目前未配置）</span>
+        {% elif nl_source == 'keybert_legacy' %}
+          KeyBERT 語意關鍵字
+        {% else %}
+          規則引擎解析的過濾條件
+        {% endif %}
+      </p>
       <div class="flex flex-wrap gap-2">
         {% for key, val in parsed_filters.items %}
           <span class="px-2 py-1 bg-white text-blue-700 border border-blue-200 rounded text-xs font-medium">
