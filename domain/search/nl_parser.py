@@ -90,6 +90,74 @@ _AND_TOKENS: frozenset[str] = frozenset({"並", "且", "並且", "而且"})
 _CREDITS_RE = re.compile(r"(\d+)\s*學分")
 _NO_CONFLICT_TOKENS: frozenset[str] = frozenset({"不衝堂", "無衝堂", "不衝突", "不要衝堂"})
 
+# "週X沒課" / "不要週X" / "避開週三" / "免週三" — student wants that
+# weekday to be free. We treat these as negative (free-day) hints
+# rather than positive day filters; FreeDayFilter excludes any course
+# that has a class on the flagged day.
+_FREE_DAY_NEG_TOKENS: tuple[str, ...] = (
+    "沒課", "無課", "沒事", "有空", "空堂", "空檔",
+    "不要", "避開", "避免", "別", "不想", "免",
+)
+
+# Chinese ordinal characters for period numbers. NTNU uses 1..10 then
+# A..E; the rule parser sees Chinese ordinals (一..十) and emits the
+# matching period integer. Periods A..E are 11..15.
+_CHINESE_ORDINAL: dict[str, int] = {
+    "一": 1, "二": 2, "三": 3, "四": 4, "五": 5,
+    "六": 6, "七": 7, "八": 8, "九": 9, "十": 10,
+    "1": 1, "2": 2, "3": 3, "4": 4, "5": 5,
+    "6": 6, "7": 7, "8": 8, "9": 9,
+    "A": 11, "B": 12, "C": 13, "D": 14, "E": 15,
+    "a": 11, "b": 12, "c": 13, "d": 14, "e": 15,
+}
+# "第一節" / "第3節" / "第A節" etc. — pick the first such mention.
+_PERIOD_START_RE = re.compile(
+    r"第\s*([一二三四五六七八九十1-9A-Ea-e])\s*節"
+)
+# Compound "週X第Y節" — when both day and period number appear we keep
+# both signals (DayFilter + PeriodStartFilter).
+# Standalone numeric periods like "週一1節" or "週一上1節" stay out
+# of scope to avoid false positives on "1 學分" type phrases.
+
+# Rating threshold phrases. Captures "評價4以上 / 評分高於 4 / 評分超過 3.5 / 評分 >= 4".
+_RATING_MIN_RE = re.compile(
+    r"(?:評價|評分|分數)\s*(?:高於|超過|大於|>=|≥|>)?\s*"
+    r"(\d+(?:\.\d+)?)\s*(?:分)?\s*(?:以上|或以上)?"
+)
+
+# Common course-name shorthands used by NTNU students. The values are
+# substrings that match course names in the catalog ("線性代數" appears
+# in the official catalog as "線性代數一/二", so a substring filter is
+# enough). Maintained by hand — extend as new abbreviations appear.
+_SUBJECT_ALIASES: dict[str, tuple[str, ...]] = {
+    "線代": ("線性代數",),
+    "微積": ("微積分",),
+    "微積分": ("微積分",),
+    "離散": ("離散數學",),
+    "機概": ("計算機概論",),
+    "計概": ("計算機概論",),
+    "資結": ("資料結構",),
+    "演算": ("演算法",),
+    "ML": ("機器學習",),
+    "DL": ("深度學習",),
+    "OOP": ("物件導向", "物件導向程式設計"),
+    "OS": ("作業系統",),
+    "DB": ("資料庫",),
+    "計組": ("計算機組織", "計算機結構"),
+    "計結": ("計算機結構",),
+    "編譯": ("編譯器",),
+    "系統": ("作業系統",),
+    "普物": ("普通物理",),
+    "普化": ("普通化學",),
+}
+
+# Instructor hint — "X 老師" or "X 教授" with the name appearing
+# immediately before. Accepts a 1..6 Han-character prefix so 1-char
+# Chinese family names (陳, 林, 王 ...) still register. Single-char
+# matches typically resolve to the surname-only proxy ("陳教授") which
+# InstructorFilter then substring-matches against the catalog.
+_INSTRUCTOR_RE = re.compile(r"([一-鿿]{1,6})\s*(?:老師|教授)")
+
 
 @dataclass(frozen=True)
 class ParsedQuery:
@@ -112,6 +180,11 @@ class ParsedQuery:
     no_conflict: bool = False
     max_workload: float | None = None
     keywords: tuple[str, ...] = field(default_factory=tuple)
+    # New rule-parser outputs (PR: wire NL predicates into filter).
+    free_days: tuple[int, ...] = ()
+    period_start: int | None = None
+    instructor: str | None = None
+    subject_keywords: tuple[str, ...] = field(default_factory=tuple)
 
     def is_empty(self) -> bool:
         """Return True when no structured filter was extracted.
@@ -131,6 +204,10 @@ class ParsedQuery:
             and self.a_plus_min is None
             and not self.no_conflict
             and self.max_workload is None
+            and not self.free_days
+            and self.period_start is None
+            and self.instructor is None
+            and not self.subject_keywords
         )
 
 
@@ -150,6 +227,7 @@ class RuleBasedNLParser:
     PERIOD_BUCKET = _PERIOD_BUCKET
     GRADING_KEYWORDS = _GRADING_KEYWORDS
     DEPT_ALIASES = _DEPT_ALIASES
+    SUBJECT_ALIASES = _SUBJECT_ALIASES
 
     # Tokens we want jieba to keep whole — built once at class load.
     _CUSTOM_DICT: tuple[str, ...] = tuple(
@@ -158,9 +236,11 @@ class RuleBasedNLParser:
             | set(_PERIOD_BUCKET)
             | set(_GRADING_KEYWORDS)
             | set(_DEPT_ALIASES)
+            | set(_SUBJECT_ALIASES)
             | _OR_TOKENS
             | _AND_TOKENS
-            | _NO_CONFLICT_TOKENS,
+            | _NO_CONFLICT_TOKENS
+            | set(_FREE_DAY_NEG_TOKENS),
             key=lambda w: (-len(w), w),
         )
     )
@@ -187,14 +267,24 @@ class RuleBasedNLParser:
         normalised = self._normalise(query)
         tokens = self._segment(normalised)
 
-        days = self._extract_days(tokens, normalised)
+        # Split day mentions into positive ("週三的課") and negative
+        # ("週三沒課的線代") buckets. The negative bucket feeds
+        # FreeDayFilter; the positive bucket keeps the DayFilter
+        # contract.
+        days, free_days = self._extract_days(tokens, normalised)
         period_range = self._extract_period_range(tokens, normalised)
+        period_start = self._extract_period_start(normalised)
         departments, dept_logic, dept_tokens = self._extract_departments(
             tokens, normalised,
         )
         grading_min = self._extract_grading_sweetness(tokens, normalised)
         credits_val = self._extract_credits(normalised)
         no_conflict = self._extract_no_conflict(normalised)
+        rating_min = self._extract_rating_min(normalised)
+        instructor, instructor_token = self._extract_instructor(normalised)
+        subject_keywords, subject_alias_tokens = self._extract_subject_keywords(
+            tokens, normalised,
+        )
 
         # Everything we didn't claim above stays as fuzzy-match keywords.
         # Strip whitespace, punctuation, single chars, and any token we
@@ -205,11 +295,17 @@ class RuleBasedNLParser:
             | set(_GRADING_KEYWORDS)
             | set(_DEPT_ALIASES)
             | set(dept_tokens)
+            | set(subject_alias_tokens)
+            | set(_FREE_DAY_NEG_TOKENS)
             | _OR_TOKENS
             | _AND_TOKENS
             | _NO_CONFLICT_TOKENS
-            | {"學分", "的", "課", "課程", "請", "我", "想", "找"}
+            | {"學分", "的", "課", "課程", "請", "我", "想", "找", "節", "第"}
         )
+        if instructor_token:
+            consumed.add(instructor_token)
+            consumed.add(f"{instructor_token}老師")
+            consumed.add(f"{instructor_token}教授")
         keywords = tuple(
             t for t in tokens
             if (
@@ -228,8 +324,13 @@ class RuleBasedNLParser:
             department_logic=dept_logic,
             grading_sweetness_min=grading_min,
             credits=credits_val,
+            rating_min=rating_min,
             no_conflict=no_conflict,
             keywords=keywords,
+            free_days=free_days,
+            period_start=period_start,
+            instructor=instructor,
+            subject_keywords=subject_keywords,
         )
 
     # -- internals ---------------------------------------------------
@@ -279,22 +380,47 @@ class RuleBasedNLParser:
     @classmethod
     def _extract_days(
         cls, tokens: list[str], raw: str,
-    ) -> tuple[int, ...]:
-        """Return the set of day numbers (1=Mon..7=Sun) mentioned."""
-        found: list[int] = []
-        # Token-level first so we honour explicit boundaries.
-        for tok in tokens:
-            if tok in cls.DAY_MAP:
-                day = cls.DAY_MAP[tok]
-                if day not in found:
-                    found.append(day)
-        if found:
-            return tuple(found)
-        # Substring fallback for cases where jieba split the day word.
-        for key, day in cls.DAY_MAP.items():
-            if key in raw and day not in found:
-                found.append(day)
-        return tuple(found)
+    ) -> tuple[tuple[int, ...], tuple[int, ...]]:
+        """Return ``(positive_days, free_days)`` extracted from the query.
+
+        A day mention paired with a negation token nearby ("週三沒課",
+        "不要週三", "避開週三") becomes a *free* day — the student
+        wants that weekday to stay empty. All other mentions are
+        positive (the student wants courses on that day).
+
+        We scan the raw string for each day key; for every hit we check
+        a small character window on either side for a negation marker.
+        That window is intentionally narrow (12 chars) so a negation
+        elsewhere in the query doesn't flip an unrelated day.
+        """
+        positive: list[int] = []
+        free: list[int] = []
+        window = 12
+        # Walk the raw string to catch every occurrence even when jieba
+        # left the day phrase whole or split it. We look at all the
+        # day keys in descending length order so "禮拜五" matches
+        # before "禮拜".
+        for key in sorted(cls.DAY_MAP, key=len, reverse=True):
+            day = cls.DAY_MAP[key]
+            search_from = 0
+            while True:
+                idx = raw.find(key, search_from)
+                if idx == -1:
+                    break
+                search_from = idx + len(key)
+                # Inspect the surrounding window for a negation marker.
+                start = max(0, idx - window)
+                end = min(len(raw), idx + len(key) + window)
+                context = raw[start:end]
+                if any(neg in context for neg in _FREE_DAY_NEG_TOKENS):
+                    if day not in free:
+                        free.append(day)
+                else:
+                    if day not in positive:
+                        positive.append(day)
+        # If a day is in both buckets (e.g. "週三沒課，週五找一門")
+        # the substring scan correctly recorded both; keep them separate.
+        return tuple(positive), tuple(free)
 
     @classmethod
     def _extract_period_range(
@@ -424,3 +550,76 @@ class RuleBasedNLParser:
     @staticmethod
     def _extract_no_conflict(raw: str) -> bool:
         return any(token in raw for token in _NO_CONFLICT_TOKENS)
+
+    @staticmethod
+    def _extract_period_start(raw: str) -> int | None:
+        """Return the integer period the student named, or None.
+
+        Captures "第一節" / "第3節" / "第A節". Only the first match is
+        returned — compound queries like "第一節到第三節" would be
+        better handled by the LLM fallback or a future range extractor.
+        """
+        match = _PERIOD_START_RE.search(raw)
+        if not match:
+            return None
+        token = match.group(1)
+        return _CHINESE_ORDINAL.get(token)
+
+    @staticmethod
+    def _extract_rating_min(raw: str) -> float | None:
+        """Return the minimum rating asked for (e.g. "評價4以上") or None.
+
+        We anchor on the keyword 評價/評分/分數 so a bare "4" or a
+        random "4 以上" elsewhere in the query doesn't pick up.
+        """
+        match = _RATING_MIN_RE.search(raw)
+        if not match:
+            return None
+        try:
+            value = float(match.group(1))
+        except ValueError:
+            return None
+        if value < 0 or value > 5:
+            return None
+        return value
+
+    @staticmethod
+    def _extract_instructor(raw: str) -> tuple[str | None, str]:
+        """Return (instructor_name, alias_token).
+
+        Matches "X 老師 / X 教授" where X is 2..6 Han characters. The
+        alias token is what the consumed-set should ignore in the
+        keyword leftovers; if no match, both fields are empty.
+        """
+        match = _INSTRUCTOR_RE.search(raw)
+        if not match:
+            return None, ""
+        name = match.group(1).strip()
+        if not name:
+            return None, ""
+        return name, name
+
+    @classmethod
+    def _extract_subject_keywords(
+        cls, tokens: list[str], raw: str,
+    ) -> tuple[tuple[str, ...], list[str]]:
+        """Return (canonical_subject_substrings, matched_alias_tokens).
+
+        Walks the SUBJECT_ALIASES table; for every alias that appears
+        in the query (either as a discrete token or as a substring) we
+        emit the canonical substring set. Used by SubjectKeywordFilter
+        to narrow the catalog down to courses whose name actually
+        contains the looked-for subject (so "線代" doesn't return
+        every course on Wednesday with "代" anywhere in its name).
+        """
+        hits: list[str] = []
+        matched_aliases: list[str] = []
+        token_set = set(tokens)
+        # Longest aliases first so "微積分" claims before bare "微積".
+        for alias in sorted(cls.SUBJECT_ALIASES, key=len, reverse=True):
+            if alias in token_set or alias in raw:
+                matched_aliases.append(alias)
+                for canonical in cls.SUBJECT_ALIASES[alias]:
+                    if canonical not in hits:
+                        hits.append(canonical)
+        return tuple(hits), matched_aliases

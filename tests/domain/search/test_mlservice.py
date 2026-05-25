@@ -142,6 +142,11 @@ def test_prime_jieba_runs_only_once() -> None:
         # via sys.modules instead.
         import sys
 
+        # IMPORTANT: snapshot the real jieba module before we shadow it so
+        # we can restore it afterwards. If we just ``pop`` we tear down the
+        # real module's custom-dictionary state, which makes every later
+        # test that depends on ``jieba.add_word`` segmentation flake.
+        real_jieba = sys.modules.get("jieba")
         sys.modules["jieba"] = fake_jieba
         try:
             mlservice_mod.MLService._jieba_ready = False
@@ -154,7 +159,10 @@ def test_prime_jieba_runs_only_once() -> None:
                 mlservice_mod.MLService.CUSTOM_WORDS,
             )
         finally:
-            sys.modules.pop("jieba", None)
+            if real_jieba is not None:
+                sys.modules["jieba"] = real_jieba
+            else:
+                sys.modules.pop("jieba", None)
 
 
 def test_no_match_returns_empty_dict() -> None:
