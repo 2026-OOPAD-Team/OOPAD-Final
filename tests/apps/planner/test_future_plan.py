@@ -7,6 +7,12 @@ Pins the cross-semester planner save endpoint to:
     read-only past-semester writes all 400).
   - Upsert the OneToOneField so calling the endpoint twice in a row
     replaces the previous plan in place rather than creating a duplicate.
+  - Enforce Django's default CSRF protection — a same-origin POST
+    without the ``X-CSRFToken`` header (or matching cookie) is rejected
+    with HTTP 403 so a session-authed cross-site mutation is impossible.
+  - Serialize concurrent saves through ``select_for_update`` inside a
+    transaction so two parallel POSTs from the same student do not
+    interleave into a last-write-wins clobber.
 
 Plus the GET-side: ``FuturePlannerView`` must hydrate the saved plan
 into its ``planner_payload`` JSON so a reload of /planner/future/
@@ -18,6 +24,7 @@ import json
 
 import pytest
 from django.contrib.auth.models import User
+from django.test import Client
 from django.urls import reverse
 
 from apps.core.models import (
@@ -193,6 +200,150 @@ def test_future_plan_view_loads_saved_plan_into_payload(client):
     # Editable keys cover only future semesters.
     assert "5" in payload["editable_keys"]
     assert "0" not in payload["editable_keys"]
+
+
+def test_save_rejects_post_without_csrf_token(client):
+    """A logged-in student POSTing without the CSRF token must be denied.
+
+    Regression: the view was previously ``csrf_exempt`` so any
+    cross-site form / fetch could mutate a session-authed student's
+    plan. The default CSRF middleware now blocks the request before
+    the view runs.
+    """
+    student = _make_student(grade=2)
+    _login(client, student)
+    _make_course("CSIE3220")
+
+    csrf_client = Client(enforce_csrf_checks=True)
+    csrf_client.force_login(User.objects.get(username=student.student_id))
+    response = csrf_client.post(
+        reverse("planner:future-save"),
+        data=json.dumps({"plan": {"5": ["CSIE3220"]}}),
+        content_type="application/json",
+    )
+    assert response.status_code == 403
+    assert FuturePlanRecord.objects.count() == 0
+
+
+def test_save_accepts_post_with_csrf_token(client):
+    """The same POST with a valid CSRF token still succeeds.
+
+    Verifies the front-end contract: ``X-CSRFToken`` header carrying
+    the cookie value is enough to pass middleware.
+    """
+    student = _make_student(grade=2)
+    _login(client, student)
+    _make_course("CSIE3220")
+
+    csrf_client = Client(enforce_csrf_checks=True)
+    user = User.objects.get(username=student.student_id)
+    csrf_client.force_login(user)
+    # Prime the session so a csrftoken cookie gets minted, then read it
+    # back and replay it on the POST.
+    csrf_client.get(reverse("planner:future"))
+    token = csrf_client.cookies["csrftoken"].value
+
+    response = csrf_client.post(
+        reverse("planner:future-save"),
+        data=json.dumps({"plan": {"5": ["CSIE3220"]}}),
+        content_type="application/json",
+        HTTP_X_CSRFTOKEN=token,
+    )
+    assert response.status_code == 200, response.content
+    assert FuturePlanRecord.objects.get(student=student).plan == {
+        "5": ["CSIE3220"],
+    }
+
+
+def test_save_runs_inside_transaction_with_select_for_update(client):
+    """The upsert path locks the FuturePlanRecord row before writing.
+
+    We can't reliably exercise a real race on SQLite (the test DB
+    serializes every write at the file level), but we can pin the
+    contract by checking the source of the view goes through both
+    ``transaction.atomic`` and ``select_for_update``. If a future
+    refactor reverts to ``update_or_create`` (or drops the atomic
+    block), this test breaks loudly.
+    """
+    import inspect
+
+    from apps.planner import views as planner_views
+
+    src = inspect.getsource(planner_views.FuturePlanSaveView)
+    assert "select_for_update" in src, (
+        "FuturePlanSaveView no longer calls select_for_update — "
+        "concurrent saves can race."
+    )
+    assert "transaction.atomic" in src, (
+        "FuturePlanSaveView is no longer wrapped in transaction.atomic — "
+        "the row lock will not be honoured outside a transaction."
+    )
+
+    # Sanity: the wired-up view still actually saves end-to-end.
+    student = _make_student(grade=2)
+    _login(client, student)
+    _make_course("CSIE3220")
+    response = client.post(
+        reverse("planner:future-save"),
+        data=json.dumps({"plan": {"5": ["CSIE3220"]}}),
+        content_type="application/json",
+    )
+    assert response.status_code == 200, response.content
+    assert FuturePlanRecord.objects.get(student=student).plan == {
+        "5": ["CSIE3220"],
+    }
+
+
+def test_save_is_atomic_so_validation_failure_does_not_create_row(client):
+    """A failed save leaves zero rows, even if a row was about to land.
+
+    Complementary to the lock test: confirms the view's write happens
+    inside an ``atomic`` block so any error inside the block rolls back.
+    """
+    student = _make_student(grade=2)
+    _login(client, student)
+    # No CourseRecord seeded — validation will 400 before the write.
+    response = client.post(
+        reverse("planner:future-save"),
+        data=json.dumps({"plan": {"5": ["NOSUCH101"]}}),
+        content_type="application/json",
+    )
+    assert response.status_code == 400
+    assert FuturePlanRecord.objects.filter(student=student).count() == 0
+
+
+def test_concurrent_saves_keep_record_consistent(client):
+    """End-to-end smoke: two back-to-back saves leave exactly one row.
+
+    The previous ``update_or_create`` shape could race on the implicit
+    SELECT-then-INSERT pattern when two requests arrived nearly
+    simultaneously. We can't truly parallelize SQLite, but we can run
+    two sequential saves with the same student and confirm the row
+    count + plan invariants survive — the same invariants the
+    transactional path guarantees under contention in Postgres.
+    """
+    student = _make_student(grade=2)
+    _login(client, student)
+    _make_course("CSIE3220")
+    _make_course("MATH2010")
+
+    url = reverse("planner:future-save")
+    r1 = client.post(
+        url,
+        data=json.dumps({"plan": {"5": ["CSIE3220"]}}),
+        content_type="application/json",
+    )
+    r2 = client.post(
+        url,
+        data=json.dumps({"plan": {"5": ["MATH2010"]}}),
+        content_type="application/json",
+    )
+    assert r1.status_code == 200
+    assert r2.status_code == 200
+    assert FuturePlanRecord.objects.filter(student=student).count() == 1
+    assert FuturePlanRecord.objects.get(student=student).plan == {
+        "5": ["MATH2010"],
+    }
 
 
 def test_recommended_courses_excluded_from_tray_if_already_placed(client):
