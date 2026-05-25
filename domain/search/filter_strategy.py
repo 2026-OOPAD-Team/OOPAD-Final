@@ -335,6 +335,133 @@ class PeriodRangeFilter(FilterStrategy):
         ]
 
 
+class FreeDayFilter(FilterStrategy):
+    """Drop courses that have any timeslot on the requested free days.
+
+    ``extras['free_days']`` is a tuple of 1..7 weekday integers the
+    student wants to leave open. Any course that lands on one of those
+    days is excluded. Missing / empty value passes everything through.
+
+    Example: ``free_days=(3,)`` → "週三沒課的課" — keep only courses
+    that do NOT meet on Wednesday.
+    """
+
+    def apply(
+        self, courses: list[BaseCourse], context: SearchContext,
+    ) -> list[BaseCourse]:
+        free_raw = context.extras.get("free_days") or ()
+        if not free_raw:
+            return courses
+        free = frozenset(free_raw)
+        return [
+            c for c in courses
+            if not any(slot.day in free for slot in c.timeslots)
+        ]
+
+
+class PeriodStartFilter(FilterStrategy):
+    """Keep courses with at least one timeslot at ``extras['period_start']``.
+
+    Used when the student named a specific period number ("週一第一節").
+    A missing value passes through. Note this is independent of
+    ``PeriodRangeFilter`` — they can both apply (period_start is a
+    point check; period_range is a window check).
+    """
+
+    def apply(
+        self, courses: list[BaseCourse], context: SearchContext,
+    ) -> list[BaseCourse]:
+        target = context.extras.get("period_start")
+        if target is None:
+            return courses
+        try:
+            target_int = int(target)
+        except (TypeError, ValueError):
+            return courses
+        return [
+            c for c in courses
+            if any(slot.period == target_int for slot in c.timeslots)
+        ]
+
+
+class InstructorFilter(FilterStrategy):
+    """Keep courses whose teacher name contains ``extras['instructor']``.
+
+    Substring (not exact) match so "林軒田" matches "林軒田" and also
+    "林軒田老師" stored in the catalog. Missing value passes through.
+    """
+
+    def apply(
+        self, courses: list[BaseCourse], context: SearchContext,
+    ) -> list[BaseCourse]:
+        target = context.extras.get("instructor")
+        if not target:
+            return courses
+        needle = str(target).strip()
+        if not needle:
+            return courses
+        result: list[BaseCourse] = []
+        for c in courses:
+            teacher_name = (c.teacher.name if c.teacher else "") or ""
+            if needle in teacher_name:
+                result.append(c)
+        return result
+
+
+class SubjectKeywordFilter(FilterStrategy):
+    """Keep courses whose name contains any of ``extras['subject_keywords']``.
+
+    These are canonical substrings ("線性代數") expanded by the parser
+    from a student alias ("線代"). OR-semantics: a course passes if it
+    matches any of the listed substrings. Missing / empty value passes
+    everything through.
+    """
+
+    def apply(
+        self, courses: list[BaseCourse], context: SearchContext,
+    ) -> list[BaseCourse]:
+        targets = context.extras.get("subject_keywords") or ()
+        if not targets:
+            return courses
+        needles = [str(t).strip() for t in targets if str(t).strip()]
+        if not needles:
+            return courses
+        result: list[BaseCourse] = []
+        for c in courses:
+            name = (c.name or "")
+            if any(n in name for n in needles):
+                result.append(c)
+        return result
+
+
+class MinRatingFilter(FilterStrategy):
+    """Inclusive-on-zero variant of :class:`RatingFilter` for the NL path.
+
+    Mirrors ``apps.courses.views._filter_by_rating_inclusive``: a
+    course with ``get_avg_rating() == 0`` is treated as "unrated" and
+    kept, since the live catalog has very few reviews and a strict
+    ``>=`` cutoff would empty the result set. Rated courses must clear
+    the threshold.
+    """
+
+    def apply(
+        self, courses: list[BaseCourse], context: SearchContext,
+    ) -> list[BaseCourse]:
+        min_rating = context.extras.get("min_rating")
+        if min_rating is None:
+            return courses
+        try:
+            threshold = float(min_rating)
+        except (TypeError, ValueError):
+            return courses
+        result: list[BaseCourse] = []
+        for c in courses:
+            rating = c.get_avg_rating() or 0.0
+            if rating == 0.0 or rating >= threshold:
+                result.append(c)
+        return result
+
+
 class GradingSweetnessFilter(FilterStrategy):
     """Keep courses whose A+ rate suggests at least the requested sweetness.
 

@@ -33,12 +33,17 @@ from domain.search.filter_strategy import (
     CreditsFilter,
     DayFilter,
     DepartmentFilter,
+    FreeDayFilter,
     GradeDistFilter,
     GradingSweetnessFilter,
+    InstructorFilter,
+    MinRatingFilter,
     NLQueryCommand,
     PeriodRangeFilter,
+    PeriodStartFilter,
     RatingFilter,
     SearchContext,
+    SubjectKeywordFilter,
     TimeSlotGridFilter,
 )
 from domain.search.llm_parser import AnthropicLLMParser
@@ -1248,8 +1253,12 @@ def _parsed_to_extras(parsed: ParsedQuery) -> dict:
     extras: dict = {}
     if parsed.days:
         extras["days"] = parsed.days
+    if parsed.free_days:
+        extras["free_days"] = parsed.free_days
     if parsed.period_range is not None:
         extras["period_range"] = parsed.period_range
+    if parsed.period_start is not None:
+        extras["period_start"] = parsed.period_start
     if parsed.departments:
         extras["nl_departments"] = parsed.departments
         extras["nl_department_logic"] = parsed.department_logic
@@ -1263,6 +1272,10 @@ def _parsed_to_extras(parsed: ParsedQuery) -> dict:
         extras["min_a_plus_pct"] = parsed.a_plus_min
     if parsed.no_conflict:
         extras["no_conflict"] = True
+    if parsed.instructor:
+        extras["instructor"] = parsed.instructor
+    if parsed.subject_keywords:
+        extras["subject_keywords"] = parsed.subject_keywords
     if parsed.keywords:
         extras["nl_keywords"] = parsed.keywords
     return extras
@@ -1486,12 +1499,22 @@ class NLSearchView(BaseCourseView):
             strategies.append(ConflictFilter())
         if parsed.days:
             strategies.append(DayFilter())
+        if parsed.free_days:
+            strategies.append(FreeDayFilter())
         if parsed.period_range is not None:
             strategies.append(PeriodRangeFilter())
+        if parsed.period_start is not None:
+            strategies.append(PeriodStartFilter())
         if parsed.credits is not None:
             strategies.append(CreditsFilter())
         if parsed.grading_sweetness_min is not None:
             strategies.append(GradingSweetnessFilter())
+        if parsed.rating_min is not None:
+            strategies.append(MinRatingFilter())
+        if parsed.instructor:
+            strategies.append(InstructorFilter())
+        if parsed.subject_keywords:
+            strategies.append(SubjectKeywordFilter())
 
         facade = SearchFacade(strategies=strategies)
         results = facade.search(all_courses, search_context)
@@ -1514,7 +1537,9 @@ class NLSearchView(BaseCourseView):
 
         parsed_filters: dict = {
             "days": list(parsed.days),
+            "free_days": list(parsed.free_days),
             "period_range": parsed.period_range,
+            "period_start": parsed.period_start,
             "departments": list(parsed.departments),
             "department_logic": parsed.department_logic,
             "grading_sweetness_min": parsed.grading_sweetness_min,
@@ -1522,6 +1547,8 @@ class NLSearchView(BaseCourseView):
             "rating_min": parsed.rating_min,
             "a_plus_min": parsed.a_plus_min,
             "no_conflict": parsed.no_conflict,
+            "instructor": parsed.instructor,
+            "subject_keywords": list(parsed.subject_keywords),
             "keywords": list(parsed.keywords),
         }
         # Strip empty / default entries so the template doesn't render

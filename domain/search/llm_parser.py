@@ -150,6 +150,15 @@ def _coerce_payload(payload: dict) -> ParsedQuery:
     departments = _safe_str_tuple(payload.get("departments"))
     logic_raw = payload.get("department_logic") or "or"
     department_logic = "and" if str(logic_raw).lower() == "and" else "or"
+    free_days = _safe_int_tuple(payload.get("free_days"), valid=range(1, 8))
+    period_start = _safe_int_scalar(payload.get("period_start"))
+    if period_start is not None and (period_start < 1 or period_start > 15):
+        period_start = None
+    instructor_raw = payload.get("instructor")
+    instructor: str | None = None
+    if isinstance(instructor_raw, str) and instructor_raw.strip():
+        instructor = instructor_raw.strip()
+    subject_keywords = _safe_str_tuple(payload.get("subject_keywords"))
 
     return ParsedQuery(
         days=days,
@@ -163,6 +172,10 @@ def _coerce_payload(payload: dict) -> ParsedQuery:
         no_conflict=bool(payload.get("no_conflict", False)),
         max_workload=_safe_float(payload.get("max_workload")),
         keywords=_safe_str_tuple(payload.get("keywords")),
+        free_days=free_days,
+        period_start=period_start,
+        instructor=instructor,
+        subject_keywords=subject_keywords,
     )
 
 
