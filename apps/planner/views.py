@@ -7,11 +7,10 @@ from __future__ import annotations
 import contextlib
 import json
 
+from django.db import transaction
 from django.http import JsonResponse
 from django.urls import reverse
-from django.utils.decorators import method_decorator
 from django.views import View
-from django.views.decorators.csrf import csrf_exempt
 
 # ``resolve_authenticated_student`` is aliased to the old local name so the
 # call sites elsewhere in this file stay stable. The helper lives in
@@ -1052,7 +1051,6 @@ def _validate_plan_payload(
     return cleaned, None
 
 
-@method_decorator(csrf_exempt, name="dispatch")
 class FuturePlanSaveView(View):
     """POST endpoint that upserts the caller's ``FuturePlanRecord``.
 
@@ -1065,12 +1063,11 @@ class FuturePlanSaveView(View):
     users get HTTP 403 — UC-9 plan persistence is per-student so we
     refuse to materialize an orphan row.
 
-    The view is csrf-exempt at the dispatch layer but the front-end
-    still posts the page's CSRF token in the body / header, so a stray
-    cross-origin POST without a valid session still goes nowhere
-    useful (we resolve the caller via the session). Keeping
-    csrf_exempt lets the same endpoint serve programmatic clients
-    later if the team needs it.
+    Django's default CSRF protection applies. The front-end
+    (``static/js/future-planner.js``) reads the ``csrftoken`` cookie
+    and sends it as the ``X-CSRFToken`` header so legitimate
+    same-origin saves succeed while cross-site POSTs from another
+    origin against a logged-in session are rejected.
     """
 
     http_method_names = ["post"]
@@ -1123,13 +1120,27 @@ class FuturePlanSaveView(View):
 
         from apps.planner.models import FuturePlanRecord
 
-        record, _created = FuturePlanRecord.objects.update_or_create(
-            student=student_record, defaults={"plan": cleaned or {}},
-        )
+        # Concurrent saves from the same student (e.g. two browser tabs
+        # debouncing in parallel) must serialize: we lock the existing
+        # row (or insert one) inside a transaction so the JSONField
+        # update isn't a last-write-wins race over the same primary
+        # key. ``select_for_update`` only blocks within the atomic
+        # block; the lock is released as soon as the transaction
+        # commits.
+        plan_payload = cleaned or {}
+        with transaction.atomic():
+            record, _created = (
+                FuturePlanRecord.objects.select_for_update().get_or_create(
+                    student=student_record,
+                    defaults={"plan": plan_payload},
+                )
+            )
+            record.plan = plan_payload
+            record.save(update_fields=["plan", "updated_at"])
         return JsonResponse({
             "ok": True,
             "saved_at": record.updated_at.isoformat(),
-            "plan": cleaned or {},
+            "plan": plan_payload,
         })
 
 
@@ -1567,18 +1578,34 @@ class MySchedulesView(MobileAwareView):  # supporting
         }
 
         # Saved versions.
-        saved_versions = []
-        for v in (
+        #
+        # The naive shape of this loop issued one CourseRecord query
+        # per saved version (``filter(code__in=v.course_codes)`` inside
+        # the loop). At ~10 saved versions per student that is ~10
+        # extra queries per page render. Pre-fetch every referenced
+        # CourseRecord in one round trip and resolve credits from the
+        # in-memory dict instead.
+        versions = list(
             TimetableVersionRecord.objects
             .filter(student=student_record)
             .order_by("-updated_at")
-        ):
-            version_courses = (
-                CourseRecord.objects
-                .filter(code__in=v.course_codes)
-                .select_related("teacher")
+        )
+        all_version_codes = {
+            code for v in versions for code in (v.course_codes or [])
+        }
+        courses_by_code = {
+            c.code: c
+            for c in CourseRecord.objects
+            .filter(code__in=all_version_codes)
+            .select_related("teacher")
+        }
+        saved_versions = []
+        for v in versions:
+            version_credits = sum(
+                courses_by_code[code].credits
+                for code in (v.course_codes or [])
+                if code in courses_by_code
             )
-            version_credits = sum(c.credits for c in version_courses)
             saved_versions.append({
                 "version_id": v.version_id,
                 "course_count": len(v.course_codes),
