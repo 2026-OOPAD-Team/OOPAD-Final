@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}登出確認 · NTNU CourseHub{% endblock %}
+
+{% block extra_head %}
+<style>
+  .logout-bg { min-height: 480px; background: linear-gradient(135deg, var(--primary-50) 0%, var(--bg) 60%); }
+  [data-theme="dark"] .logout-bg { background: linear-gradient(135deg, rgba(58,97,144,.12) 0%, var(--bg) 60%); }
+  .logout-card { background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow-2); padding: 36px; width: 420px; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="logout-bg flex flex-col items-center pt-16 pb-12">
+  <div class="logout-card">
+    <h2 class="text-[20px] font-bold mb-2">確認登出</h2>
+    <p class="text-[13px] mb-5" style="color: var(--text-muted)">
+      將結束目前的登入工作階段。下次需要重新輸入帳號密碼。
+    </p>
+    <form action="{% url 'core:logout' %}" method="post">
+      {% csrf_token %}
+      <div class="flex items-center gap-2">
+        <button class="btn btn-primary" type="submit" style="height:42px; font-size:13.5px">確認登出</button>
+        <a class="btn btn-ghost" href="{% url 'courses:home' %}" style="height:42px; font-size:13.5px">取消</a>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

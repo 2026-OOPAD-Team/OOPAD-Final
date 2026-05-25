@@ -6,6 +6,7 @@ from datetime import UTC
 
 from django.contrib.auth import authenticate, login, logout
 from django.http import HttpResponseRedirect
+from django.shortcuts import render
 from django.urls import reverse
 from django.views.generic import TemplateView, View
 
@@ -132,7 +133,18 @@ class LoginView(MobileAwareView):
 
 
 class LogoutView(View):
-    """POST-only logout — keeps GET requests from accidentally signing the user out."""
+    """POST-only logout — keeps GET requests from accidentally signing the user out.
+
+    A GET request used to return an ugly 405. Now it either redirects
+    anonymous visitors to the home page (nothing to sign out from) or
+    renders a small "確認登出" confirmation page with a POST form, so
+    the safe-method invariant is preserved without exposing the 405.
+    """
+
+    def get(self, request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return HttpResponseRedirect(reverse("courses:home"))
+        return render(request, "core/logout_confirm.html")
 
     def post(self, request, *args, **kwargs):
         logout(request)

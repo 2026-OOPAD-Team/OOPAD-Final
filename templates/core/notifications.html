@@ -28,16 +28,18 @@
       <p class="text-[11px] mb-1" style="color: var(--text-muted); font-family: var(--font-mono); letter-spacing:.04em;">UC-19 通知中心</p>
       <h1 class="text-[26px] font-bold tracking-tight">通知中心</h1>
     </div>
-    <div class="flex gap-2">
-      <span class="text-xs" style="color: var(--text-muted)">
-        {% if available %}共 {{ total_count }} 則最近通知{% endif %}
-      </span>
-    </div>
+    {% if available %}
+      <div class="flex gap-2">
+        <span class="text-xs" style="color: var(--text-muted)">共 {{ total_count }} 則最近通知</span>
+      </div>
+    {% endif %}
   </div>
 
-  <div class="flex items-center gap-1 border-b mb-3" style="border-color:var(--border)">
-    <span class="filter-tab" data-on="true">全部 <span class="text-[11px] font-mono" style="color:var(--accent-600)">{{ total_count|default:0 }}</span></span>
-  </div>
+  {% if available %}
+    <div class="flex items-center gap-1 border-b mb-3" style="border-color:var(--border)">
+      <span class="filter-tab" data-on="true">全部 <span class="text-[11px] font-mono" style="color:var(--accent-600)">{{ total_count|default:0 }}</span></span>
+    </div>
+  {% endif %}
 
   {% if not available %}
     <div class="app-card p-6 text-center">
