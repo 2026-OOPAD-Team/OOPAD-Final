@@ -9,7 +9,7 @@ from collections import Counter
 
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db.models import Count, Q
-from django.http import Http404, HttpResponseRedirect
+from django.http import Http404, HttpResponseBadRequest, HttpResponseForbidden, HttpResponseRedirect
 from django.shortcuts import get_object_or_404
 
 from apps.core.models import (
@@ -20,6 +20,7 @@ from apps.core.models import (
 )
 from apps.core.views import MobileAwareView
 from apps.reviews.models import GradeDistributionRecord, ReviewRecord
+from apps.teacher.forms import TimeslotValidationError, validate_timeslots_json
 from domain.teacher.syllabus_update import SyllabusUpdate
 from domain.teacher.teacher_portal import TeacherPortal
 
@@ -401,10 +402,18 @@ class EditCourseView(TeacherOnlyMixin, MobileAwareView):  # UC-18
         if credits < 0:
             credits = 0
 
-        try:
-            timeslots = json.loads(request.POST.get("timeslots", "[]"))
-        except json.JSONDecodeError:
+        # Validate the timeslots blob *before* mutating the row — a bad
+        # JSON shape used to be silently swallowed (the row was saved
+        # with the previous list), which masked client-side bugs and
+        # let malformed dicts leak into ``CourseRecord.timeslots``.
+        raw_timeslots = request.POST.get("timeslots")
+        if raw_timeslots is None:
             timeslots = course_record.timeslots
+        else:
+            try:
+                timeslots = validate_timeslots_json(raw_timeslots)
+            except TimeslotValidationError as exc:
+                return HttpResponseBadRequest(str(exc))
 
         course_record.classroom = request.POST.get("classroom", course_record.classroom)
         course_record.capacity = capacity
@@ -452,6 +461,13 @@ class SyllabusView(TeacherOnlyMixin, MobileAwareView):  # UC-19
             }
             for announcement in announcements
         ]
+        # Pre-fill the contenteditable editor with the latest published
+        # announcement (if any) so teachers can iterate on the wording
+        # without retyping everything. Falls back to an empty string —
+        # the editor previously hardcoded a fake "林軒田 老師" notice
+        # which leaked through to the real UI.
+        latest = announcements.first()
+        context["announcement_draft"] = latest.content if latest else ""
         return context
 
     def post(self, request, *args, **kwargs):
@@ -577,6 +593,72 @@ def render_syllabus_preview(markdown: str) -> str:
     return preview[:160]
 
 
+class CourseListView(TeacherOnlyMixin, MobileAwareView):  # UC-18
+    """Lists the courses the logged-in teacher owns.
+
+    The prod browser audit hit ``/teacher/courses/`` directly and got a
+    404 — the view never existed. This is the minimum the audit
+    expected: a paginated list of the teacher's own ``CourseRecord``
+    rows with edit / syllabus links. The template falls back to
+    ``dept_catalog.html`` (which already renders a similar table) so we
+    don't have to ship a brand-new template just to clear the 404.
+    """
+    template_name = "teacher/courses.html"
+
+    def get_template_names(self) -> list[str]:
+        # Prefer the dedicated template if it exists; otherwise reuse
+        # the dept-catalog table which is already styled for this kind
+        # of grid. Django's loader will pick the first one that
+        # resolves so adding ``teacher/courses.html`` later is purely
+        # additive.
+        names = super().get_template_names()
+        return [*names, "teacher/dept_catalog.html"]
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        teacher_record = self.teacher
+
+        owned_courses = (
+            CourseRecord.objects
+            .filter(teacher=teacher_record)
+            .annotate(
+                live_enrolled=Count(
+                    "enrollments",
+                    filter=Q(enrollments__status__in=[
+                        StudentCourseEnrollmentRecord.Status.PLANNED,
+                        StudentCourseEnrollmentRecord.Status.ENROLLED,
+                    ]),
+                ),
+            )
+            .order_by("category", "code")
+        )
+
+        by_category: dict[str, list[dict]] = {}
+        total_credits = 0
+        for record in owned_courses:
+            label = _category_zh(record.category)
+            entry = by_category.setdefault(label, [])
+            entry.append({
+                "code": record.code,
+                "name": record.name,
+                "teacher": record.teacher.name if record.teacher else "—",
+                "credits": record.credits,
+                "enrolled": record.live_enrolled,
+                "capacity": record.capacity,
+            })
+            total_credits += record.credits
+
+        context["department"] = teacher_record.department or ""
+        context["category_groups"] = [
+            {"label": label, "rows": rows}
+            for label, rows in by_category.items()
+        ]
+        context["total_courses"] = sum(len(g) for g in by_category.values())
+        context["total_credits"] = total_credits
+        context["teacher_record"] = teacher_record
+        return context
+
+
 class CreateCourseView(TeacherOnlyMixin, MobileAwareView):  # UC-18
     template_name = "teacher/edit.html"
 
@@ -589,10 +671,15 @@ class CreateCourseView(TeacherOnlyMixin, MobileAwareView):  # UC-18
         return context
 
     def post(self, request, *args, **kwargs):
+        # Same strict timeslots validation as EditCourseView — reject
+        # the whole create rather than silently dropping a malformed
+        # payload.
         try:
-            timeslots = json.loads(request.POST.get("timeslots", "[]"))
-        except json.JSONDecodeError:
-            timeslots = []
+            timeslots = validate_timeslots_json(
+                request.POST.get("timeslots", "[]"),
+            )
+        except TimeslotValidationError as exc:
+            return HttpResponseBadRequest(str(exc))
         code = request.POST.get("code", "").strip()
         name = request.POST.get("name", "").strip()
 
@@ -601,6 +688,22 @@ class CreateCourseView(TeacherOnlyMixin, MobileAwareView):  # UC-18
 
         # Newly-created courses belong to the teacher who created them.
         teacher_record = self.teacher
+
+        # P0 fix — ``update_or_create`` used to let any logged-in
+        # teacher overwrite a row that already belonged to someone
+        # else, silently reassigning the ``teacher`` FK. Now we
+        # explicitly forbid touching a row owned by a different
+        # teacher; only the existing owner (or a brand-new code) is
+        # allowed through.
+        existing = CourseRecord.objects.filter(code=code).first()
+        if (
+            existing is not None
+            and existing.teacher_id is not None
+            and existing.teacher_id != teacher_record.id
+        ):
+            return HttpResponseForbidden(
+                "此課程代碼已由其他教師使用，無法覆寫。",
+            )
 
         classroom = request.POST.get("classroom", "").strip()
         add_rule = request.POST.get("add_rule", "").strip()
