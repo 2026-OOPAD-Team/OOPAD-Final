@@ -4,6 +4,13 @@
 {% block extra_head %}
 <style>
   .grid-schedule { display: grid; grid-template-columns: 36px repeat(5, 1fr); gap: 0; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--bg-elevated); }
+  /* On phones the 6-column timetable is wider than the viewport. Let the
+     mount point scroll horizontally and keep the grid at a readable
+     min-width rather than crushing the day columns into illegible slivers. */
+  #schedule-grid { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  @media (max-width: 767px) {
+    .grid-schedule { min-width: 520px; }
+  }
   .gs-cell { border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); min-height: 40px; position: relative; padding: 3px; }
   .gs-cell:last-child { border-right: none; }
   .gs-head { background: var(--bg-subtle); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; color: var(--text-muted); }

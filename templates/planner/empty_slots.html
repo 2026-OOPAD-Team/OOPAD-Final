@@ -4,6 +4,12 @@
 {% block extra_head %}
 <style>
   .gs { display: grid; grid-template-columns: 32px repeat(5, 1fr); border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; background: var(--bg-elevated); }
+  /* Header row + JS-built body share one scroll container so their
+     columns stay aligned when the 6-column grid overflows a phone. */
+  .gs-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  @media (max-width: 767px) {
+    .gs { min-width: 480px; }
+  }
   .gs-cell { border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); min-height: 36px; padding: 2px; position: relative; }
   .gs-cell:last-child { border-right: none; }
   .gs-head { background: var(--bg-subtle); font-size: 10.5px; font-weight: 600; color: var(--text-muted); display:flex; align-items:center; justify-content:center; }
@@ -31,15 +37,17 @@
             {{ empty_slot_count }} 個空堂可填
           </span>
         </div>
-        <div class="gs">
-          <div class="gs-cell gs-head"></div>
-          <div class="gs-cell gs-head">一</div>
-          <div class="gs-cell gs-head">二</div>
-          <div class="gs-cell gs-head">三</div>
-          <div class="gs-cell gs-head">四</div>
-          <div class="gs-cell gs-head">五</div>
+        <div class="gs-scroll">
+          <div class="gs">
+            <div class="gs-cell gs-head"></div>
+            <div class="gs-cell gs-head">一</div>
+            <div class="gs-cell gs-head">二</div>
+            <div class="gs-cell gs-head">三</div>
+            <div class="gs-cell gs-head">四</div>
+            <div class="gs-cell gs-head">五</div>
+          </div>
+          <div id="grid-body"></div>
         </div>
-        <div id="grid-body"></div>
       </div>
 
       <div class="app-card p-3.5">
