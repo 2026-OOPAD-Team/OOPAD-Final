@@ -3,7 +3,7 @@
 <html lang="zh-Hant" data-primary="blue" data-accent="amber" data-radius="medium" data-theme="{{ theme|default:'light' }}">
 <head>
 <meta charset="utf-8"/>
-<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
 <title>{% block title %}NTNU CourseHub{% endblock %}</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
 <script src="https://cdn.tailwindcss.com"></script>
@@ -15,17 +15,52 @@
 </head>
 <body>
 <script src="{% static 'js/icons.js' %}"></script>
-<header class="nav-bar" style="padding: 0 14px; height: 52px; display: flex; align-items: center; background: var(--bg-elevated); border-bottom: 1px solid var(--border);">
+<header class="nav-bar" style="padding: 0 14px; height: 52px; display: flex; align-items: center; gap: 6px; background: var(--bg-elevated); border-bottom: 1px solid var(--border);">
   <span class="font-semibold text-[14px]">{% block mobile_title %}NTNU CourseHub{% endblock %}</span>
   <div class="flex-1"></div>
-  <button class="btn btn-ghost btn-sm" id="bell-btn" aria-label="通知"></button>
+  <a href="{% url 'core:notifications' %}" class="btn btn-ghost btn-sm" id="bell-btn" aria-label="通知"></a>
+  <button class="btn btn-ghost btn-sm" id="account-btn" aria-label="帳號選單" aria-expanded="false"></button>
 </header>
+<!-- Account menu — mirrors the desktop chrome's logout / theme / login
+     so base_mobile pages aren't a dead end for those actions. -->
+<div id="account-menu" class="hidden" style="position: fixed; top: 52px; right: 8px; z-index: 60; min-width: 168px; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.12); padding: 6px;">
+  {% if request.user.is_authenticated %}
+    <div class="px-3 py-2 text-xs" style="color: var(--text-muted);">
+      {% if request.user.first_name %}{{ request.user.first_name }}{% else %}{{ request.user.username }}{% endif %}{% if is_teacher %} · 教師{% endif %}
+    </div>
+    <a href="{% url 'personalization:themes' %}" class="block px-3 py-2 rounded text-sm" style="color: var(--text);">主題設定</a>
+    <form action="{% url 'core:logout' %}" method="post" class="block m-0">
+      {% csrf_token %}
+      <button type="submit" class="w-full text-left px-3 py-2 rounded text-sm" style="color: var(--text); background: none; border: none; cursor: pointer;">登出</button>
+    </form>
+  {% else %}
+    <a href="{% url 'core:login' %}" class="block px-3 py-2 rounded text-sm font-semibold" style="color: var(--primary-700);">登入</a>
+  {% endif %}
+</div>
 <script>
 (function () {
   function paint() {
-    if (typeof window.icon !== 'function') return;
-    var bell = document.getElementById('bell-btn');
-    if (bell) bell.innerHTML = window.icon('bell','w-5 h-5');
+    if (typeof window.icon === 'function') {
+      var bell = document.getElementById('bell-btn');
+      if (bell) bell.innerHTML = window.icon('bell', 'w-5 h-5');
+      var acc = document.getElementById('account-btn');
+      if (acc) acc.innerHTML = window.icon('user', 'w-5 h-5');
+    }
+    var btn = document.getElementById('account-btn');
+    var menu = document.getElementById('account-menu');
+    if (btn && menu) {
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var open = menu.classList.toggle('hidden');
+        btn.setAttribute('aria-expanded', String(!open));
+      });
+      document.addEventListener('click', function (e) {
+        if (!menu.classList.contains('hidden') && !menu.contains(e.target) && e.target !== btn) {
+          menu.classList.add('hidden');
+          btn.setAttribute('aria-expanded', 'false');
+        }
+      });
+    }
   }
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', paint);
