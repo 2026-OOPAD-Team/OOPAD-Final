@@ -1434,8 +1434,11 @@ class EmailView(MobileAwareView):  # UC-15
         context["student_name"] = student_record.name
         context["student_id"] = student_record.student_id
         context["course"] = target_record
-        context["teacher_name"] = target_record.teacher.name
-        context["teacher_email"] = target_record.teacher.email
+        # CourseRecord.teacher is a nullable FK — guard before deref so an
+        # instructor-less course doesn't 500 the email-petition page.
+        _t = target_record.teacher
+        context["teacher_name"] = _t.name if _t else "未定教師"
+        context["teacher_email"] = _t.email if _t else ""
         context["subject"] = subject
         context["body"] = body
         context["mailto_url"] = mailto_url

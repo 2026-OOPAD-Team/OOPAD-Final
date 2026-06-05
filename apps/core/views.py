@@ -8,6 +8,7 @@ from django.contrib.auth import authenticate, login, logout
 from django.http import HttpResponseRedirect
 from django.shortcuts import render
 from django.urls import reverse
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.generic import TemplateView, View
 
 from apps.core.models import StudentRecord, TeacherRecord
@@ -124,8 +125,18 @@ class LoginView(MobileAwareView):
             return self._render_error(request, "帳號或密碼錯誤。")
 
         login(request, user)
+        # Only honour a ``next`` target that points back at our own host.
+        # Without this guard ``/login/?next=https://evil.com`` would bounce
+        # the freshly-authenticated user off-site (open redirect / phishing
+        # vector). Mirrors Django's stock LoginView behaviour.
         next_url = request.POST.get("next") or request.GET.get("next")
-        return HttpResponseRedirect(next_url or _post_login_redirect(user))
+        if next_url and url_has_allowed_host_and_scheme(
+            next_url,
+            allowed_hosts={request.get_host()},
+            require_https=request.is_secure(),
+        ):
+            return HttpResponseRedirect(next_url)
+        return HttpResponseRedirect(_post_login_redirect(user))
 
     def _render_error(self, request, message: str):
         context = self.get_context_data(error=message)

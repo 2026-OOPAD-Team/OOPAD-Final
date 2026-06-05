@@ -25,7 +25,25 @@ from domain.core.teacher import Teacher
 from domain.core.timeslot import TimeSlot, WeekParity
 
 
-def teacher_record_to_domain(record: TeacherRecord) -> Teacher:
+def teacher_record_to_domain(record: TeacherRecord | None) -> Teacher:
+    """Map a TeacherRecord to the domain Teacher.
+
+    ``CourseRecord.teacher`` is a nullable FK (migration 0015), so a
+    course imported without a resolvable instructor can carry a null
+    teacher. Return a clearly-labelled placeholder rather than
+    dereferencing ``None`` and 500-ing every view that hydrates the
+    course (search, planner, course detail, ...).
+    """
+    if record is None:
+        # The domain Teacher requires a syntactically-valid email, so use
+        # the RFC 2606 reserved ``.invalid`` TLD as a non-routable
+        # placeholder rather than an empty string.
+        return Teacher(
+            name="未定教師",
+            email="unknown@unknown.invalid",
+            department="",
+            title="",
+        )
     return Teacher(
         name=record.name,
         email=record.email,
