@@ -35,21 +35,41 @@ class EnrollmentSimulator:
     ) -> None:
         self._historical_data = historical_data
 
+    # How strongly an identity-priority course's admission chance is
+    # pulled toward certainty. NTNU runs identity-priority students in an
+    # earlier enrollment round, so a course required by the student's
+    # identity is materially easier to get. Modelled as closing half the
+    # remaining gap to 1.0: p' = p + (1 - p) * BOOST.
+    _PRIORITY_BOOST = 0.5
+
     def simulate(
-        self, course_codes: list[str], identity: IdentityProfile | None
+        self,
+        course_codes: list[str],
+        identity: IdentityProfile | None = None,
+        *,
+        priority_codes: frozenset[str] | None = None,
     ) -> list[EnrollmentReport]:
         """Estimate lottery admission probability for each requested course.
 
-        For each code the method looks up historical_data[code].  If the code
-        is missing or total_applicants is 0, probability=0.0 and sample_size=0.
-        Reports are returned in the same order as course_codes.
+        For each code the method looks up historical_data[code]. If the code
+        is missing or total_applicants is 0, the base probability is 0.0 and
+        sample_size=0. Reports are returned in the same order as course_codes.
 
-        Identity differentiation is a future refinement — once the historical
-        data is segmented by identity the identity argument will be used to
-        filter the relevant sub-population.
+        身分優先序 (identity priority): ``priority_codes`` is the set of
+        course codes that the student's identity (major / double-major /
+        minor / program) requires. NTNU enrols identity-priority students
+        in an earlier round, so the base probability for those courses is
+        boosted toward 1.0 (see ``_PRIORITY_BOOST``). A course with no
+        historical data still gets 0.0 even when prioritised — priority
+        can't manufacture a sample.
+
+        ``identity`` is accepted for API symmetry / future per-identity
+        historical segmentation; the active priority signal is the
+        resolved ``priority_codes`` set computed by the view layer.
 
         Owner: 黃以謙
         """
+        priority = priority_codes or frozenset()
         reports: list[EnrollmentReport] = []
         for code in course_codes:
             entry = self._historical_data.get(code) if self._historical_data else None
@@ -61,14 +81,17 @@ class EnrollmentSimulator:
                         sample_size=0,
                     )
                 )
-            else:
-                total = entry["total_applicants"]
-                got_in = entry["got_in_count"]
-                reports.append(
-                    EnrollmentReport(
-                        course_code=code,
-                        probability=got_in / total,
-                        sample_size=total,
-                    )
+                continue
+            total = entry["total_applicants"]
+            got_in = entry["got_in_count"]
+            base = got_in / total
+            if code in priority:
+                base = base + (1.0 - base) * self._PRIORITY_BOOST
+            reports.append(
+                EnrollmentReport(
+                    course_code=code,
+                    probability=base,
+                    sample_size=total,
                 )
+            )
         return reports

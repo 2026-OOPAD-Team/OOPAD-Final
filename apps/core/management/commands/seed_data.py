@@ -514,8 +514,13 @@ GRADUATION_REQUIREMENTS: list[dict] = [
 
 
 # Which requirement each demo student has joined.
+# 41143203s is the documented headline demo account (the one in the
+# README), so it carries TWO identities — a CSIE major plus the AI
+# program — so a grader logging in with the documented credential
+# immediately sees the 跨身分學生 (cross-identity student) feature on the
+# graduation dashboard instead of single-identity behaviour.
 STUDENT_IDENTITIES: dict[str, list[str]] = {
-    "41143203s": ["CSIE-MAJOR-113"],
+    "41143203s": ["CSIE-MAJOR-113", "AI-PROGRAM-113"],
     "41143204s": ["CSIE-MAJOR-113", "AI-PROGRAM-113"],
     "41143205s": ["CSIE-MAJOR-113"],
     "41143206s": ["CSIE-MAJOR-113", "DATA-PROGRAM-113"],
@@ -846,9 +851,26 @@ class Command(BaseCommand):
             user.save(update_fields=["password"])
             created += int(was_new)
 
+        # Administrator account — the 系統管理員 actor operates through
+        # Django Admin (catalog maintenance, grad-rule editing, review
+        # moderation). Without a superuser the fourth actor has no way in.
+        admin_user, admin_new = User.objects.update_or_create(
+            username="admin",
+            defaults={
+                "email": "admin@ntnu.edu.tw",
+                "first_name": "系統管理員",
+                "is_active": True,
+                "is_staff": True,
+                "is_superuser": True,
+            },
+        )
+        admin_user.set_password(_DEMO_PASSWORD)
+        admin_user.save(update_fields=["password"])
+        created += int(admin_new)
+
         self.stdout.write(
             f"  users: {created} created, {User.objects.count() - created} existing "
-            f"(default password = {_DEMO_PASSWORD!r})"
+            f"(default password = {_DEMO_PASSWORD!r}; admin superuser = 'admin')"
         )
 
     def _seed_graduation_requirements(

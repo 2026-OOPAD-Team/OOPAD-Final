@@ -86,6 +86,32 @@ def load_student_taken_credits(student: StudentRecord) -> dict[str, int]:
     }
 
 
+def required_course_codes_for_student(student: StudentRecord) -> frozenset[str]:
+    """Course codes that are *required* by any identity the student holds.
+
+    Drives UC-14's 身分優先序 (identity-priority) enrollment model: NTNU
+    gives a student earlier-round enrollment priority for courses that
+    are required by their major / double-major / minor / program, so the
+    simulator boosts the admission probability for these codes.
+
+    Returns an empty set for an unsaved (Visitor) student or one with no
+    joined identities.
+    """
+    if not student.pk:
+        return frozenset()
+    identity_requirements = (
+        StudentIdentityRecord.objects
+        .filter(student=student)
+        .values_list("requirement_id", flat=True)
+    )
+    codes = (
+        RequirementCourseRecord.objects
+        .filter(rule__requirement_id__in=identity_requirements, is_required=True)
+        .values_list("course__code", flat=True)
+    )
+    return frozenset(codes)
+
+
 def build_graduation_plan(
     student: StudentRecord,
     target_semester: str,
