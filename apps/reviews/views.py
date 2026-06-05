@@ -17,6 +17,7 @@ from django.urls import reverse_lazy
 # ``resolve_authenticated_student`` is aliased so the call sites lower in
 # this file stay stable. The helper centralises the rule that anonymous
 # production traffic must not be served the first seeded student's data.
+from apps.core import semester as current_semester
 from apps.core.models import CourseRecord, StudentCourseEnrollmentRecord, StudentRecord
 from apps.core.services import course_record_to_domain
 from apps.core.views import MobileAwareView
@@ -291,7 +292,7 @@ class WriteReviewView(LoginRequiredMixin, MobileAwareView):
             "score_choices": list(range(0, 6)),
             "dim_meta": dim_meta,
             "section_meta": section_meta,
-            "semester_value": form_values.get("semester", "113-1"),
+            "semester_value": form_values.get("semester", current_semester.CODE),
             "body_value": form_values.get("body", ""),
             "form_error": context.get("form_error", "")
                 or ("無法替自己授課的課程撰寫評價。" if self_review_blocked else ""),
