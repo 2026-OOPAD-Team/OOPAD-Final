@@ -16,6 +16,7 @@ from django.views import View
 # call sites elsewhere in this file stay stable. The helper lives in
 # ``apps.core.views`` because graduation / reviews / personalization all
 # need the same anti-data-leak rule.
+from apps.core import semester as current_semester
 from apps.core.models import CourseRecord, StudentRecord
 from apps.core.services import course_record_to_domain
 from apps.core.views import MobileAwareView
@@ -32,9 +33,10 @@ from apps.planner.services import (
 
 # Short-form label for the active term, surfaced on planner pages where
 # the long ``CURRENT_SEMESTER_LABEL`` ("114 學年度 · 春季學期") in
-# ``apps.courses.views`` would overflow the compact card headers. Update
-# alongside that constant whenever the term rolls over.
-CURRENT_PLANNER_TERM = "114-2"
+# ``apps.courses.views`` would overflow the compact card headers.
+# Sourced from the single ``apps.core.semester`` constant so it can't
+# drift out of sync at term rollover.
+CURRENT_PLANNER_TERM = current_semester.CODE
 
 
 def _slot_label(day: int, period: int) -> str:

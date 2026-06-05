@@ -237,7 +237,7 @@ def _annotated_courses_with_stats():
 # official table is published. Treat these as "good enough for the
 # dashboard summary" rather than the canonical office source.
 NTNU_114_2_KEY_DATES: tuple[dict, ...] = (
-    {"date": date(2026, 2, 17), "label": "114-2 開學",      "kind": "past"},
+    {"date": date(2026, 2, 17), "label": f"{current_semester.CODE} 開學", "kind": "past"},
     {"date": date(2026, 3, 1),  "label": "加退選截止",       "kind": "past"},
     {"date": date(2026, 4, 14), "label": "期中考週",         "kind": "past"},
     {"date": date(2026, 6, 13), "label": "期末考週",         "kind": "neutral"},

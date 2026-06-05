@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from datetime import date
 
+from apps.core import semester as current_semester
 from apps.core.models import CourseRecord
 from apps.core.services import course_record_to_domain
 from domain.personalization.calendar_sync import (
@@ -85,13 +86,13 @@ def build_console_adapter() -> ConsoleCalendarSyncAdapter:
 
 def build_ics_adapter(
     *,
-    semester_label: str = "114-1",
+    semester_label: str = current_semester.CODE,
     semester_start_monday: date | None = None,
     week_count: int = 18,
 ) -> IcsExportAdapter:
-    # Anchor calendar export at NTNU 114 學年度 第 1 學期 (2025 fall) week 1
-    # Monday by default. Override via kwarg when re-using this builder
-    # for other semesters.
+    # Anchor calendar export at the active NTNU semester (sourced from
+    # apps.core.semester) week-1 Monday by default. Override via kwarg
+    # when re-using this builder for other semesters.
     return IcsExportAdapter(
         course_lookup=build_course_lookup(),
         semester_label=semester_label,

@@ -174,3 +174,51 @@ def test_get_with_unknown_course_returns_404(client) -> None:
     _seed(client)
     response = client.get("/reviews/write/NOPE9999/")
     assert response.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# Self-review block — a teacher must not be able to review their own
+# course (self-promotion vector). Guards both the GET render and the POST.
+# ---------------------------------------------------------------------------
+
+
+def _login_as_course_teacher(client) -> CourseRecord:
+    """Seed CSIE2030 (taught by lin@ntnu.edu.tw) and log the client in
+    AS that teacher, so the self-review guard should fire."""
+    course = _seed()  # creates the teacher + course, no client login
+    user, _ = User.objects.get_or_create(username="lin@ntnu.edu.tw")
+    user.set_password("x")
+    user.is_staff = True
+    user.save()
+    client.force_login(user)
+    return course
+
+
+def test_teacher_get_own_course_is_blocked(client) -> None:
+    _login_as_course_teacher(client)
+    response = client.get("/reviews/write/CSIE2030/")
+    assert response.status_code == 200
+    assert response.context["self_review_blocked"] is True
+    assert "無法替自己授課的課程撰寫評價" in response.context["form_error"]
+
+
+def test_teacher_post_own_course_creates_no_record(client) -> None:
+    _login_as_course_teacher(client)
+    response = client.post("/reviews/write/", {
+        "course_code": "CSIE2030", "mode": "rating", "semester": "113-1",
+        "teaching_quality": "5", "content_depth": "5",
+        "workload": "1", "grading_sweetness": "5",
+        "body": "自己的課給自己五星。",
+    })
+    assert response.status_code == 200
+    assert "無法替自己授課的課程撰寫評價" in response.context["form_error"]
+    assert ReviewRecord.objects.count() == 0
+
+
+def test_student_reviewing_others_course_is_not_blocked(client) -> None:
+    """The guard must only fire for the owning teacher — a normal
+    student reviewing the same course is unaffected."""
+    _seed(client)  # logs in as student s001
+    response = client.get("/reviews/write/CSIE2030/")
+    assert response.status_code == 200
+    assert response.context.get("self_review_blocked") is False
