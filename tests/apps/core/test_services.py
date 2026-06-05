@@ -18,6 +18,25 @@ def test_teacher_record_to_domain() -> None:
     assert teacher.name == "林軒田"
 
 
+def test_teacher_record_to_domain_handles_none() -> None:
+    """CourseRecord.teacher is a nullable FK; a null must yield a
+    placeholder Teacher rather than dereferencing None and 500-ing."""
+    teacher = teacher_record_to_domain(None)
+    assert isinstance(teacher, Teacher)
+    assert teacher.name == "未定教師"
+    assert teacher.email.endswith(".invalid")
+
+
+def test_course_record_to_domain_with_null_teacher() -> None:
+    """A course with no instructor FK hydrates without raising."""
+    record = CourseRecord.objects.create(
+        code="GE0001", name="無師課程", credits=2, teacher=None, category="ge",
+        timeslots=[{"day": 2, "period": 5, "parity": "both"}],
+    )
+    course = course_record_to_domain(record)
+    assert course.teacher.name == "未定教師"
+
+
 def test_course_record_to_domain_required() -> None:
     t = TeacherRecord.objects.create(
         name="X", email="x@ntnu.edu.tw", department="CSIE", title="教授",

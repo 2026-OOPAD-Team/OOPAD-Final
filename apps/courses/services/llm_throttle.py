@@ -65,15 +65,26 @@ class ThrottleDecision:
 
 
 def get_client_ip(request) -> str:
-    """Best-effort client IP behind CF / Railway's load balancer.
+    """Trusted client IP behind Cloudflare / Railway.
 
-    ``HTTP_X_FORWARDED_FOR`` is a comma-separated chain; the leftmost
-    entry is the original client. Falls back to REMOTE_ADDR for local
-    dev.
+    The naive "leftmost X-Forwarded-For entry" is the ORIGINAL client
+    only when no hop in the chain is hostile — but that leftmost value
+    is fully attacker-controlled (a client can send any
+    ``X-Forwarded-For`` it likes), so keying the per-IP rate-limit on it
+    lets one client rotate the header and defeat the cap entirely.
+
+    Cloudflare sits in front of this deployment and sets
+    ``CF-Connecting-IP`` to the real client address, overwriting any
+    client-supplied value, so we trust that first. When it's absent
+    (local dev, or a request that didn't transit Cloudflare) we fall
+    back to ``REMOTE_ADDR`` — behind a proxy that collapses every
+    client to the proxy's own address, which makes the per-IP cap
+    behave like a stricter shared cap rather than something bypassable.
+    The spoofable leftmost-XFF path is deliberately NOT used.
     """
-    forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
+    cf_ip = request.META.get("HTTP_CF_CONNECTING_IP", "").strip()
+    if cf_ip:
+        return cf_ip
     return request.META.get("REMOTE_ADDR", "") or "unknown"
 
 

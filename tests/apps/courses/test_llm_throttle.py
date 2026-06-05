@@ -99,10 +99,27 @@ def test_global_daily_cap(rf, monkeypatch):
     assert decision.reason == "global_day"
 
 
-def test_x_forwarded_for_takes_first_ip(rf):
+def test_cf_connecting_ip_is_trusted_over_remote_addr(rf):
     req = rf.get("/search/nl/?q=test")
-    req.META["HTTP_X_FORWARDED_FOR"] = "203.0.113.5, 10.0.0.1, 10.0.0.2"
+    req.META["REMOTE_ADDR"] = "10.0.0.9"
+    req.META["HTTP_CF_CONNECTING_IP"] = "203.0.113.5"
     assert llm_throttle.get_client_ip(req) == "203.0.113.5"
+
+
+def test_spoofable_x_forwarded_for_is_ignored(rf):
+    """Leftmost X-Forwarded-For is client-controlled; it must NOT be
+    used as the rate-limit key or the per-IP cap is trivially bypassed."""
+    req = rf.get("/search/nl/?q=test")
+    req.META["REMOTE_ADDR"] = "10.0.0.9"
+    req.META["HTTP_X_FORWARDED_FOR"] = "1.2.3.4, 5.6.7.8"
+    # No CF header → falls back to REMOTE_ADDR, ignoring the spoofable XFF.
+    assert llm_throttle.get_client_ip(req) == "10.0.0.9"
+
+
+def test_falls_back_to_remote_addr_without_cf_header(rf):
+    req = rf.get("/search/nl/?q=test")
+    req.META["REMOTE_ADDR"] = "198.51.100.2"
+    assert llm_throttle.get_client_ip(req) == "198.51.100.2"
 
 
 def test_record_increments_all_three_counters(rf):

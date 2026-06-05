@@ -255,6 +255,59 @@ def test_authenticated_home_nav_shows_user_first_name_and_logout() -> None:
     assert reverse("core:logout") in nav
 
 
+# ---------------------------------------------------------------------------
+# LoginView.post — open-redirect guard on the ``next`` parameter.
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def _login_user(db):
+    User.objects.create_user(username="41143203s", password="demo1234")
+    StudentRecord.objects.create(
+        student_id="41143203s", name="黃以謙", department="CSIE", grade=2,
+    )
+
+
+@pytest.mark.django_db
+def test_login_rejects_offsite_next_redirect(_login_user) -> None:
+    """``/login/?next=https://evil.com`` must NOT bounce the freshly
+    authenticated user off-site — the open-redirect vector."""
+    client = Client()
+    response = client.post(
+        reverse("core:login") + "?next=https://evil.example.com/phish",
+        {"username": "41143203s", "password": "demo1234"},
+    )
+    assert response.status_code == 302
+    location = response["Location"]
+    assert "evil.example.com" not in location
+    # Falls back to the post-login home instead.
+    assert location == reverse("courses:home")
+
+
+@pytest.mark.django_db
+def test_login_rejects_scheme_relative_next(_login_user) -> None:
+    """Scheme-relative ``//evil.com`` is also an off-site target."""
+    client = Client()
+    response = client.post(
+        reverse("core:login"),
+        {"username": "41143203s", "password": "demo1234", "next": "//evil.example.com"},
+    )
+    assert response.status_code == 302
+    assert "evil.example.com" not in response["Location"]
+
+
+@pytest.mark.django_db
+def test_login_honours_safe_local_next(_login_user) -> None:
+    """A same-site relative ``next`` is still respected."""
+    client = Client()
+    response = client.post(
+        reverse("core:login"),
+        {"username": "41143203s", "password": "demo1234", "next": "/planner/"},
+    )
+    assert response.status_code == 302
+    assert response["Location"] == "/planner/"
+
+
 @pytest.mark.django_db
 def test_login_page_no_longer_renders_create_account_or_calendar_card() -> None:
     """The login page should be a single card now — no STEP 3 Google

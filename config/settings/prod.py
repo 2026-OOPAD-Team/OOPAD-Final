@@ -129,3 +129,17 @@ if _csrf_env:
     CSRF_TRUSTED_ORIGINS = [o.strip() for o in _csrf_env.split(",") if o.strip()]
 else:
     CSRF_TRUSTED_ORIGINS = [f"https://{h}" for h in ALLOWED_HOSTS if h]
+
+# Shared cache across gunicorn workers. The default per-process
+# LocMemCache would give each of the 3 workers (see railway.json
+# startCommand --workers 3) its own counters, so the NL-search LLM
+# rate limiter's "global" caps would actually permit 3x the configured
+# limit. Back the cache with Postgres so every worker shares one set of
+# counters. The cache table is created by ``createcachetable`` in
+# railway.json's preDeployCommand.
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+        "LOCATION": "django_cache",
+    },
+}
