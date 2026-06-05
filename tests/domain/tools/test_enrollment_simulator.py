@@ -64,3 +64,48 @@ def test_simulate_probability_rounded_correctly() -> None:
     reports = sim.simulate(["C"], identity=None)
     assert abs(reports[0].probability - 1 / 3) < 1e-9
     assert reports[0].sample_size == 3
+
+
+# ---------------------------------------------------------------------------
+# 身分優先序 — identity-priority boost (UC-14 core mechanic).
+# ---------------------------------------------------------------------------
+
+
+def test_priority_course_gets_boosted_probability() -> None:
+    """A course required by the student's identity is enrolled in an
+    earlier round, so its admission chance is boosted toward 1.0."""
+    historical = {"CSIE2030": {"total_applicants": 100, "got_in_count": 40}}
+    sim = EnrollmentSimulator(historical_data=historical)
+    base = sim.simulate(["CSIE2030"])[0].probability
+    boosted = sim.simulate(
+        ["CSIE2030"], priority_codes=frozenset({"CSIE2030"}),
+    )[0].probability
+    assert base == 0.4
+    # p' = 0.4 + (1 - 0.4) * 0.5 = 0.7
+    assert abs(boosted - 0.7) < 1e-9
+    assert boosted > base
+
+
+def test_non_priority_course_is_unchanged() -> None:
+    historical = {"GE0001": {"total_applicants": 100, "got_in_count": 40}}
+    sim = EnrollmentSimulator(historical_data=historical)
+    reports = sim.simulate(["GE0001"], priority_codes=frozenset({"CSIE2030"}))
+    assert reports[0].probability == 0.4
+
+
+def test_priority_cannot_manufacture_a_sample() -> None:
+    """A prioritised course with no historical data still reports 0.0 —
+    priority can't conjure admission odds from nothing."""
+    sim = EnrollmentSimulator()
+    reports = sim.simulate(["CSIE2030"], priority_codes=frozenset({"CSIE2030"}))
+    assert reports[0].probability == 0.0
+    assert reports[0].sample_size == 0
+
+
+def test_priority_boost_never_exceeds_one() -> None:
+    historical = {"HOT": {"total_applicants": 100, "got_in_count": 90}}
+    sim = EnrollmentSimulator(historical_data=historical)
+    boosted = sim.simulate(["HOT"], priority_codes=frozenset({"HOT"}))[0].probability
+    # 0.9 + (1 - 0.9) * 0.5 = 0.95, still <= 1.0
+    assert boosted <= 1.0
+    assert abs(boosted - 0.95) < 1e-9

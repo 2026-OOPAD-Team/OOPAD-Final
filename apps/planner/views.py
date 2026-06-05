@@ -1329,8 +1329,15 @@ class SimulateView(MobileAwareView):
         # tens of courses actually being simulated.
         simulator = enrollment_simulator(course_codes=target_codes)
 
-        identity = None  # Identity-segmented data not available yet.
-        reports = simulator.simulate(target_codes, identity)
+        # 身分優先序 — resolve the courses required by the student's
+        # identities so the simulator can boost their admission chance
+        # (NTNU enrols identity-priority students in an earlier round).
+        from apps.graduation.services import required_course_codes_for_student
+
+        priority_codes: frozenset[str] = frozenset()
+        if student_record is not None:
+            priority_codes = required_course_codes_for_student(student_record)
+        reports = simulator.simulate(target_codes, priority_codes=priority_codes)
 
         course_lookup = {
             r.code: r for r in CourseRecord.objects.filter(code__in=target_codes)
