@@ -54,11 +54,9 @@
       {% endcomment %}
       <button type="button" class="btn btn-secondary btn-sm" id="undo-btn" disabled aria-disabled="true" title="尚未開放：UC-5 在介面層的 Undo 仍規劃中">
         Undo
-        <span class="kbd ml-2">⌘</span><span class="kbd">Z</span>
       </button>
       <button type="button" class="btn btn-secondary btn-sm" id="redo-btn" disabled aria-disabled="true" title="尚未開放：UC-5 在介面層的 Redo 仍規劃中">
         Redo
-        <span class="kbd ml-2">⇧⌘</span><span class="kbd">Z</span>
       </button>
     </div>
     <div class="flex items-center gap-2 text-xs" style="color: var(--text-muted)">
@@ -202,8 +200,14 @@
   }
 
   // Undo / Redo button state from payload.
-  document.getElementById('undo-btn').toggleAttribute('aria-disabled', !payload.can_undo);
-  document.getElementById('redo-btn').toggleAttribute('aria-disabled', !payload.can_redo);
+  // Keep the native disabled property in lockstep with aria-disabled so
+  // assistive tech and the visual state can never contradict each other.
+  const undoBtn = document.getElementById('undo-btn');
+  const redoBtn = document.getElementById('redo-btn');
+  undoBtn.disabled = !payload.can_undo;
+  undoBtn.toggleAttribute('aria-disabled', !payload.can_undo);
+  redoBtn.disabled = !payload.can_redo;
+  redoBtn.toggleAttribute('aria-disabled', !payload.can_redo);
   if (payload.version_id) {
     document.getElementById('page-title').textContent =
       `課表編輯：${payload.version_id}`;

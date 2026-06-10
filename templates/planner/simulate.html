@@ -35,8 +35,8 @@
       <div class="app-card p-4 mt-3">
         <p class="text-[12px] font-semibold mb-2" style="color: var(--text-muted); letter-spacing: .04em">模擬參數</p>
         <div class="space-y-2.5 text-[12.5px]">
-          <div class="flex justify-between"><span>歷史資料來源</span><strong>StudentCourseEnrollmentRecord</strong></div>
-          <div class="flex justify-between"><span>機率模型</span><strong>min(applicants, capacity) / applicants</strong></div>
+          <div class="flex justify-between"><span>歷史資料來源</span><strong>歷年選課紀錄</strong></div>
+          <div class="flex justify-between"><span>估算方式</span><strong>依歷年中籤比例</strong></div>
         </div>
       </div>
     </aside>
@@ -93,7 +93,7 @@
   if (reports.length === 0) {
     cand.innerHTML = `
       <p class="text-[12px]" style="color: var(--text-muted)">
-        還沒有候選課程。試試在 SearchView 上把課加入「計畫修課」清單。
+        還沒有候選課程。先到「課程搜尋」把想修的課加入計畫清單，再回來看中籤機率。
       </p>`;
   } else {
     cand.innerHTML = reports.map((r) => `
