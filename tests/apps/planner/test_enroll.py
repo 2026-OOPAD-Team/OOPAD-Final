@@ -6,6 +6,7 @@ direct path onto the 已選課程清單.
 from __future__ import annotations
 
 import json
+from urllib.parse import parse_qsl, urlsplit
 
 import pytest
 from django.contrib.auth.models import User
@@ -141,3 +142,46 @@ def test_form_post_conflict_redirects_with_error_param(client):
     response = client.post(ENROLL_URL, {"course_code": "CSU0018"})
     assert response.status_code == 302
     assert "enroll_error=" in response["Location"]
+
+
+def test_form_post_with_query_bearing_next_keeps_page_param(client):
+    """next=/planner/batch-add/?page=2 must stay on page 2, one '?' only."""
+    _course(_teacher(), "CSU0018", "演算法", [{"day": 1, "period": 3}])
+    _student_logged_in(client)
+    response = client.post(
+        ENROLL_URL,
+        {
+            "course_code": "CSU0018",
+            "next": f"{reverse('planner:batch-add')}?page=2",
+        },
+    )
+    assert response.status_code == 302
+    location = response["Location"]
+    assert location.count("?") == 1
+    query = dict(parse_qsl(urlsplit(location).query))
+    assert query["page"] == "2"
+    assert query["enrolled"] == "CSU0018"
+
+
+def test_form_post_error_with_query_bearing_next_is_well_formed(client):
+    teacher = _teacher()
+    occupied = _course(teacher, "CSU0013", "資料結構", [{"day": 2, "period": 3}])
+    _course(teacher, "CSU0018", "演算法", [{"day": 2, "period": 3}])
+    student = _student_logged_in(client)
+    StudentCourseEnrollmentRecord.objects.create(
+        student=student, course=occupied, semester=current_semester.CODE,
+        status=StudentCourseEnrollmentRecord.Status.ENROLLED,
+    )
+    response = client.post(
+        ENROLL_URL,
+        {
+            "course_code": "CSU0018",
+            "next": f"{reverse('planner:batch-add')}?page=2",
+        },
+    )
+    assert response.status_code == 302
+    location = response["Location"]
+    assert location.count("?") == 1
+    query = dict(parse_qsl(urlsplit(location).query))
+    assert query["page"] == "2"
+    assert "衝堂" in query["enroll_error"]

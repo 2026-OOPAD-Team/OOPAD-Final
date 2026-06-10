@@ -108,3 +108,19 @@ def test_header_totals_cover_full_set_on_every_page(client) -> None:
         assert response.context["total_count"] == ADDABLE_TOTAL
         # TST0001 clashes with the enrolled AAA0000 slot.
         assert response.context["non_conflict_count"] == ADDABLE_TOTAL - 1
+
+
+def test_enroll_form_next_field_carries_current_page(client) -> None:
+    """直接選課 from page N must redirect back to page N, not page 1."""
+    _seed_catalog()
+    response = client.get(_batch_add_url(), {"page": "2"})
+    content = response.content.decode("utf-8")
+    assert f'name="next" value="{_batch_add_url()}?page=2"' in content
+
+
+def test_enroll_form_next_field_is_bare_url_on_page_1(client) -> None:
+    _seed_catalog()
+    response = client.get(_batch_add_url())
+    content = response.content.decode("utf-8")
+    assert f'name="next" value="{_batch_add_url()}"' in content
+    assert "?page=1" not in content

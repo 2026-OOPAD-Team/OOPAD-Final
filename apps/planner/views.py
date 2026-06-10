@@ -9,7 +9,7 @@ import json
 import logging
 
 from django.db import transaction
-from django.http import HttpResponseRedirect, JsonResponse
+from django.http import HttpRequest, HttpResponseRedirect, JsonResponse
 from django.urls import reverse
 from django.utils.http import urlencode
 from django.views import View
@@ -1347,8 +1347,9 @@ class EnrollView(View):
                 return JsonResponse(
                     {"ok": False, "error": message}, status=status,
                 )
-            params = urlencode({"enroll_error": message})
-            return HttpResponseRedirect(f"{self._next_url(request)}?{params}")
+            return HttpResponseRedirect(self._next_url_with_params(
+                request, {"enroll_error": message},
+            ))
 
         record = (
             CourseRecord.objects.select_related("teacher")
@@ -1375,8 +1376,9 @@ class EnrollView(View):
                     "ok": True, "course_code": record.code,
                     "already_enrolled": True,
                 })
-            params = urlencode({"enrolled": record.code})
-            return HttpResponseRedirect(f"{self._next_url(request)}?{params}")
+            return HttpResponseRedirect(self._next_url_with_params(
+                request, {"enrolled": record.code},
+            ))
 
         # UC-2 conflict gate: a course that overlaps the current schedule
         # can't be enrolled directly — the candidate-pool compare flow is
@@ -1404,11 +1406,12 @@ class EnrollView(View):
                 "course_code": record.code,
                 "semester": current_semester.CODE,
             })
-        params = urlencode({"enrolled": record.code})
-        return HttpResponseRedirect(f"{self._next_url(request)}?{params}")
+        return HttpResponseRedirect(self._next_url_with_params(
+            request, {"enrolled": record.code},
+        ))
 
     @staticmethod
-    def _next_url(request) -> str:
+    def _next_url(request: HttpRequest) -> str:
         """Same-origin redirect target for the form flow (default: batch-add)."""
         from django.utils.http import url_has_allowed_host_and_scheme
 
@@ -1418,6 +1421,24 @@ class EnrollView(View):
         ):
             return candidate
         return reverse("planner:batch-add")
+
+    @classmethod
+    def _next_url_with_params(cls, request: HttpRequest, params: dict[str, str]) -> str:
+        """Merge banner params into the ``next`` URL, query-aware.
+
+        The redirect target may already carry a query string (e.g.
+        ``/planner/batch-add/?page=3`` from the paginated list), so the
+        banner params are merged via urllib.parse instead of blindly
+        appending ``?...`` — that used to produce two ``?`` and dump the
+        user back on page 1.
+        """
+        from urllib.parse import parse_qsl, urlsplit, urlunsplit
+        from urllib.parse import urlencode as _urlencode
+
+        parts = urlsplit(cls._next_url(request))
+        query = dict(parse_qsl(parts.query, keep_blank_values=True))
+        query.update(params)
+        return urlunsplit(parts._replace(query=_urlencode(query)))
 
 
 class VersionSaveView(View):

@@ -96,7 +96,7 @@
               <form method="post" action="{% url 'planner:enroll' %}" class="inline m-0">
                 {% csrf_token %}
                 <input type="hidden" name="course_code" value="{{ row.code }}">
-                <input type="hidden" name="next" value="{% url 'planner:batch-add' %}">
+                <input type="hidden" name="next" value="{% url 'planner:batch-add' %}{% if page_obj.number > 1 %}?page={{ page_obj.number }}{% endif %}">
                 <button type="submit" class="btn btn-primary btn-sm">直接選課</button>
               </form>
               <a href="{% url 'planner:planner' %}?slot=g1:{{ row.code }}" class="btn btn-secondary btn-sm" title="加入候選池，用於排列組合比較">加入候選</a>

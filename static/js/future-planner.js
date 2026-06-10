@@ -582,9 +582,37 @@
   function drawLines() {
     const svg = document.getElementById('prereq-svg');
     if (!svg) return;
-    const root = svg.parentElement.getBoundingClientRect();
-    svg.setAttribute('width', root.width);
-    svg.setAttribute('height', root.height);
+    const scroller = svg.parentElement; // .future-terms-scroll (overflow-x: auto)
+
+    // The SVG overlay is position:absolute inside the scroller, so it
+    // scrolls WITH the content: its (0,0) is the content origin, not the
+    // visible box. Two things follow:
+    //   1. the canvas must span the scroll CONTENT (scrollWidth/Height),
+    //      otherwise lines past the first viewport-width get clipped on
+    //      phones where the 280px columns overflow horizontally;
+    //   2. endpoints must be content-space coordinates, i.e. viewport
+    //      offsets plus scrollLeft/scrollTop, or any redraw while the
+    //      user is scrolled lands the lines shifted by the scroll amount.
+    // Collapse the overlay before measuring so a previously enlarged SVG
+    // can never hold the scroll area open after the content shrinks
+    // (e.g. resizing from the scrolled mobile layout back to desktop).
+    svg.style.width = '0px';
+    svg.style.height = '0px';
+    const contentWidth = scroller.scrollWidth;
+    const contentHeight = scroller.scrollHeight;
+    // Matching the content size exactly cannot inflate scrollWidth in a
+    // feedback loop: the overlay starts at the content origin and ends
+    // at the content edge, so it adds no scrollable overflow. The
+    // explicit style is required because the template's inline
+    // width:100%/height:100% would override the attributes alone.
+    svg.style.width = contentWidth + 'px';
+    svg.style.height = contentHeight + 'px';
+    svg.setAttribute('width', contentWidth);
+    svg.setAttribute('height', contentHeight);
+
+    const root = scroller.getBoundingClientRect();
+    const scrollLeft = scroller.scrollLeft;
+    const scrollTop = scroller.scrollTop;
 
     const allCourses = [];
     Object.values(state.plan).forEach(list => allCourses.push(...list));
@@ -602,9 +630,11 @@
       const el = document.querySelector(`#terms [data-anchor="${CSS.escape(anchor)}"]`);
       if (!el) return null;
       const r = el.getBoundingClientRect();
+      // Viewport offset relative to the scroller, shifted into content
+      // space so the point stays glued to its card at any scroll offset.
       return {
-        x: side === 'right' ? r.right - root.left : r.left - root.left,
-        y: r.top + r.height / 2 - root.top,
+        x: (side === 'right' ? r.right : r.left) - root.left + scrollLeft,
+        y: r.top + r.height / 2 - root.top + scrollTop,
       };
     }
 
