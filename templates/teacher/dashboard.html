@@ -21,6 +21,64 @@
     box-shadow: 0 0 0 6px var(--primary-50);
     transition: box-shadow 0.2s ease, outline 0.2s ease;
   }
+  @media (max-width: 640px) {
+    [data-hot="profile-header"] {
+      padding: 16px !important;
+    }
+
+    [data-hot="profile-header"] > div {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 16px;
+    }
+
+    [data-hot="profile-header"] [style*="width: 96px"] {
+      width: 72px !important;
+      height: 72px !important;
+      font-size: 28px !important;
+    }
+
+    [data-hot="profile-header"] h1 {
+      font-size: 24px !important;
+      line-height: 1.25;
+      word-break: keep-all;
+    }
+
+    [data-hot="profile-header"] .grid {
+      grid-template-columns: 88px minmax(0, 1fr) !important;
+      gap: 8px 12px !important;
+    }
+
+    [data-hot="profile-header"] .grid > div {
+      grid-column: auto !important;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+
+    [data-hot="profile-header"] > div > div:last-child {
+      align-items: stretch !important;
+      width: 100%;
+    }
+
+    [data-hot="profile-header"] > div > div:last-child .text-right {
+      text-align: left !important;
+    }
+
+    [data-hot="profile-header"] > div > div:last-child .flex {
+      flex-direction: column;
+      width: 100%;
+    }
+
+    [data-hot="profile-header"] button {
+      width: 100%;
+      justify-content: center;
+      white-space: normal;
+    }
+
+    .stat-block {
+      padding: 12px !important;
+    }
+  }
 </style>
 {% endblock %}
 
