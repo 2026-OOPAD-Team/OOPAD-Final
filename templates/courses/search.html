@@ -140,7 +140,7 @@
         enrolled banner.
         {% endcomment %}
         {% if request.GET.candidate_added %}
-          <div class="app-card p-3" style="background: var(--success-50, #ecfdf5); border-color: var(--success-500);">
+          <div class="app-card p-3" style="background: var(--success-50); border-color: var(--success-500);">
             <p class="text-[13px]" style="color: var(--success-700)">已將 {{ request.GET.candidate_added }} 加入候選池，可至 <a href="{% url 'planner:planner' %}" style="color: var(--primary-700)">我的課表</a> 查看。</p>
           </div>
         {% endif %}
@@ -311,15 +311,17 @@ Per-card 加入候選 POST forms. The whole search layout above lives inside
 one page-wide GET <form> (timeslot grid + filters), and HTML drops
 nested <form> tags, so these POST to planner:candidate-add from out
 here; each result card's 加入候選 button targets its form via the HTML5
-form="" attribute. The hidden next field carries the CURRENT url
-including its query string so filters / page / sort survive the 302
-round-trip (CandidateAddView merges the banner param query-aware).
+form="" attribute. The hidden next field carries the current url so
+filters / page / sort survive the 302 round-trip (CandidateAddView
+merges the banner param query-aware) — minus the one-shot
+candidate_added / candidate_error params, which the view strips
+(candidate_next) so a repeat add doesn't re-embed the previous banner.
 {% endcomment %}
 {% for course in results_cards %}
   <form method="post" action="{% url 'planner:candidate-add' %}" id="candidate-add-{{ course.code }}" hidden>
     {% csrf_token %}
     <input type="hidden" name="course_code" value="{{ course.code }}">
-    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <input type="hidden" name="next" value="{{ candidate_next }}">
   </form>
 {% endfor %}
 {% endblock %}

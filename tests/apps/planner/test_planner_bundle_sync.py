@@ -40,6 +40,9 @@ SYNC_MARKERS: list[str] = [
     "isStacked",
     "removeCandidate",
     "/planner/candidates/remove/",
+    # Stale-response guard: out-of-order candidate-remove responses must
+    # not resurrect a removed chip (request sequence ticket).
+    "removeRequestSeq",
 ]
 
 

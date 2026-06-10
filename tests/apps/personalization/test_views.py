@@ -152,8 +152,21 @@ def test_calendar_view_authenticated_lists_courses(client, student_user) -> None
 
 def test_calendar_view_shows_course_names_next_to_codes(client, student_user) -> None:
     """The export list pairs each code with its course name, so the
-    page renders human-readable rows instead of bare codes."""
+    page renders human-readable rows instead of bare codes. The name
+    lookup is scoped to the student's own enrollments: ``code`` is only
+    unique per (school, code), so a same-code course from another
+    school must not shadow the student's course name."""
     _, user = student_user
+    # Same code, different school, different name — legal under the
+    # (school, code) unique constraint and must never win the lookup.
+    CourseRecord.objects.create(
+        code="CSIE2030",
+        school="other-u",
+        name="他校同代碼課程",
+        credits=3,
+        category="required",
+        timeslots=[],
+    )
     client.force_login(user)
     response = client.get(reverse("personalization:calendar"))
     assert response.status_code == 200
@@ -163,6 +176,7 @@ def test_calendar_view_shows_course_names_next_to_codes(client, student_user) ->
     html = response.content.decode()
     assert "資料結構" in html
     assert "藝術與生活" in html
+    assert "他校同代碼課程" not in html
 
 
 def test_calendar_post_console_stashes_log_in_session(client, student_user) -> None:

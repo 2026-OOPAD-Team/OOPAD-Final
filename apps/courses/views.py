@@ -9,6 +9,7 @@ from datetime import date
 from django.core.paginator import Paginator
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db.models import Avg, Count, Q
+from django.http import HttpRequest
 
 from apps.core import semester as current_semester
 from apps.core.models import (
@@ -1296,6 +1297,22 @@ def _sort_results(courses, sort_key: str, stats: dict) -> list:
     )
 
 
+# One-shot banner params appended by CandidateAddView's redirect. They
+# describe a single add result, so they must not leak into the next
+# candidate POST's ``next`` URL or into pagination links — otherwise the
+# banner sticks across page changes and repeat adds.
+_CANDIDATE_BANNER_KEYS: tuple[str, ...] = ("candidate_added", "candidate_error")
+
+
+def _path_without_banner_params(request: HttpRequest) -> str:
+    """Current path + query string minus the candidate banner params."""
+    params = request.GET.copy()
+    for key in _CANDIDATE_BANNER_KEYS:
+        params.pop(key, None)
+    query = params.urlencode()
+    return f"{request.path}?{query}" if query else request.path
+
+
 class SearchView(BaseCourseView):
     """UC-1: course search with TimeSlot Grid + filters."""
     template_name = "courses/search.html"
@@ -1456,9 +1473,13 @@ class SearchView(BaseCourseView):
         ]
 
         # Preserve filter query-string across page links so the user
-        # doesn't lose filters when paging.
+        # doesn't lose filters when paging — but drop the one-shot
+        # candidate banner params so a banner doesn't follow the user
+        # from page to page.
         query_params = self.request.GET.copy()
         query_params.pop('page', None)
+        for banner_key in _CANDIDATE_BANNER_KEYS:
+            query_params.pop(banner_key, None)
         querystring = query_params.urlencode()
 
         context['results'] = list(page_obj.object_list)  # Domain objects for tests
@@ -1470,6 +1491,10 @@ class SearchView(BaseCourseView):
         context['paginator'] = paginator
         context['page_querystring'] = querystring
         context['page_clamped'] = page_clamped
+        # ``next`` target for the per-card 加入候選 POST forms: the
+        # current URL minus the banner params, so a repeat add doesn't
+        # re-embed the previous redirect's candidate_added/-_error.
+        context['candidate_next'] = _path_without_banner_params(self.request)
         context['student'] = student_domain_obj
         context['q'] = q
         context['sort_key'] = sort_key

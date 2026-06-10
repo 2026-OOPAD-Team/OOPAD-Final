@@ -48,6 +48,22 @@
     </button>
   </div>
   <!-- Mobile Drawer Overlay -->
+  <style>
+    /* 44px touch targets for EVERY drawer row (nav links, utility links,
+       logout button) via one shared rule so all rows get the same height.
+       flex + align-items keeps labels vertically centered as rows grow;
+       links were `block` and the button `w-full`, so flex (a block-level
+       box) preserves their full-width hit area and left alignment.
+       Scoped to <768px: the drawer is md:hidden, desktop never sees it. */
+    @media (max-width: 767px) {
+      #mobile-drawer a,
+      #mobile-drawer button {
+        min-height: 44px;
+        display: flex;
+        align-items: center;
+      }
+    }
+  </style>
   <div id="mobile-drawer" class="hidden md:hidden border-t border-[var(--border)] bg-[var(--bg-elevated)] px-4 py-2 space-y-1">
       {% if request.user.is_authenticated %}
         <div class="px-3 py-2 text-xs" style="color: var(--text-muted);">

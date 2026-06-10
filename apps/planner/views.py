@@ -256,14 +256,23 @@ class PlannerView(MobileAwareView):
         # Persist the merged pool back. INTENTIONAL GET side effect:
         # visiting a shared ?slot= deep link folds those pairs into the
         # viewer's own saved pool, so the combination keeps surviving
-        # navigation afterwards. Codes that no longer resolve in the
-        # catalog are pruned here for the same reason the slot loop
-        # skips them. A plain GET whose merge equals the stored list
-        # (the overwhelmingly common case) skips the write entirely.
+        # navigation afterwards. Already-persisted entries are kept even
+        # when their code currently fails to resolve in the catalog — a
+        # temporarily-shrunk catalog (e.g. mid re-import) must not erase
+        # the pool. Such entries are only skipped at render time above
+        # and reappear once the course exists again. NEW ?slot= pairs
+        # are persisted only when they resolve, so junk deep links still
+        # never enter storage. A plain GET whose merge equals the stored
+        # list (the overwhelmingly common case) skips the write entirely.
         if student_record.pk:
+            valid_pair_set = set(valid_pairs)
+            storage_pairs: list[tuple[str, str]] = list(persisted_pairs)
+            for pair in merged_pairs:
+                if pair not in storage_pairs and pair in valid_pair_set:
+                    storage_pairs.append(pair)
             new_entries = [
                 {"bucket": bucket, "code": code}
-                for bucket, code in valid_pairs
+                for bucket, code in storage_pairs
             ]
             stored_entries = list(pool_record.entries or []) if pool_record else []
             should_write = (

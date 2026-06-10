@@ -157,33 +157,48 @@ def _notify_course_updated(course_record: CourseRecord) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Keyword cloud for UC-20 — extract simple frequent terms from review bodies.
+# Keyword cloud for UC-20 — extract frequent terms from review bodies.
 # ---------------------------------------------------------------------------
-# 黑名單裡的詞太通用，放在 cloud 沒資訊量；過濾掉避免畫面被 "課程 / 老師 / 學生"
-# 之類的高頻雜訊吃掉。
+# Stopwords are terms too generic to carry signal in the cloud — without
+# the filter the display drowns in 課程 / 老師 / 學生-style noise. jieba
+# segmentation also surfaces function words (一個 / 我們 / 但是), so those
+# are blacklisted as well.
 _CLOUD_STOPWORDS: frozenset[str] = frozenset({
     "課程", "老師", "教授", "學生", "本課", "這門", "建議", "覺得",
     "可以", "需要", "比較", "不過", "如果", "因為", "所以",
+    "一個", "我們", "你們", "他們", "自己", "但是", "沒有", "真的",
+    "很多", "很大", "就是", "還是",
 })
+# A keyword must be entirely 2-4 CJK chars — drops punctuation, latin
+# tokens, and single-char fillers that jieba emits alongside real words.
 _CLOUD_TOKEN_RE = re.compile(r"[一-鿿]{2,4}")
 
 
 def _extract_review_keywords(
     reviews: list[ReviewRecord], top_k: int = 10,
 ) -> list[dict]:
-    """Pull the top-k 2-4 char Chinese tokens out of review bodies.
+    """Segment review bodies with jieba and count the top-k keywords.
 
     Returns ``[{"text": ..., "count": ...}, ...]`` ordered by count desc.
-    A real implementation would use jieba + TF-IDF, but for the dashboard
-    cloud a simple Counter over short bigrams/trigrams gives a decent
-    signal without pulling in heavy NLP deps just for this UI block.
+    Each body goes through ``jieba.cut`` (default mode) so tokens fall on
+    real word boundaries — the previous regex findall chopped fixed 2-4
+    char windows, mangling e.g. 做一個完整系統 into 做一個完 + 整系統.
+    Only tokens that are entirely 2-4 CJK chars survive, and
+    ``_CLOUD_STOPWORDS`` filters function words with no cloud signal.
     """
+    # Local import: jieba builds its prefix dict on first use (~1s); the
+    # module stays cached afterwards so only the first dashboard render
+    # (or test) pays the cost.
+    import jieba
+
     counter: Counter[str] = Counter()
     for review in reviews:
         body = (review.body or "").strip()
         if not body:
             continue
-        for token in _CLOUD_TOKEN_RE.findall(body):
+        for token in jieba.cut(body):
+            if _CLOUD_TOKEN_RE.fullmatch(token) is None:
+                continue
             if token in _CLOUD_STOPWORDS:
                 continue
             counter[token] += 1

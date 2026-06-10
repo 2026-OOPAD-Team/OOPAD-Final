@@ -11,6 +11,16 @@
 <link rel="stylesheet" href="{% static 'css/tabbar.css' %}"/>
 <style>
   body { font-family: var(--font-sans); background: var(--bg); color: var(--text); font-size: 14px; }
+  /* 44px touch targets for the account dropdown rows (theme link, logout
+     button, login link). One shared rule keeps all rows the same height;
+     flex centering replaces `block` without losing the full-width hit
+     area. The signed-in name <div> is informational and stays compact. */
+  #account-menu a,
+  #account-menu button {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+  }
 </style>
 {% block extra_head %}{% endblock %}
 </head>

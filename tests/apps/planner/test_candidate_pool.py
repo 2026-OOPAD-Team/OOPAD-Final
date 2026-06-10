@@ -319,6 +319,34 @@ def test_next_with_existing_query_keeps_single_question_mark(client) -> None:
     assert query["candidate_added"] == "GEAI1001"
 
 
+# ---------------------------------------------------------------------------
+# (h) catalog gaps must not erase persisted entries
+# ---------------------------------------------------------------------------
+
+
+def test_unresolvable_persisted_entry_survives_planner_get(client) -> None:
+    """A pool entry whose course vanished from the catalog (e.g. during a
+    re-import window) is skipped at render time but kept in storage, and
+    reappears once the course exists again."""
+    teacher = _teacher()
+    course = _course(teacher, "GEAI1001", "藝術與生活", [{"day": 3, "period": 5}])
+    student = _student_logged_in(client)
+    client.post(ADD_URL, {"course_code": "GEAI1001", "bucket": "wed5"})
+
+    course.delete()
+
+    # Render skips the unresolvable entry...
+    assert _planner_buckets(client) == []
+    # ...but the GET must NOT prune it from storage.
+    assert _pool_entries(student) == [{"bucket": "wed5", "code": "GEAI1001"}]
+
+    # Re-import finished — the persisted entry renders again.
+    _course(teacher, "GEAI1001", "藝術與生活", [{"day": 3, "period": 5}])
+    buckets = _planner_buckets(client)
+    assert [b["id"] for b in buckets] == ["wed5"]
+    assert buckets[0]["candidates"] == ["GEAI1001"]
+
+
 def test_offsite_next_falls_back_to_planner(client) -> None:
     _course(_teacher(), "GEAI1001", "藝術與生活", [{"day": 3, "period": 5}])
     _student_logged_in(client)

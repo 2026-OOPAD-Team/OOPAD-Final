@@ -26,7 +26,9 @@
     <a href="{% url 'reviews:feed' %}" id="t-reviews" class="mobile-tabbar__tab{% if request.resolver_match.namespace == 'reviews' %} is-active{% endif %}">
       <span class="mb-1"></span>評價
     </a>
-    <a href="{% url 'core:me' %}" id="t-set" class="mobile-tabbar__tab{% if request.resolver_match.url_name == 'me' or request.resolver_match.namespace == 'personalization' or request.resolver_match.url_name == 'notifications' %} is-active{% endif %}">
+    {# Django template precedence: "and" binds tighter than "or", so each #}
+    {# url_name check below is correctly scoped to the core namespace. #}
+    <a href="{% url 'core:me' %}" id="t-set" class="mobile-tabbar__tab{% if request.resolver_match.namespace == 'core' and request.resolver_match.url_name == 'me' or request.resolver_match.namespace == 'personalization' or request.resolver_match.namespace == 'core' and request.resolver_match.url_name == 'notifications' %} is-active{% endif %}">
       <span class="mb-1"></span>個人
     </a>
   {% endif %}

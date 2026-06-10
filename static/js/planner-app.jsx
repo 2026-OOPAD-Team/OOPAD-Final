@@ -489,6 +489,13 @@ function DayScheduleList({ courses, onRemove }) {
 }
 
 // ═══════════════════════ PLANNER (UC-3) ═══════════════════════
+// Monotonically increasing ticket for candidate-remove requests. Two quick
+// removals can resolve out of order on the network; without the ticket the
+// stale buckets response would be applied last and visually resurrect a
+// chip the later request already removed. Module-level is fine because
+// PlannerApp mounts once per page.
+let removeRequestSeq = 0;
+
 function PlannerApp() {
   const payload = useMemo(() => _readPayload('planner-payload') || {}, []);
   const lookup = useMemo(() => _buildLookup(payload.all_courses), [payload]);
@@ -545,6 +552,7 @@ function PlannerApp() {
   // referencing the removed code resets to null.
   function removeCandidate(groupId, course) {
     const stateKey = `${groupId}:${course.code}`;
+    const requestSeq = ++removeRequestSeq;
     setRemoveStates((s) => ({ ...s, [stateKey]: 'saving' }));
     fetch('/planner/candidates/remove/', {
       method: 'POST',
@@ -564,6 +572,10 @@ function PlannerApp() {
             delete next[stateKey];
             return next;
           });
+          // Only the latest request may sync poolGroups: a stale
+          // response reflects an older server pool state and would
+          // resurrect chips a newer removal already dropped.
+          if (requestSeq !== removeRequestSeq) return;
           setPoolGroups((gs) => (data.buckets || []).map((b) => {
             const prev = gs.find((g) => g.id === b.id);
             const keepPick = prev && prev.picked && (b.candidates || []).includes(prev.picked);

@@ -83,6 +83,36 @@ def test_candidate_form_post_redirects_back_with_filters() -> None:
     assert {"bucket": "g1", "code": "CSU0018"} in record.entries
 
 
+def test_candidate_next_strips_banner_params() -> None:
+    """A second add after a banner round-trip must not re-embed the
+    previous redirect's one-shot params: the rendered next field and the
+    pagination querystring both drop candidate_added / candidate_error,
+    otherwise the banner sticks across pagination and repeat adds."""
+    _seed_course()
+    response = Client().get(
+        "/search/",
+        {
+            "page": "1",
+            "candidate_added": "CSU0018",
+            "candidate_error": "未知課程代碼: NOSUCH",
+        },
+    )
+    assert response.context["candidate_next"] == "/search/?page=1"
+    assert "candidate_added" not in response.context["page_querystring"]
+    assert "candidate_error" not in response.context["page_querystring"]
+    content = response.content.decode()
+    assert 'name="next" value="/search/?page=1"' in content
+
+
+def test_candidate_next_without_other_params_is_bare_path() -> None:
+    """When the banner params are the ONLY query, next collapses to the
+    bare path (no trailing ``?``)."""
+    _seed_course()
+    response = Client().get("/search/", {"candidate_added": "CSU0018"})
+    assert response.context["candidate_next"] == "/search/"
+    assert 'name="next" value="/search/"' in response.content.decode()
+
+
 def test_search_page_renders_candidate_banners() -> None:
     _seed_course()
     client = Client()

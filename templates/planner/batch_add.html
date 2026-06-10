@@ -51,7 +51,7 @@
   {% else %}
 
   {% if request.GET.enrolled %}
-    <div class="app-card p-3 mb-3" style="background: var(--success-50, #ecfdf5); border-color: var(--success-500);">
+    <div class="app-card p-3 mb-3" style="background: var(--success-50); border-color: var(--success-500);">
       <p class="text-[13px]" style="color: var(--success-700)">已將 {{ request.GET.enrolled }} 加入本學期已選課程，可至「我的課表」查看。</p>
     </div>
   {% endif %}
@@ -61,7 +61,7 @@
     </div>
   {% endif %}
   {% if request.GET.candidate_added %}
-    <div class="app-card p-3 mb-3" style="background: var(--success-50, #ecfdf5); border-color: var(--success-500);">
+    <div class="app-card p-3 mb-3" style="background: var(--success-50); border-color: var(--success-500);">
       <p class="text-[13px]" style="color: var(--success-700)">已將 {{ request.GET.candidate_added }} 加入候選池，可至 <a href="{% url 'planner:planner' %}" style="color: var(--primary-700)">我的課表</a> 查看。</p>
     </div>
   {% endif %}

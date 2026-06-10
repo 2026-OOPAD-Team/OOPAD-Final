@@ -107,11 +107,14 @@
     padding-right: 12px;
   }
 
-  /* ---- larger tap targets ---- */
+  /* ---- larger tap targets (44px per Apple HIG / WCAG 2.5.8 guidance) ----
+     min-height beats tokens.css's `height: 28px` regardless of cascade
+     order, and .btn is inline-flex with centered content, so labels stay
+     centered and button WIDTH is untouched (no horizontal overflow). */
   .btn-sm,
   button.btn-sm,
   a.btn-sm {
-    min-height: 38px;
+    min-height: 44px;
   }
 
   /* ---- text size adjust to prevent iOS zoom on input focus ---- */
