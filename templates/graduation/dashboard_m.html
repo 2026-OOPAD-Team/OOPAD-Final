@@ -52,7 +52,15 @@
   <div class="app-card p-4 mb-4" data-identity-section data-identity="{{ item.name }}">
     <div class="flex items-baseline justify-between mb-3">
       <p class="text-[14px] font-semibold">{{ item.name }} · 學分分類</p>
-      <span class="text-[10px]" style="color:var(--text-muted)">{{ item.academic_year }} 學年度</span>
+      <span class="inline-flex items-center gap-2">
+        <span class="text-[10px]" style="color:var(--text-muted)">{{ item.academic_year }} 學年度</span>
+        <form method="post" action="{% url 'graduation:identity-leave' %}" class="inline m-0"
+              onsubmit="return confirm('確定要移除「{{ item.name }}」身分別？進度追蹤將停止，已修課程不受影響。');">
+          {% csrf_token %}
+          <input type="hidden" name="requirement_code" value="{{ item.code }}">
+          <button type="submit" class="text-[11px]" style="color:var(--danger-600, #dc2626); background:none; border:none; cursor:pointer; padding:0; min-height:24px;">移除</button>
+        </form>
+      </span>
     </div>
     <div class="space-y-3">
       {% for category in item.categories %}

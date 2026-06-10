@@ -24,6 +24,11 @@
       <p class="text-[13px]" style="color: var(--success-700)">已加入「{{ joined_name }}」身分別，下方進度已開始追蹤。</p>
     </div>
   {% endif %}
+  {% if left_name %}
+    <div class="app-card p-3 mb-4" style="background: var(--bg-subtle); border-color: var(--border-strong);">
+      <p class="text-[13px]" style="color: var(--text-muted)">已移除「{{ left_name }}」身分別，其進度不再追蹤；已修課程不受影響。</p>
+    </div>
+  {% endif %}
 
   <!-- Identity tabs -->
   <div class="tabs mb-6 hot" data-hot="identity-tabs">
@@ -39,7 +44,17 @@
       <div class="app-card p-5 hot" data-hot="ring-{{ item.code }}" data-identity-card data-identity="{{ item.name }}">
         <div class="flex items-center justify-between mb-3">
           <span class="text-xs font-semibold" style="color: var(--text-muted); letter-spacing: .04em;">{{ item.identity_type_label }}</span>
-          <span class="text-[11px] font-mono" style="color: var(--text-soft)">{{ item.code }}</span>
+          <span class="inline-flex items-center gap-2">
+            <span class="text-[11px] font-mono" style="color: var(--text-soft)">{{ item.code }}</span>
+            {% if request.user.is_authenticated %}
+              <form method="post" action="{% url 'graduation:identity-leave' %}" class="inline m-0"
+                    onsubmit="return confirm('確定要移除「{{ item.name }}」身分別？進度追蹤將停止，已修課程不受影響。');">
+                {% csrf_token %}
+                <input type="hidden" name="requirement_code" value="{{ item.code }}">
+                <button type="submit" class="text-[11px] hover:underline" style="color: var(--danger-600, #dc2626); background: none; border: none; cursor: pointer; padding: 0;" title="移除此身分別，停止追蹤其畢業進度">移除</button>
+              </form>
+            {% endif %}
+          </span>
         </div>
         <div class="flex items-center gap-3">
           <svg width="80" height="80" class="ring-track" viewBox="0 0 80 80">

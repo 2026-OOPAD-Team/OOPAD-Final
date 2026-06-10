@@ -141,8 +141,9 @@ class DashboardView(MobileAwareView):  # UC-6
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        # Success banner target after an identity-join POST.
+        # Success banner targets after an identity join / leave POST.
         context["joined_name"] = self.request.GET.get("joined", "")
+        context["left_name"] = self.request.GET.get("left", "")
 
         student = resolve_authenticated_student(self.request)
         if student is None:
@@ -370,6 +371,50 @@ class IdentityJoinView(MobileAwareView):  # UC-6 main-flow step 1
             requirement=requirement,
         )
         params = urlencode({"joined": requirement.name})
+        return HttpResponseRedirect(f"{reverse('graduation:dashboard')}?{params}")
+
+
+class IdentityLeaveView(MobileAwareView):  # UC-6 — remove a joined identity
+    """移除身分別 — detach a joined requirement from the student.
+
+    Mirror of :class:`IdentityJoinView`: POST-only action URL,
+    login-gated, idempotent (removing an identity that was never joined
+    is a no-op). Programs joined on the 學程推薦 page are removable here
+    too — the dashboard ring cards are the one place every joined
+    identity is visible. Progress / recommendations derive from
+    ``StudentIdentityRecord`` at request time, so deleting the row is
+    the whole cleanup; completed enrollments are untouched.
+    """
+
+    def get(
+        self,
+        request: HttpRequest,
+        *args: object,
+        **kwargs: object,
+    ) -> HttpResponseRedirect:
+        # POST-only action URL — a direct GET redirects to the dashboard
+        # instead of crashing through TemplateView.get (same guard as
+        # IdentityJoinView).
+        return HttpResponseRedirect(reverse("graduation:dashboard"))
+
+    def post(self, request, *args, **kwargs):
+        login_redirect = HttpResponseRedirect(
+            f"{reverse('core:login')}?next={reverse('graduation:dashboard')}"
+        )
+        if not request.user.is_authenticated:
+            return login_redirect
+        student = resolve_authenticated_student(request)
+        if student is None:
+            return login_redirect
+
+        requirement_code = (request.POST.get("requirement_code") or "").strip()
+        requirement = get_object_or_404(
+            GraduationRequirementRecord, code=requirement_code,
+        )
+        StudentIdentityRecord.objects.filter(
+            student=student, requirement=requirement,
+        ).delete()
+        params = urlencode({"left": requirement.name})
         return HttpResponseRedirect(f"{reverse('graduation:dashboard')}?{params}")
 
 
