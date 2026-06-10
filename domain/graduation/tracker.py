@@ -84,11 +84,18 @@ class SimpleGraduationTracker(GraduationTracker):
     already-earned snapshot (UC-6 dashboard, UC-7 feasibility) don't
     need to load the whole catalog. UC-3/4/9 callers should pass it so
     "would taking this version graduate me?" gets a real answer.
+
+    ``bucket_overrides`` maps a course code to the bucket prefix it
+    should accrue into, taking precedence over longest-prefix matching.
+    Callers build it from real 課程架構 course links so, e.g., a CSU-coded
+    elective listed under the 系選修 rule lands in the CSC bucket instead
+    of being miscounted as 系必修.
     """
 
     identities: tuple[IdentityProfile, ...]
     taken_credits: dict[str, int]
     course_lookup: dict[str, BaseCourse] = field(default_factory=dict)
+    bucket_overrides: dict[str, str] = field(default_factory=dict)
 
     def evaluate(self, version: TimetableVersion) -> DeficitReport:
         combined_credits = self._merge_credits(
@@ -120,7 +127,9 @@ class SimpleGraduationTracker(GraduationTracker):
             course = self.course_lookup.get(code)
             if course is None:
                 continue
-            bucket = _find_bucket_prefix(code, rule_prefixes)
+            bucket = self.bucket_overrides.get(code) or _find_bucket_prefix(
+                code, rule_prefixes,
+            )
             if bucket is None:
                 continue
             accumulated[bucket] = accumulated.get(bucket, 0) + course.get_credits()

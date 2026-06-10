@@ -87,6 +87,35 @@ def load_student_taken_credits(student: StudentRecord) -> dict[str, int]:
     }
 
 
+def load_student_bucket_overrides(student: StudentRecord) -> dict[str, str]:
+    """課程 → 學分桶 prefix overrides from the student's identity rules.
+
+    Real 課程架構 imports link each course to a specific rule. A linked
+    course must accrue into THAT rule's bucket — longest-prefix matching
+    alone misfiles CSU-coded electives (e.g. 作業系統 CSU0033, linked to
+    the CSC-prefixed 系選修 rule) into the 系必修 bucket. Required links
+    win when a course is linked to several rules.
+    """
+    if not student.pk:
+        return {}
+    links = (
+        RequirementCourseRecord.objects
+        .filter(rule__requirement__student_identities__student=student)
+        .select_related("rule", "course")
+        .order_by("course__code")
+    )
+    overrides: dict[str, str] = {}
+    required_codes: set[str] = set()
+    for link in links:
+        code = link.course.code
+        if link.is_required:
+            overrides[code] = link.rule.code_prefix
+            required_codes.add(code)
+        elif code not in required_codes:
+            overrides[code] = link.rule.code_prefix
+    return overrides
+
+
 def required_course_codes_for_student(student: StudentRecord) -> frozenset[str]:
     """Course codes that are *required* by any identity the student holds.
 
@@ -149,11 +178,21 @@ def build_graduation_plan(
         .filter(student=student, status=StudentCourseEnrollmentRecord.Status.COMPLETED)
         .values_list("course__code", flat=True)
     )
+    # ENROLLED rows (this term's courses, currently being taken) count
+    # as scheduled work for feasibility, exactly like PLANNED rows —
+    # otherwise a required course the student is sitting in right now
+    # gets flagged 尚未排入 as a risk.
     planned_course_semesters = {
         record.course.code: record.semester
         for record in (
             StudentCourseEnrollmentRecord.objects
-            .filter(student=student, status=StudentCourseEnrollmentRecord.Status.PLANNED)
+            .filter(
+                student=student,
+                status__in=[
+                    StudentCourseEnrollmentRecord.Status.PLANNED,
+                    StudentCourseEnrollmentRecord.Status.ENROLLED,
+                ],
+            )
             .select_related("course")
         )
     }
@@ -390,6 +429,7 @@ def sync_credit_buckets_from_completions(student: StudentRecord) -> None:
     prefixes: set[str] = set()
     for identity in load_student_identities(student):
         prefixes |= _gather_rule_prefixes(identity.get_rules())
+    overrides = load_student_bucket_overrides(student)
 
     totals: dict[str, int] = {}
     completed = (
@@ -401,7 +441,9 @@ def sync_credit_buckets_from_completions(student: StudentRecord) -> None:
         .select_related("course")
     )
     for enrollment in completed:
-        bucket = _find_bucket_prefix(enrollment.course.code, prefixes)
+        bucket = overrides.get(enrollment.course.code) or _find_bucket_prefix(
+            enrollment.course.code, prefixes,
+        )
         if bucket is None:
             continue
         credits = (
