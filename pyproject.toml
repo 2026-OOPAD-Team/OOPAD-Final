@@ -27,6 +27,7 @@ dependencies = [
     # parser when ANTHROPIC_API_KEY is unset, so this is a soft dep at
     # runtime.
     "anthropic>=0.40.0",
+    "pdfplumber>=0.11.9",
 ]
 
 [dependency-groups]
