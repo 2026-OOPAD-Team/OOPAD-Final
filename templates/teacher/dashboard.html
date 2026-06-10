@@ -33,13 +33,12 @@
   <!-- Header card -->
   <section class="app-card p-6 mb-5 hot" data-hot="profile-header" style="background: linear-gradient(135deg, var(--primary-50) 0%, var(--bg-elevated) 60%);">
     <div class="flex items-start gap-5">
-      <!-- Avatar (placeholder) -->
-      <div style="width: 96px; height: 96px; border-radius: 50%; background: linear-gradient(135deg, var(--primary-500), var(--primary-700)); display:flex; align-items:center; justify-content:center; color: #fff; font-size: 38px; font-weight: 700; flex-shrink: 0; box-shadow: 0 4px 12px rgba(58,97,144,.25);">林</div>
+      <!-- Avatar (initial of the logged-in teacher) -->
+      <div style="width: 96px; height: 96px; border-radius: 50%; background: linear-gradient(135deg, var(--primary-500), var(--primary-700)); display:flex; align-items:center; justify-content:center; color: #fff; font-size: 38px; font-weight: 700; flex-shrink: 0; box-shadow: 0 4px 12px rgba(58,97,144,.25);">{{ teacher_record.name|first }}</div>
 
       <div class="flex-1 min-w-0">
         <div class="flex items-baseline gap-2 mb-1">
-          <span class="text-[11px] font-mono" style="color: var(--text-muted)">FACULTY-CSIE-LIN</span>
-          <span class="badge" style="background: var(--accent-100); color: var(--accent-700)">★ 學生最愛 Top 5%</span>
+          <span class="text-[11px] font-mono" style="color: var(--text-muted)">{{ teacher_record.department }}</span>
         </div>
         <h1 class="text-[28px] font-bold tracking-tight">
           {{ teacher_record.name }} {{ teacher_record.title }}
@@ -119,7 +118,6 @@
       <p class="text-[11px]" style="color: var(--text-muted)">教學評鑑</p>
       <div class="flex items-baseline gap-2 mt-0.5">
         <p class="text-[22px] font-bold" style="font-variant-numeric: tabular-nums; color: var(--success-600)">{{ review_statistics.clarity }}</p>
-        <span class="text-[10px] font-medium" style="color: var(--success-600)">↑ 上升中</span>
       </div>
     </div>
     <div class="stat-block">
@@ -397,32 +395,38 @@
       </section>
 
       <section class="app-card p-4">
-        <p class="text-xs font-semibold mb-3" style="color: var(--text-muted); letter-spacing: .04em">教學趨勢 · 12 學期</p>
-        <!-- Sparkline -->
-        <svg viewBox="0 0 280 80" style="width: 100%; height: 80px; display: block;">
-          <polyline points="10,55 35,50 60,45 85,42 110,38 135,40 160,32 185,28 210,25 235,22 260,18 270,15"
-            fill="none" stroke="var(--primary-500)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-          <polyline points="10,55 35,50 60,45 85,42 110,38 135,40 160,32 185,28 210,25 235,22 260,18 270,15 270,80 10,80"
-            fill="var(--primary-100)" opacity="0.5"/>
-          <circle cx="270" cy="15" r="3" fill="var(--primary-700)"/>
-        </svg>
-        <div class="flex justify-between text-[10px] mt-1" style="color: var(--text-muted)">
-          <span>2018</span><span>2024</span>
-        </div>
-        <div class="flex justify-between text-[12px] mt-2 pt-2" style="border-top: 1px solid var(--border)">
-          <span style="color: var(--text-soft)">起始</span><span style="font-variant-numeric: tabular-nums">3.8</span>
-        </div>
-        <div class="flex justify-between text-[12px] mt-1">
-          <span style="color: var(--text-soft)">最新</span><span style="font-variant-numeric: tabular-nums; color: var(--success-600); font-weight: 600;">4.7 ↑</span>
+        <p class="text-xs font-semibold mb-3" style="color: var(--text-muted); letter-spacing: .04em">教學趨勢 · A 等第以上比例</p>
+        <div class="space-y-2">
+          {% for point in teaching_trend %}
+            <div>
+              <div class="flex justify-between text-[12px] mb-1">
+                <span style="color: var(--text-soft)">{{ point.year }}</span>
+                <span style="font-variant-numeric: tabular-nums">{{ point.a_total_percent }}%</span>
+              </div>
+              <div class="bar-track">
+                <div class="bar-fill" style="width: {{ point.a_total_percent }}%"></div>
+              </div>
+            </div>
+          {% empty %}
+            <p class="text-[12px]" style="color: var(--text-muted)">尚無歷年成績資料</p>
+          {% endfor %}
         </div>
       </section>
 
       <section class="app-card p-4">
-        <p class="text-xs font-semibold mb-2" style="color: var(--text-muted); letter-spacing: .04em">學位學程</p>
+        <p class="text-xs font-semibold mb-2" style="color: var(--text-muted); letter-spacing: .04em">教師資訊</p>
         <div class="space-y-1.5 text-[12.5px]">
-          <p>Ph.D. Caltech, 2008</p>
-          <p style="color: var(--text-soft)">M.S. NTU CSIE, 2003</p>
-          <p style="color: var(--text-soft)">B.S. NTU CSIE, 2001</p>
+          <p>研究領域：{{ teacher_record.research_fields|default:"未提供" }}</p>
+          <p style="color: var(--text-soft)">辦公室：{{ teacher_record.office|default:"未提供" }}</p>
+          <p style="color: var(--text-soft)">Office Hours：{{ teacher_record.office_hours|default:"未提供" }}</p>
+          <p style="color: var(--text-soft)">
+            個人網站：
+            {% if teacher_record.website %}
+              <a href="{{ teacher_record.website }}" target="_blank" rel="noopener noreferrer" class="hover:underline" style="color: var(--primary-700)">{{ teacher_record.website }}</a>
+            {% else %}
+              未提供
+            {% endif %}
+          </p>
         </div>
       </section>
     </aside>

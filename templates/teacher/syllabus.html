@@ -36,16 +36,26 @@
 <div class="max-w-[1400px] mx-auto px-6 py-5">
   <form method="post">
     {% csrf_token %}
+  {% if form_error %}
+    <div class="mb-3 p-3 rounded" role="alert" style="border: 1px solid var(--danger-500); background: var(--danger-50); color: var(--danger-700); font-size: 13px;">
+      {{ form_error }}
+    </div>
+  {% endif %}
+  {% if request.GET.published %}
+    <div class="mb-3 p-3 rounded" role="alert" style="border: 1px solid rgba(34,138,82,.4); background: var(--success-50); color: var(--success-700); font-size: 13px;">
+      公告已發布並通知 {{ enrolled_count }} 名學生。
+    </div>
+  {% endif %}
   <div class="flex items-baseline justify-between mb-1">
     <div>
-      <p class="text-[11px] font-mono mb-0.5" style="color: var(--text-muted)">{{ course_code }} {{ course.name }} · 113-1</p>
+      <p class="text-[11px] font-mono mb-0.5" style="color: var(--text-muted)">{{ course_code }} {{ course.name }} · {{ semester_label }}</p>
       <h1 class="text-[22px] font-bold tracking-tight">課綱調整公告</h1>
     </div>
     <div class="flex items-baseline gap-3">
       <span class="badge" style="background: var(--accent-100); color: var(--accent-700)">● 編輯中 (草稿)</span>
     </div>
   </div>
-<p class="text-sm mb-4" style="color: var(--text-muted)">寫下調整內容，發布後將透過 App 推播、e-mail、Calendar 三管齊下通知 95 名學生。</p>
+<p class="text-sm mb-4" style="color: var(--text-muted)">寫下調整內容，發布後將透過 App 推播、e-mail、Calendar 三管齊下通知 {{ enrolled_count }} 名學生。</p>
 
 <!-- UC-19 metadata -->
 <div class="app-card p-4 mb-3">
@@ -89,7 +99,7 @@
   <button type="button" data-action="attachment">📎 附件</button>
   <button type="button" data-action="link">🔗 連結</button>
   <span id="editor-status" class="ml-auto text-[11px]" style="color: var(--text-muted)">
-    已輸入 0 字 · 已同步
+    已輸入 0 字
   </span>
 </div>
 
@@ -123,7 +133,7 @@
         <input type="checkbox" name="channels" value="app" checked/>App 推播
       </label>
       <label class="flex items-center gap-2 text-[13px]">
-        <input type="checkbox" name="channels" value="email" checked/>E-mail (95 收件人)
+        <input type="checkbox" name="channels" value="email" checked/>E-mail ({{ enrolled_count }} 收件人)
       </label>
       <label class="flex items-center gap-2 text-[13px]">
         <input type="checkbox" name="channels" value="calendar"/>Google Calendar 標註
@@ -301,29 +311,20 @@ function renderMarkdown(markdown) {
 }
 
 const editorStatus = document.getElementById('editor-status');
-let saveTimer = null;
 
-function updateEditorStatus(state = 'editing') {
+// Honest status — nothing is synced until the teacher presses 發布並推播,
+// so only report the character count (the old "已同步" claim was fake).
+function updateEditorStatus() {
   if (!editor || !editorStatus) return;
 
   const count = editor.innerText.trim().length;
-
-  if (state === 'saved') {
-    editorStatus.textContent = `已輸入 ${count} 字 · 已同步`;
-  } else {
-    editorStatus.textContent = `已輸入 ${count} 字 · 有未儲存變更`;
-  }
+  editorStatus.textContent = `已輸入 ${count} 字`;
 }
 
 function updatePreview() {
   if (!editor || !preview) return;
   preview.innerHTML = renderMarkdown(editor.innerText.trim());
-  updateEditorStatus('editing');
-
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    updateEditorStatus('saved');
-  }, 800);
+  updateEditorStatus();
 }
 function insertAtCursor(before, after = '', placeholder = '文字') {
   editor.focus();

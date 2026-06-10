@@ -9,7 +9,7 @@ from collections import Counter
 
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db.models import Count, Q
-from django.http import Http404, HttpResponseBadRequest, HttpResponseForbidden, HttpResponseRedirect
+from django.http import Http404, HttpResponseRedirect
 from django.shortcuts import get_object_or_404
 
 from apps.core import semester as current_semester
@@ -87,6 +87,73 @@ def _get_owned_course_or_404(teacher: TeacherRecord, course_code: str) -> Course
     Stops an authenticated teacher from editing courses they don't own.
     """
     return get_object_or_404(CourseRecord, code=course_code, teacher=teacher)
+
+
+_DEFAULT_DESCRIPTION = "## 課程目標\n\n請輸入課程目標、先修課程、教科書與評分方式。"
+
+
+def _course_form_values(course: CourseRecord | None) -> dict[str, str]:
+    """Initial values for every input on the edit/create form.
+
+    The template reads everything through ``form_values`` so a failed
+    POST can re-render with the submitted ``request.POST`` (preserving
+    the teacher's input) without a second code path in the markup.
+    """
+    if course is None:
+        return {
+            "code": "",
+            "name": "",
+            "english_name": "",
+            "credits": "3",
+            "classroom": "",
+            "capacity": "0",
+            "reserved_capacity": "0",
+            "external_capacity": "0",
+            "add_rule": "不接受加簽",
+            "contact_email": "",
+            "office": "",
+            "office_hours": "",
+            "applicable_weeks": "1-18",
+            "description": _DEFAULT_DESCRIPTION,
+        }
+    return {
+        "code": course.code,
+        "name": course.name,
+        "english_name": course.english_name,
+        "credits": str(course.credits),
+        "classroom": course.classroom,
+        "capacity": str(course.capacity),
+        "reserved_capacity": str(course.reserved_capacity),
+        "external_capacity": str(course.external_capacity),
+        "add_rule": course.add_rule or "不接受加簽",
+        "contact_email": course.contact_email,
+        "office": course.office,
+        "office_hours": course.office_hours,
+        "applicable_weeks": course.applicable_weeks or "1-18",
+        "description": course.description,
+    }
+
+
+def _notify_course_updated(course_record: CourseRecord) -> None:
+    """UC-18 main-flow step 3 — tell enrolled students the course changed.
+
+    Reuses the UC-19 Subject → Observer chain (same path as
+    ``SyllabusView.post``) so the auto-generated announcement lands in
+    the ``SyllabusAnnouncementRecord`` feed that the student-facing
+    notifications page already reads.
+    """
+    from apps.teacher.services import DjangoAnnouncementObserver
+
+    syllabus_update = SyllabusUpdate()
+    syllabus_update.attach(DjangoAnnouncementObserver(notify_target="enrolled"))
+    syllabus_update.publish(
+        course=course_record,
+        changes={
+            "change_type": "material",
+            "content": f"課程資訊已更新（{course_record.name}）：請查看最新的課程內容。",
+            "channels": ["app"],
+        },
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -172,6 +239,18 @@ class TeacherDashboardView(TeacherOnlyMixin, MobileAwareView):  # UC-20
         }
         context["grade_trend"] = grade_trend
         context["term_count"] = len(grade_trend)
+        # 教學趨勢 card — share of A-or-better grades per term, computed
+        # from the same real ``grade_trend`` data (the template used to
+        # ship a fixed SVG sparkline with invented 2018–2024 values).
+        context["teaching_trend"] = [
+            {
+                "year": grade["year"],
+                "a_total_percent": int(
+                    round((grade["a_plus_rate"] + grade["a_rate"]) * 100),
+                ),
+            }
+            for grade in grade_trend
+        ]
         context["latest_a_plus_percent"] = (
             int(latest_grade["a_plus_rate"] * 100)
             if latest_grade
@@ -380,6 +459,8 @@ class EditCourseView(TeacherOnlyMixin, MobileAwareView):  # UC-18
 
         context["course"] = course_record
         context["course_code"] = course_record.code
+        context["semester_label"] = _CURRENT_SEMESTER
+        context["form_values"] = _course_form_values(course_record)
         context["timeslots_json"] = json.dumps(course_record.timeslots)
         return context
 
@@ -388,13 +469,18 @@ class EditCourseView(TeacherOnlyMixin, MobileAwareView):  # UC-18
             self.teacher, self.kwargs["course_code"],
         )
 
+        numeric_kept = False
         try:
             capacity = int(request.POST.get("capacity", "0"))
             reserved_capacity = int(request.POST.get("reserved_capacity", "0"))
             external_capacity = int(request.POST.get("external_capacity", "0"))
             credits = int(request.POST.get("credits", course_record.credits))
         except (ValueError, TypeError):
-            # Invalid integer input — fall back to existing values
+            # Invalid integer input — keep the stored values, but tell
+            # the teacher about it after the redirect instead of
+            # silently resetting (which looked like the save ate the
+            # numbers).
+            numeric_kept = True
             capacity = course_record.capacity
             reserved_capacity = course_record.reserved_capacity
             external_capacity = course_record.external_capacity
@@ -416,30 +502,49 @@ class EditCourseView(TeacherOnlyMixin, MobileAwareView):  # UC-18
             try:
                 timeslots = validate_timeslots_json(raw_timeslots)
             except TimeslotValidationError as exc:
-                return HttpResponseBadRequest(str(exc))
+                # Re-render the form with the teacher's input intact and
+                # a visible error — a plain-text 400 page threw the
+                # whole edit away.
+                context = self.get_context_data(**kwargs)
+                context["form_values"] = request.POST
+                context["form_error"] = f"上課時間格式不正確：{exc}"
+                context["timeslots_json"] = raw_timeslots
+                return self.render_to_response(context)
 
-        course_record.classroom = request.POST.get("classroom", course_record.classroom)
-        course_record.capacity = capacity
-        course_record.reserved_capacity = reserved_capacity
-        course_record.external_capacity = external_capacity
-        course_record.add_rule = request.POST.get("add_rule", course_record.add_rule)
-        course_record.timeslots = timeslots
-        course_record.applicable_weeks = request.POST.get("applicable_weeks", "1-18")
-        course_record.description = request.POST.get("description", "")
-        course_record.contact_email = request.POST.get("contact_email", "")
-        course_record.office = request.POST.get("office", "")
-        course_record.office_hours = request.POST.get("office_hours", "")
-        course_record.name = request.POST.get("name", course_record.name)
-        course_record.english_name = request.POST.get("english_name", "")
-        course_record.credits = credits
+        new_values = {
+            "classroom": request.POST.get("classroom", course_record.classroom),
+            "capacity": capacity,
+            "reserved_capacity": reserved_capacity,
+            "external_capacity": external_capacity,
+            "add_rule": request.POST.get("add_rule", course_record.add_rule),
+            "timeslots": timeslots,
+            "applicable_weeks": request.POST.get("applicable_weeks", "1-18"),
+            "description": request.POST.get("description", ""),
+            "contact_email": request.POST.get("contact_email", ""),
+            "office": request.POST.get("office", ""),
+            "office_hours": request.POST.get("office_hours", ""),
+            "name": request.POST.get("name", course_record.name),
+            "english_name": request.POST.get("english_name", ""),
+            "credits": credits,
+        }
+        changed = any(
+            getattr(course_record, field) != value
+            for field, value in new_values.items()
+        )
+        for field, value in new_values.items():
+            setattr(course_record, field, value)
 
-        course_record.save(update_fields=[
-            "classroom", "capacity", "reserved_capacity", "external_capacity",
-            "add_rule", "timeslots", "description", "contact_email", "office",
-            "office_hours", "name", "english_name", "credits", "applicable_weeks",
-        ])
+        course_record.save(update_fields=list(new_values))
 
-        return HttpResponseRedirect(request.path)
+        # UC-18 main flow step 3 — only notify when something actually
+        # changed; a no-op save must not spam enrolled students.
+        if changed:
+            _notify_course_updated(course_record)
+
+        redirect_url = f"{request.path}?saved=1"
+        if numeric_kept:
+            redirect_url += "&numeric_kept=1"
+        return HttpResponseRedirect(redirect_url)
 
 
 class SyllabusView(TeacherOnlyMixin, MobileAwareView):  # UC-19
@@ -453,6 +558,16 @@ class SyllabusView(TeacherOnlyMixin, MobileAwareView):  # UC-19
 
         context["course"] = course_record
         context["course_code"] = course_record.code
+        context["semester_label"] = _CURRENT_SEMESTER
+        # Real recipient count — the template used to hardcode
+        # "95 名學生" / "95 收件人" regardless of actual enrolment.
+        context["enrolled_count"] = StudentCourseEnrollmentRecord.objects.filter(
+            course=course_record,
+            status__in=[
+                StudentCourseEnrollmentRecord.Status.PLANNED,
+                StudentCourseEnrollmentRecord.Status.ENROLLED,
+            ],
+        ).count()
         announcements = SyllabusAnnouncementRecord.objects.filter(
             course=course_record,
         ).order_by("-created_at")
@@ -485,6 +600,14 @@ class SyllabusView(TeacherOnlyMixin, MobileAwareView):  # UC-19
         channels = request.POST.getlist("channels")
         notify_target = request.POST.get("notify_target", "enrolled")
 
+        if not content:
+            # Empty / whitespace-only announcements must not create a
+            # record — re-render with a visible error instead.
+            context = self.get_context_data(**kwargs)
+            context["form_error"] = "公告內容不可為空白，請輸入要通知學生的內容。"
+            context["announcement_draft"] = ""
+            return self.render_to_response(context)
+
         # Subject + Observer wiring — the announcement row is persisted
         # by the Observer's update() rather than a direct ORM create
         # here, so the pattern has a real production listener and the
@@ -503,7 +626,9 @@ class SyllabusView(TeacherOnlyMixin, MobileAwareView):  # UC-19
             },
         )
 
-        return HttpResponseRedirect(request.path)
+        # ``?published=1`` drives the green success banner on the
+        # re-rendered page so the teacher gets explicit feedback.
+        return HttpResponseRedirect(f"{request.path}?published=1")
 
 
 class DeptCatalogView(TeacherOnlyMixin, MobileAwareView):  # supporting
@@ -599,23 +724,11 @@ def render_syllabus_preview(markdown: str) -> str:
 class CourseListView(TeacherOnlyMixin, MobileAwareView):  # UC-18
     """Lists the courses the logged-in teacher owns.
 
-    The prod browser audit hit ``/teacher/courses/`` directly and got a
-    404 — the view never existed. This is the minimum the audit
-    expected: a paginated list of the teacher's own ``CourseRecord``
-    rows with edit / syllabus links. The template falls back to
-    ``dept_catalog.html`` (which already renders a similar table) so we
-    don't have to ship a brand-new template just to clear the 404.
+    Renders ``teacher/courses.html`` — the teacher's own
+    ``CourseRecord`` rows grouped by category, each with edit /
+    syllabus-announcement actions plus a create-course entry point.
     """
     template_name = "teacher/courses.html"
-
-    def get_template_names(self) -> list[str]:
-        # Prefer the dedicated template if it exists; otherwise reuse
-        # the dept-catalog table which is already styled for this kind
-        # of grid. Django's loader will pick the first one that
-        # resolves so adding ``teacher/courses.html`` later is purely
-        # additive.
-        names = super().get_template_names()
-        return [*names, "teacher/dept_catalog.html"]
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -670,8 +783,23 @@ class CreateCourseView(TeacherOnlyMixin, MobileAwareView):  # UC-18
         context["course"] = None
         context["course_code"] = ""
         context["is_create"] = True
+        context["semester_label"] = _CURRENT_SEMESTER
+        context["form_values"] = _course_form_values(None)
         context["timeslots_json"] = "[]"
         return context
+
+    def _form_error(self, request, message: str, **kwargs):
+        """Re-render the create form with an error and the input intact.
+
+        The old behaviour either redirected to an empty form (wiping
+        everything the teacher typed) or returned a bare-text 400/403
+        page; both threw the input away.
+        """
+        context = self.get_context_data(**kwargs)
+        context["form_values"] = request.POST
+        context["form_error"] = message
+        context["timeslots_json"] = request.POST.get("timeslots", "[]")
+        return self.render_to_response(context)
 
     def post(self, request, *args, **kwargs):
         # Same strict timeslots validation as EditCourseView — reject
@@ -682,12 +810,16 @@ class CreateCourseView(TeacherOnlyMixin, MobileAwareView):  # UC-18
                 request.POST.get("timeslots", "[]"),
             )
         except TimeslotValidationError as exc:
-            return HttpResponseBadRequest(str(exc))
+            return self._form_error(
+                request, f"上課時間格式不正確：{exc}", **kwargs,
+            )
         code = request.POST.get("code", "").strip()
         name = request.POST.get("name", "").strip()
 
         if not code or not name:
-            return HttpResponseRedirect(request.path)
+            return self._form_error(
+                request, "課號與中文課名為必填欄位，請填寫後再送出。", **kwargs,
+            )
 
         # Newly-created courses belong to the teacher who created them.
         teacher_record = self.teacher
@@ -704,8 +836,8 @@ class CreateCourseView(TeacherOnlyMixin, MobileAwareView):  # UC-18
             and existing.teacher_id is not None
             and existing.teacher_id != teacher_record.id
         ):
-            return HttpResponseForbidden(
-                "此課程代碼已由其他教師使用，無法覆寫。",
+            return self._form_error(
+                request, "此課程代碼已由其他教師使用，無法覆寫。", **kwargs,
             )
 
         classroom = request.POST.get("classroom", "").strip()
@@ -717,10 +849,11 @@ class CreateCourseView(TeacherOnlyMixin, MobileAwareView):  # UC-18
             reserved_capacity = int(request.POST.get("reserved_capacity", "0"))
             external_capacity = int(request.POST.get("external_capacity", "0"))
         except (ValueError, TypeError):
-            capacity = 0
-            credits = 3
-            reserved_capacity = 0
-            external_capacity = 0
+            # Reject instead of silently swapping in defaults — the
+            # teacher should see what went wrong and fix it.
+            return self._form_error(
+                request, "人數與學分欄位必須是整數，請修正後再送出。", **kwargs,
+            )
 
         if capacity < 0:
             capacity = 0
@@ -749,4 +882,4 @@ class CreateCourseView(TeacherOnlyMixin, MobileAwareView):  # UC-18
             },
         )
 
-        return HttpResponseRedirect(f"/teacher/courses/{code}/edit/")
+        return HttpResponseRedirect(f"/teacher/courses/{code}/edit/?saved=1")
