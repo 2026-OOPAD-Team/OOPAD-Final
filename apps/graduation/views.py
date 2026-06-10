@@ -9,7 +9,10 @@ from apps.graduation.services import (
     recommend_programs_for_student,
     requirement_record_to_identity,
 )
-from domain.graduation.feasibility import GraduationFeasibilityChecker
+from domain.graduation.feasibility import (
+    GraduationFeasibilityChecker,
+    semester_key,
+)
 from domain.graduation.program_recommender import ProgramRecommendation
 from domain.graduation.tracker import SimpleGraduationTracker
 from domain.planner.timetable_version import TimetableVersion
@@ -216,6 +219,7 @@ class FeasibilityView(MobileAwareView):  # UC-7
             risks=report.risks,
             credit_deficits=credit_deficits,
             identity_progress=identity_progress,
+            grade=student.grade,
         )
 
         return context
@@ -355,6 +359,36 @@ def _empty_feasibility_summary(target_semester: str) -> dict:
     }
 
 
+def _snap_to_offered_target(raw_semester: str | None, grade: int) -> str | None:
+    """Round a raw graduation semester UP to the nearest selectable tab.
+
+    ``report.earliest_graduation_semester`` can be a summer term-3 (e.g.
+    115-3) produced by the domain's 1→2→3 term cycle, but the target tabs
+    only offer terms 1 and 2 (大三下 / 大四上 / 大四下 / 延畢一學期). Showing a
+    "改選 115-3" link that has no matching tab reads as a numeric error and
+    selects nothing. Snap up to the first offered tab >= the raw semester
+    so the suggestion is always actionable.
+    """
+    if not raw_semester:
+        return None
+    tabs = _compute_feasibility_tabs(grade)
+    raw_k = semester_key(raw_semester)
+    for tab in tabs:
+        if semester_key(tab["semester"]) >= raw_k:
+            return tab["semester"]
+    return tabs[-1]["semester"] if tabs else raw_semester
+
+
+def _semesters_until(
+    target_semester: str,
+    current: tuple[int, int] = CURRENT_SEMESTER,
+) -> int:
+    """Regular semesters from the current term to ``target_semester``."""
+    ty, tt = semester_key(target_semester)
+    cy, ct = current
+    return max(0, (ty - cy) * 2 + (tt - ct))
+
+
 def _build_feasibility_summary(
     *,
     target_semester: str,
@@ -362,20 +396,25 @@ def _build_feasibility_summary(
     risks,
     credit_deficits: list[dict],
     identity_progress: list[dict],
+    grade: int = 4,
 ) -> dict:
     total_earned = sum(item["earned_credits"] for item in identity_progress)
     total_required = sum(item["required_credits"] for item in identity_progress)
     total_deficit = sum(item["deficit"] for item in identity_progress)
     blocker_count = len(risks) + len(credit_deficits)
     completion_percent = _progress_percent(total_earned, total_required)
+    semesters_to_target = _semesters_until(target_semester)
 
     if report.feasible:
         status_title = f"{target_semester} 畢業可行"
-        status_detail = "必修、計畫課程、先修順序與各身份別學分目前皆符合目標。"
+        status_detail = (
+            f"距今約 {semesters_to_target} 個學期。"
+            "必修、計畫課程、先修順序與各身份別學分目前皆符合目標。"
+        )
     else:
         status_title = f"{target_semester} 畢業不可行"
         status_detail = (
-            f"偵測到 {len(risks)} 個課程風險與 "
+            f"距今約 {semesters_to_target} 個學期；偵測到 {len(risks)} 個課程風險與 "
             f"{len(credit_deficits)} 個身份別學分缺額。"
         )
 
@@ -390,7 +429,11 @@ def _build_feasibility_summary(
         "total_deficit_credits": total_deficit,
         "completion_percent": round(completion_percent, 1),
         "mobile_ring_offset": _mobile_ring_offset(completion_percent),
-        "suggested_semester": report.earliest_graduation_semester or target_semester,
+        "suggested_semester": (
+            _snap_to_offered_target(report.earliest_graduation_semester, grade)
+            or target_semester
+        ),
+        "semesters_to_target": semesters_to_target,
     }
 
 

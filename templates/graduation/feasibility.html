@@ -81,6 +81,12 @@
   {% endif %}
 
   {% if timeline_terms %}
+    {% if feasibility_summary %}
+      <p class="text-[12.5px] mb-2" style="color: var(--text-muted)">
+        目標畢業學期：<strong style="color: var(--text)">{{ target_semester }}</strong>
+        （距今約 {{ feasibility_summary.semesters_to_target }} 個學期）。下方時程以 ★ 標示目標學期。
+      </p>
+    {% endif %}
     <div class="grid gap-3 timeline-grid">
       {% for term in timeline_terms %}
         <div class="term-col" data-state="{{ term.state }}">
