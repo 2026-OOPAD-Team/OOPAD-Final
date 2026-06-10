@@ -21,13 +21,16 @@ const IS_COARSE_POINTER = typeof window.matchMedia === "function" && window.matc
 // and stacked layouts. Re-evaluates on media-query change so rotating the
 // phone (or resizing the window across 768px) re-renders correctly.
 const NARROW_VIEWPORT_QUERY = "(max-width: 767px)";
-function useIsNarrow() {
+// CompareApp stacks earlier than PlannerApp: portrait tablets (768-1023px)
+// cannot fit side-by-side plan columns, so they reuse the phone layout.
+const COMPARE_STACK_QUERY = "(max-width: 1023px)";
+function useIsNarrow(query = NARROW_VIEWPORT_QUERY) {
   const [isNarrow, setIsNarrow] = useState(
-    () => typeof window.matchMedia === "function" && window.matchMedia(NARROW_VIEWPORT_QUERY).matches
+    () => typeof window.matchMedia === "function" && window.matchMedia(query).matches
   );
   useEffect(() => {
     if (typeof window.matchMedia !== "function") return undefined;
-    const mq = window.matchMedia(NARROW_VIEWPORT_QUERY);
+    const mq = window.matchMedia(query);
     const onChange = () => setIsNarrow(mq.matches);
     if (mq.addEventListener) mq.addEventListener("change", onChange);
     else if (mq.addListener) mq.addListener(onChange);
@@ -35,7 +38,7 @@ function useIsNarrow() {
       if (mq.removeEventListener) mq.removeEventListener("change", onChange);
       else if (mq.removeListener) mq.removeListener(onChange);
     };
-  }, []);
+  }, [query]);
   return isNarrow;
 }
 function colorIdx(idx) {
@@ -544,9 +547,9 @@ function Metric({ label, value, hint, good, bad }) {
 function CompareApp() {
   const payload = useMemo(() => _readPayload("compare-payload") || {}, []);
   const lookup = useMemo(() => _buildLookup(payload.all_courses), [payload]);
-  const isNarrow = useIsNarrow();
+  const isStacked = useIsNarrow(COMPARE_STACK_QUERY);
   const plans = payload.plans || [];
-  return /* @__PURE__ */ React.createElement("div", { style: { minHeight: "100%", background: "var(--bg)" } }, /* @__PURE__ */ React.createElement("div", { style: { maxWidth: 1440, margin: "0 auto", padding: isNarrow ? "16px" : "24px" } }, /* @__PURE__ */ React.createElement("div", { className: "flex items-baseline justify-between mb-1" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement(
+  return /* @__PURE__ */ React.createElement("div", { style: { minHeight: "100%", background: "var(--bg)" } }, /* @__PURE__ */ React.createElement("div", { style: { maxWidth: 1440, margin: "0 auto", padding: isStacked ? "16px" : "24px" } }, /* @__PURE__ */ React.createElement("div", { className: "flex items-baseline justify-between mb-1" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement(
     "a",
     {
       href: "/planner/",
@@ -562,12 +565,20 @@ function CompareApp() {
       style: { color: "var(--primary-700)" }
     },
     "\u767B\u5165\u9801"
-  ), "\uFF0C\u6216\u56DE\u5230", /* @__PURE__ */ React.createElement("a", { className: "underline", href: "/planner/", style: { color: "var(--primary-700)" } }, "\u8AB2\u8868\u7DE8\u8F2F"), "\uFF0C\u5728\u53EF\u884C\u65B9\u6848\u7D44\u5408\u5361\u7247\u4E0A\u6309\u300C\u5132\u5B58\u6B64\u65B9\u6848\u300D\u3002"), payload.available && /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gap: 16, gridTemplateColumns: isNarrow ? "1fr" : `repeat(${Math.max(plans.length, 1)}, 1fr)` } }, plans.map((p) => {
+  ), "\uFF0C\u6216\u56DE\u5230", /* @__PURE__ */ React.createElement("a", { className: "underline", href: "/planner/", style: { color: "var(--primary-700)" } }, "\u8AB2\u8868\u7DE8\u8F2F"), "\uFF0C\u5728\u53EF\u884C\u65B9\u6848\u7D44\u5408\u5361\u7247\u4E0A\u6309\u300C\u5132\u5B58\u6B64\u65B9\u6848\u300D\u3002"), payload.available && plans.length === 0 && /* @__PURE__ */ React.createElement("div", { className: "app-card p-5 text-[13.5px]", style: { color: "var(--text-muted)" } }, /* @__PURE__ */ React.createElement("p", null, "\u5C1A\u672A\u5132\u5B58\u4EFB\u4F55\u65B9\u6848\u3002\u56DE\u5230\u8AB2\u8868\u7DE8\u8F2F\uFF0C\u5728\u53EF\u884C\u65B9\u6848\u7D44\u5408\u5361\u7247\u4E0A\u6309\u300C\u5132\u5B58\u6B64\u65B9\u6848\u300D\uFF0C\u5132\u5B58\u5F8C\u5C31\u80FD\u5728\u9019\u88E1\u4E26\u6392\u6BD4\u8F03\u3002"), /* @__PURE__ */ React.createElement(
+  "a",
+  {
+    href: "/planner/",
+    className: "btn btn-primary btn-sm mt-3",
+    style: { minHeight: 44, display: "inline-flex", alignItems: "center" }
+  },
+  "\u524D\u5F80\u8AB2\u8868\u7DE8\u8F2F"
+)), payload.available && plans.length > 0 && /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gap: 16, gridTemplateColumns: isStacked ? "1fr" : `repeat(${Math.max(plans.length, 1)}, 1fr)` } }, plans.map((p) => {
     const courses = (p.course_codes || []).map((code) => lookup[code]).filter(Boolean);
     const addedCodes = p.summary?.added || [];
     const removedCodes = p.summary?.removed || [];
     const accent = p.is_base ? "var(--primary-700)" : (p.summary?.conflicts || 0) > 0 ? "var(--danger-500)" : "var(--accent-500)";
-    return /* @__PURE__ */ React.createElement("section", { key: p.id }, /* @__PURE__ */ React.createElement("header", { style: {
+    return /* @__PURE__ */ React.createElement("section", { key: p.id, style: { minWidth: 0 } }, /* @__PURE__ */ React.createElement("header", { style: {
       position: "sticky",
       top: 0,
       zIndex: 10,
@@ -575,21 +586,21 @@ function CompareApp() {
       paddingBottom: 8,
       marginBottom: 8,
       borderBottom: `2px solid ${accent}`
-    } }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "flex items-center gap-2" }, /* @__PURE__ */ React.createElement("span", { style: { width: 8, height: 8, borderRadius: "50%", background: accent } }), /* @__PURE__ */ React.createElement("p", { className: "font-semibold text-[15px]" }, p.name), p.is_base && /* @__PURE__ */ React.createElement(
+    } }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "flex items-center gap-2", style: { flexWrap: "wrap" } }, /* @__PURE__ */ React.createElement("span", { style: { width: 8, height: 8, borderRadius: "50%", background: accent } }), /* @__PURE__ */ React.createElement("p", { className: "font-semibold text-[15px]", style: { minWidth: 0, wordBreak: "keep-all", overflowWrap: "anywhere" } }, p.name), p.is_base && /* @__PURE__ */ React.createElement(
       "span",
       {
         className: "badge",
-        style: { background: "var(--primary-100)", color: "var(--primary-700)" }
+        style: { background: "var(--primary-100)", color: "var(--primary-700)", whiteSpace: "nowrap", flexShrink: 0 }
       },
       "\u57FA\u6E96"
     ), p.summary?.delay_risk && /* @__PURE__ */ React.createElement(
       "span",
       {
         className: "badge",
-        style: { background: "var(--danger-100)", color: "var(--danger-600)" }
+        style: { background: "var(--danger-100)", color: "var(--danger-600)", whiteSpace: "nowrap", flexShrink: 0 }
       },
       "\u53EF\u80FD\u5EF6\u7562"
-    )), /* @__PURE__ */ React.createElement("p", { className: "text-xs mt-0.5", style: { color: "var(--text-muted)" } }, p.summary?.credits ?? 0, " \u5B78\u5206 \xB7 ", p.summary?.empty ?? 0, " \u7A7A\u5802\u7BC0", (p.summary?.conflicts || 0) > 0 && ` \xB7 ${p.summary.conflicts} \u8655\u885D\u5802`)))), isNarrow ? /* @__PURE__ */ React.createElement("div", { className: "table-scroll" }, /* @__PURE__ */ React.createElement(ScheduleGrid, { courses, compact: true, narrowLegible: true, addedIds: addedCodes, removedIds: removedCodes })) : /* @__PURE__ */ React.createElement(ScheduleGrid, { courses, compact: true, addedIds: addedCodes, removedIds: removedCodes }), /* @__PURE__ */ React.createElement("div", { className: "app-card p-3 mt-3 space-y-2.5" }, /* @__PURE__ */ React.createElement(Metric, { label: "\u7E3D\u5B78\u5206", value: p.summary?.credits ?? 0, hint: "\u2265 16 / \u2264 25" }), /* @__PURE__ */ React.createElement(Metric, { label: "\u7A7A\u5802\u7BC0\u6578", value: p.summary?.empty ?? 0 }), /* @__PURE__ */ React.createElement(
+    )), /* @__PURE__ */ React.createElement("p", { className: "text-xs mt-0.5", style: { color: "var(--text-muted)" } }, p.summary?.credits ?? 0, " \u5B78\u5206 \xB7 ", p.summary?.empty ?? 0, " \u7A7A\u5802\u7BC0", (p.summary?.conflicts || 0) > 0 && ` \xB7 ${p.summary.conflicts} \u8655\u885D\u5802`)))), isStacked ? /* @__PURE__ */ React.createElement("div", { className: "table-scroll" }, /* @__PURE__ */ React.createElement(ScheduleGrid, { courses, compact: true, narrowLegible: true, addedIds: addedCodes, removedIds: removedCodes })) : /* @__PURE__ */ React.createElement(ScheduleGrid, { courses, compact: true, addedIds: addedCodes, removedIds: removedCodes }), /* @__PURE__ */ React.createElement("div", { className: "app-card p-3 mt-3 space-y-2.5" }, /* @__PURE__ */ React.createElement(Metric, { label: "\u7E3D\u5B78\u5206", value: p.summary?.credits ?? 0, hint: "\u2265 16 / \u2264 25" }), /* @__PURE__ */ React.createElement(Metric, { label: "\u7A7A\u5802\u7BC0\u6578", value: p.summary?.empty ?? 0 }), /* @__PURE__ */ React.createElement(
       Metric,
       {
         label: "\u885D\u5802",

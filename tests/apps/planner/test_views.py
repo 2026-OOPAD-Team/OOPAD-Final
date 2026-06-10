@@ -154,17 +154,47 @@ def test_compare_view_with_no_student_returns_unavailable_payload(client) -> Non
     assert payload["plans"] == []
 
 
-def test_compare_view_synthesizes_demo_plans_when_no_saved_versions(client) -> None:
-    """A student with no saved TimetableVersionRecord rows still sees a
-    side-by-side comparison — the view synthesizes plan A/B/C from their
-    enrollment + electives so the page is never empty."""
+def test_compare_view_returns_empty_plans_when_no_saved_versions(client) -> None:
+    """A logged-in student with no saved TimetableVersionRecord rows gets
+    an honest empty payload: ``plans`` is empty while ``available`` stays
+    True so the React side renders an empty-state card. (Pre-fix the
+    view synthesized three 示意 demo plans from the enrollment plus an
+    elective pool so the page was never empty — Potemkin behavior.)"""
     _seed_student_with_courses()
     response = client.get("/planner/compare/")
     assert response.status_code == 200
     payload = json.loads(response.context["compare_payload"])
     assert payload["available"] is True
+    assert payload["plans"] == []
+    # No trace of the old synthesized demo plans anywhere in the page.
+    assert "示意方案" not in response.content.decode("utf-8")
+
+
+def test_compare_view_with_saved_versions_returns_real_plans(client) -> None:
+    """Saved TimetableVersionRecord rows become the compared plans, each
+    carrying the summary block the React CompareApp consumes."""
+    from apps.planner.models import TimetableVersionRecord
+
+    student = _seed_student_with_courses()
+    TimetableVersionRecord.objects.create(
+        student=student,
+        version_id="v1",
+        course_codes=["CSIE2110", "CSIE2120"],
+        is_active=True,
+    )
+    TimetableVersionRecord.objects.create(
+        student=student,
+        version_id="v2",
+        course_codes=["CSIE2110"],
+        is_active=False,
+    )
+    response = client.get("/planner/compare/")
+    assert response.status_code == 200
+    payload = json.loads(response.context["compare_payload"])
+    assert payload["available"] is True
     plans = payload["plans"]
-    assert len(plans) == 3
+    assert len(plans) == 2
+    assert {p["id"] for p in plans} == {"v1", "v2"}
     # Each plan has a summary block with the computed deltas the React
     # CompareApp consumes.
     for plan in plans:
@@ -188,7 +218,15 @@ def test_compare_view_attaches_graduation_impact(client) -> None:
         StudentCreditBucketRecord,
         StudentIdentityRecord,
     )
+    from apps.planner.models import TimetableVersionRecord
+
     student = _seed_student_with_courses()
+    TimetableVersionRecord.objects.create(
+        student=student,
+        version_id="v1",
+        course_codes=["CSIE2110", "CSIE2120"],
+        is_active=True,
+    )
     requirement = GraduationRequirementRecord.objects.create(
         identity_type=GraduationRequirementRecord.IdentityType.MAJOR,
         code="CSIE-MAJOR", name="資工主修", academic_year=113,
@@ -216,7 +254,15 @@ def test_compare_view_attaches_graduation_impact(client) -> None:
 def test_compare_view_grad_impact_unavailable_without_identities(client) -> None:
     """A student with no joined identities must degrade gracefully:
     grad_available False, page still 200."""
-    _seed_student_with_courses()
+    from apps.planner.models import TimetableVersionRecord
+
+    student = _seed_student_with_courses()
+    TimetableVersionRecord.objects.create(
+        student=student,
+        version_id="v1",
+        course_codes=["CSIE2110", "CSIE2120"],
+        is_active=True,
+    )
     response = client.get("/planner/compare/")
     assert response.status_code == 200
     payload = json.loads(response.context["compare_payload"])

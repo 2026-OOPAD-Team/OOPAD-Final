@@ -39,13 +39,16 @@ const IS_COARSE_POINTER = typeof window.matchMedia === 'function'
 // and stacked layouts. Re-evaluates on media-query change so rotating the
 // phone (or resizing the window across 768px) re-renders correctly.
 const NARROW_VIEWPORT_QUERY = '(max-width: 767px)';
-function useIsNarrow() {
+// CompareApp stacks earlier than PlannerApp: portrait tablets (768-1023px)
+// cannot fit side-by-side plan columns, so they reuse the phone layout.
+const COMPARE_STACK_QUERY = '(max-width: 1023px)';
+function useIsNarrow(query = NARROW_VIEWPORT_QUERY) {
   const [isNarrow, setIsNarrow] = useState(
-    () => typeof window.matchMedia === 'function' && window.matchMedia(NARROW_VIEWPORT_QUERY).matches,
+    () => typeof window.matchMedia === 'function' && window.matchMedia(query).matches,
   );
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return undefined;
-    const mq = window.matchMedia(NARROW_VIEWPORT_QUERY);
+    const mq = window.matchMedia(query);
     const onChange = () => setIsNarrow(mq.matches);
     if (mq.addEventListener) mq.addEventListener('change', onChange);
     else if (mq.addListener) mq.addListener(onChange);
@@ -53,7 +56,7 @@ function useIsNarrow() {
       if (mq.removeEventListener) mq.removeEventListener('change', onChange);
       else if (mq.removeListener) mq.removeListener(onChange);
     };
-  }, []);
+  }, [query]);
   return isNarrow;
 }
 
@@ -751,12 +754,12 @@ function Metric({ label, value, hint, good, bad }) {
 function CompareApp() {
   const payload = useMemo(() => _readPayload('compare-payload') || {}, []);
   const lookup = useMemo(() => _buildLookup(payload.all_courses), [payload]);
-  const isNarrow = useIsNarrow();
+  const isStacked = useIsNarrow(COMPARE_STACK_QUERY);
   const plans = payload.plans || [];
 
   return (
     <div style={{ minHeight: '100%', background: 'var(--bg)' }}>
-      <div style={{ maxWidth: 1440, margin: '0 auto', padding: isNarrow ? '16px' : '24px' }}>
+      <div style={{ maxWidth: 1440, margin: '0 auto', padding: isStacked ? '16px' : '24px' }}>
         <div className="flex items-baseline justify-between mb-1">
           <div>
             <a href="/planner/" className="text-xs inline-flex items-center gap-1 mb-1"
@@ -777,8 +780,16 @@ function CompareApp() {
           </div>
         )}
 
-        {payload.available && (
-          <div style={{ display: 'grid', gap: 16, gridTemplateColumns: isNarrow ? '1fr' : `repeat(${Math.max(plans.length, 1)}, 1fr)` }}>
+        {payload.available && plans.length === 0 && (
+          <div className="app-card p-5 text-[13.5px]" style={{ color: 'var(--text-muted)' }}>
+            <p>尚未儲存任何方案。回到課表編輯，在可行方案組合卡片上按「儲存此方案」，儲存後就能在這裡並排比較。</p>
+            <a href="/planner/" className="btn btn-primary btn-sm mt-3"
+              style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>前往課表編輯</a>
+          </div>
+        )}
+
+        {payload.available && plans.length > 0 && (
+          <div style={{ display: 'grid', gap: 16, gridTemplateColumns: isStacked ? '1fr' : `repeat(${Math.max(plans.length, 1)}, 1fr)` }}>
             {plans.map((p) => {
               const courses = (p.course_codes || []).map((code) => lookup[code]).filter(Boolean);
               const addedCodes = p.summary?.added || [];
@@ -788,7 +799,7 @@ function CompareApp() {
                 : (p.summary?.conflicts || 0) > 0
                   ? 'var(--danger-500)' : 'var(--accent-500)';
               return (
-                <section key={p.id}>
+                <section key={p.id} style={{ minWidth: 0 }}>
                   <header style={{
                     position: 'sticky', top: 0, zIndex: 10,
                     background: 'var(--bg)', paddingBottom: 8, marginBottom: 8,
@@ -796,16 +807,17 @@ function CompareApp() {
                   }}>
                     <div className="flex items-center justify-between">
                       <div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2" style={{ flexWrap: 'wrap' }}>
                           <span style={{ width: 8, height: 8, borderRadius: '50%', background: accent }} />
-                          <p className="font-semibold text-[15px]">{p.name}</p>
+                          <p className="font-semibold text-[15px]"
+                            style={{ minWidth: 0, wordBreak: 'keep-all', overflowWrap: 'anywhere' }}>{p.name}</p>
                           {p.is_base && (
                             <span className="badge"
-                              style={{ background: 'var(--primary-100)', color: 'var(--primary-700)' }}>基準</span>
+                              style={{ background: 'var(--primary-100)', color: 'var(--primary-700)', whiteSpace: 'nowrap', flexShrink: 0 }}>基準</span>
                           )}
                           {p.summary?.delay_risk && (
                             <span className="badge"
-                              style={{ background: 'var(--danger-100)', color: 'var(--danger-600)' }}>可能延畢</span>
+                              style={{ background: 'var(--danger-100)', color: 'var(--danger-600)', whiteSpace: 'nowrap', flexShrink: 0 }}>可能延畢</span>
                           )}
                         </div>
                         <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
@@ -816,7 +828,7 @@ function CompareApp() {
                     </div>
                   </header>
 
-                  {isNarrow ? (
+                  {isStacked ? (
                     <div className="table-scroll">
                       <ScheduleGrid courses={courses} compact narrowLegible
                         addedIds={addedCodes} removedIds={removedCodes} />

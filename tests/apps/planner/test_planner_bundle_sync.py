@@ -25,15 +25,18 @@ BUNDLE_PATHS = (
     REPO_ROOT / "static" / "js" / "planner-app.jsx",
 )
 
-# Markers covering the mobile work (fbb1758) and the admission-cohort
-# annotation titles (#108). A marker missing from either file means one
-# side of the hand-maintained pair has drifted.
+# Markers covering the mobile work (fbb1758), the admission-cohort
+# annotation titles (#108), and the CompareApp RWD stacking work. A
+# marker missing from either file means one side of the hand-maintained
+# pair has drifted.
 SYNC_MARKERS: list[str] = [
     "useIsNarrow",
     "IS_COARSE_POINTER",
     "DayScheduleList",
     "narrowLegible",
     "annotation",
+    "COMPARE_STACK_QUERY",
+    "isStacked",
 ]
 
 

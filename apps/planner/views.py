@@ -364,9 +364,10 @@ class CompareView(MobileAwareView):  # UC-4
     """UC-4: side-by-side comparison of saved TimetableVersions.
 
     Loads the student's persisted versions (via ``load_planner_versions``)
-    and computes a real summary per plan. If the student has fewer than
-    two saved versions we synthesize a couple of demo plans on top of
-    their current enrollment so the page has something to display.
+    and computes a real summary per plan. A student with no saved
+    versions gets ``plans: []`` while ``available`` stays true — the
+    React side renders an honest empty state instead of the synthesized
+    demo plans this view used to fabricate.
     """
 
     template_name = "planner/compare.html"
@@ -395,64 +396,18 @@ class CompareView(MobileAwareView):  # UC-4
         base_codes = _student_enrolled_codes(student_record)
         saved_versions = load_planner_versions(student_record)
 
-        # Build the "plans" list. Each plan has a name, course list, and
-        # a summary. If the student has saved versions, use them; else
-        # synthesize 2 demo plans by adding/swapping a few electives to
-        # their current enrollment so the comparison page is never empty.
+        # Build the "plans" list from the student's saved versions. Each
+        # plan has a name, course list, and a summary. With no saved
+        # versions the list stays empty — the React side renders an
+        # honest empty-state card instead of synthesized demo plans.
         plans: list[dict] = []
-        if saved_versions:
-            for idx, version in enumerate(saved_versions[:3]):
-                plans.append({
-                    "id": version.version_id,
-                    "name": f"方案 {idx + 1} · {version.version_id}",
-                    "course_codes": list(version.course_codes),
-                    "is_base": idx == 0,
-                })
-        else:
-            # The student has not saved any versions yet, so there is
-            # nothing real to compare. Rather than render an empty page,
-            # synthesize three illustrative variations of the current
-            # enrollment (base, base + 2 electives, base − 1 + 1 elective)
-            # so UC-4's side-by-side compare UI has something to show
-            # during a demo. Each plan name is prefixed "示意" so the
-            # viewer knows these are synthesized, not user-saved.
-            #
-            # Scoped fetch (LIMIT 4) replaces a previous full-catalog
-            # walk: the page used to materialize 13K rows just to pick
-            # 2-4 elective codes, which dominated the 2.5 MB payload.
-            elective_pool = list(
-                CourseRecord.objects
-                .filter(category="elective")
-                .exclude(code__in=base_codes)
-                .order_by("code")
-                .values_list("code", flat=True)[:4]
-            )
-            plans = [
-                {
-                    "id": "plan-a",
-                    "name": "示意方案 A · 衝刺 (base + 2 electives)",
-                    "course_codes": base_codes + elective_pool[:2],
-                    "is_base": False,
-                    "is_synthetic": True,
-                },
-                {
-                    "id": "plan-b",
-                    "name": "示意方案 B · 基準 (current enrollment)",
-                    "course_codes": list(base_codes),
-                    "is_base": True,
-                    "is_synthetic": True,
-                },
-                {
-                    "id": "plan-c",
-                    "name": "示意方案 C · 保守 (−1 + 1 elective)",
-                    "course_codes": (
-                        base_codes[:-1] + elective_pool[:1]
-                        if base_codes else elective_pool[:1]
-                    ),
-                    "is_base": False,
-                    "is_synthetic": True,
-                },
-            ]
+        for idx, version in enumerate(saved_versions[:3]):
+            plans.append({
+                "id": version.version_id,
+                "name": f"方案 {idx + 1} · {version.version_id}",
+                "course_codes": list(version.course_codes),
+                "is_base": idx == 0,
+            })
 
         # Build a trimmed catalog that covers only the codes referenced
         # by any plan (base + every variant). Pre-fix CompareView emitted
@@ -465,9 +420,10 @@ class CompareView(MobileAwareView):  # UC-4
         all_courses = _catalog_react_shape_for_codes(relevant_codes)
         course_lookup = {c["code"]: c for c in all_courses}
 
-        # Use the plan flagged is_base (or the first one) as the diff
-        # reference. Each plan summary computes its delta against base.
-        base_plan = next((p for p in plans if p["is_base"]), plans[0] if plans else None)
+        # The first saved version (always flagged is_base) is the diff
+        # reference; with no plans the current enrollment stands in so
+        # the payload's ``base_codes`` stays meaningful.
+        base_plan = plans[0] if plans else None
         ref_codes = list(base_plan["course_codes"]) if base_plan else base_codes
         for plan in plans:
             plan["summary"] = _plan_summary(
@@ -479,43 +435,45 @@ class CompareView(MobileAwareView):  # UC-4
         # Spec dimensions (d) + step 3 for UC-4: per-identity graduation
         # deficit impact and a 延畢 risk marker. A missing graduation
         # config must degrade to grad_available=False, never 500 the page.
-        try:
-            from apps.graduation.services import (
-                default_target_semester,
-                semesters_until,
-            )
-            from apps.planner.services import graduation_impact_for_codes
+        # Skipped entirely when there are no plans to annotate.
+        if plans:
+            try:
+                from apps.graduation.services import (
+                    default_target_semester,
+                    semesters_until,
+                )
+                from apps.planner.services import graduation_impact_for_codes
 
-            base_report = graduation_impact_for_codes(student_record, ref_codes)
-            semesters_left = semesters_until(
-                default_target_semester(student_record.grade),
-            )
-            for plan in plans:
-                report = graduation_impact_for_codes(
-                    student_record, plan["course_codes"],
+                base_report = graduation_impact_for_codes(student_record, ref_codes)
+                semesters_left = semesters_until(
+                    default_target_semester(student_record.grade),
                 )
-                deficits = report["per_identity"]
-                base_deficits = base_report["per_identity"]
-                plan["summary"]["grad_available"] = report["available"]
-                plan["summary"]["deficits"] = deficits
-                plan["summary"]["deficit_delta"] = {
-                    name: deficit - base_deficits.get(name, 0)
-                    for name, deficit in deficits.items()
-                }
-                # Honest heuristic for the spec's 延畢標示: can the total
-                # remaining deficit still fit before the default target
-                # semester at the planner's 25-credit/term ceiling?
-                total_deficit = sum(deficits.values())
-                plan["summary"]["delay_risk"] = (
-                    report["available"] and total_deficit > semesters_left * 25
-                )
-        except Exception:
-            logger.exception("UC-4 graduation impact computation failed")
-            for plan in plans:
-                plan["summary"]["grad_available"] = False
-                plan["summary"]["deficits"] = {}
-                plan["summary"]["deficit_delta"] = {}
-                plan["summary"]["delay_risk"] = False
+                for plan in plans:
+                    report = graduation_impact_for_codes(
+                        student_record, plan["course_codes"],
+                    )
+                    deficits = report["per_identity"]
+                    base_deficits = base_report["per_identity"]
+                    plan["summary"]["grad_available"] = report["available"]
+                    plan["summary"]["deficits"] = deficits
+                    plan["summary"]["deficit_delta"] = {
+                        name: deficit - base_deficits.get(name, 0)
+                        for name, deficit in deficits.items()
+                    }
+                    # Honest heuristic for the spec's 延畢標示: can the total
+                    # remaining deficit still fit before the default target
+                    # semester at the planner's 25-credit/term ceiling?
+                    total_deficit = sum(deficits.values())
+                    plan["summary"]["delay_risk"] = (
+                        report["available"] and total_deficit > semesters_left * 25
+                    )
+            except Exception:
+                logger.exception("UC-4 graduation impact computation failed")
+                for plan in plans:
+                    plan["summary"]["grad_available"] = False
+                    plan["summary"]["deficits"] = {}
+                    plan["summary"]["deficit_delta"] = {}
+                    plan["summary"]["delay_risk"] = False
 
         context["plans"] = plans
         context["compare_payload"] = json.dumps(
