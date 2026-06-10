@@ -124,3 +124,31 @@ def test_enroll_form_next_field_is_bare_url_on_page_1(client) -> None:
     content = response.content.decode("utf-8")
     assert f'name="next" value="{_batch_add_url()}"' in content
     assert "?page=1" not in content
+
+
+def test_conflicting_row_keeps_candidate_button(client) -> None:
+    """衝堂 hides 直接選課 (the enroll endpoint would 409) but keeps
+    加入候選 — the candidate pool exists to compare arrangements,
+    including ones that swap out the conflicting enrolled course."""
+    _seed_catalog()
+    response = client.get(_batch_add_url())
+    content = response.content.decode("utf-8")
+    # TST0001 clashes with the enrolled AAA0000 slot.
+    assert "?slot=g1:TST0001" in content
+    assert 'name="course_code" value="TST0001"' not in content
+    # A non-conflicting row keeps both actions.
+    assert "?slot=g1:TST0002" in content
+    assert 'name="course_code" value="TST0002"' in content
+
+
+def test_conflicting_candidate_lands_in_pool(client) -> None:
+    """The 加入候選 deep link must actually register a conflicting
+    course as a candidate (add_candidate only rejects on the NFR-3
+    per-slot cap, not on timetable conflicts)."""
+    _seed_catalog()
+    response = client.get(reverse("planner:planner"), {"slot": "g1:TST0001"})
+    assert response.status_code == 200
+    bucket = next(
+        b for b in response.context["candidate_buckets"] if b["id"] == "g1"
+    )
+    assert "TST0001" in bucket["candidates"]
