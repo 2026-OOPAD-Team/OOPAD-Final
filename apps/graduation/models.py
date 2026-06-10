@@ -14,7 +14,9 @@ class GraduationRequirementRecord(models.Model):
         max_length=16,
         choices=IdentityType.choices,
     )
-    code = models.CharField(max_length=16)
+    # 32 chars fits division-qualified structure codes like
+    # EU05-U1-115-1e5060a8 (dept-sst-year-cssgno[:8]).
+    code = models.CharField(max_length=32)
     name = models.CharField(max_length=64)
     academic_year = models.PositiveSmallIntegerField()
     total_required_credits = models.PositiveSmallIntegerField()

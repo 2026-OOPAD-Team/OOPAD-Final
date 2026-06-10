@@ -8,14 +8,18 @@ import io
 import pytest
 from django.core.management import call_command
 
-from apps.core.management.commands.seed_data import COURSES
+from apps.core.management.commands.seed_data import COURSES, REAL_MAJOR_CODE
 from apps.core.models import (
     CourseRecord,
     StudentCourseEnrollmentRecord,
     StudentRecord,
     TeacherRecord,
 )
-from apps.graduation.models import StudentCreditBucketRecord
+from apps.graduation.models import (
+    GraduationRequirementRecord,
+    StudentCreditBucketRecord,
+    StudentIdentityRecord,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -36,6 +40,38 @@ def test_seed_data_populates_db() -> None:
     assert course.timeslots  # non-empty
     assert not CourseRecord.objects.filter(code__startswith="CSIE").exists()
     assert not CourseRecord.objects.filter(code__startswith="GETW").exists()
+
+
+def test_demo_students_attach_to_the_real_imported_major() -> None:
+    call_command("seed_data", stdout=io.StringIO())
+    requirement = GraduationRequirementRecord.objects.get(code=REAL_MAJOR_CODE)
+    # Imported from the committed 課程架構 JSON, not hand-written.
+    assert requirement.name == "資訊工程學系課程架構(115)"
+    assert requirement.total_required_credits == 128
+    student = StudentRecord.objects.get(student_id="41143203s")
+    assert StudentIdentityRecord.objects.filter(
+        student=student, requirement=requirement,
+    ).exists()
+    # The pre-v3 hand-written major is gone.
+    assert not GraduationRequirementRecord.objects.filter(
+        code="CSIE-MAJOR-113",
+    ).exists()
+
+
+def test_legacy_handwritten_major_is_cleaned_up() -> None:
+    legacy = GraduationRequirementRecord.objects.create(
+        identity_type=GraduationRequirementRecord.IdentityType.MAJOR,
+        code="CSIE-MAJOR-113", name="資工學系主修",
+        academic_year=113, total_required_credits=128,
+    )
+    student = StudentRecord.objects.create(
+        student_id="zz998", name="舊主修學生", department="CSIE", grade=2,
+    )
+    StudentIdentityRecord.objects.create(student=student, requirement=legacy)
+    call_command("seed_data", stdout=io.StringIO())
+    assert not GraduationRequirementRecord.objects.filter(
+        code="CSIE-MAJOR-113",
+    ).exists()
 
 
 def test_demo_teacher_owns_uc18_courses() -> None:

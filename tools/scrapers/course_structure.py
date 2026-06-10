@@ -84,6 +84,21 @@ class CourseStructureScraper:
         )
         return [(code, name) for code, name in rows]
 
+    def list_divisions(
+        self, year: int, dept_code: str, sst: str = "U1",
+    ) -> list[tuple[str, str]]:
+        """組別 list for a department; empty for single-track departments.
+
+        Multi-division departments publish ONE structure table per
+        division — the division-less PDF interleaves every division's
+        rows and must not be imported as-is.
+        """
+        rows = self._get_array(
+            f"{BASE_URL}/CourseStructCtrl?action=getCssg&type=chn"
+            f"&year={year}&dept={dept_code}&schSys={sst}",
+        )
+        return [(code, name) for code, name in rows]
+
     def fetch_structure_pdf(
         self, year: int, dept_code: str, sst: str = "U1", cssgno: str = "",
     ) -> bytes:
@@ -133,12 +148,14 @@ def parse_structure_pdf(pdf_bytes: bytes) -> dict[str, Any]:
 
     title = ""
     department_name = ""
+    division_name = ""
     applicable_year: int | None = None
     graduation_min: float | None = None
     sections: list[dict[str, Any]] = []
     current_section: dict[str, Any] | None = None
     current_group: str | None = None
     expect_totals = False
+    previous_line = ""
 
     for raw in lines:
         line = raw.strip()
@@ -149,14 +166,29 @@ def parse_structure_pdf(pdf_bytes: bytes) -> dict[str, Any]:
             title = line
             match = re.match(r"國立臺灣師範大學(.+)課程架構表", line)
             department_name = match.group(1) if match else line
+            previous_line = line
             continue
 
         if line.startswith("適用入學年度"):
             expect_totals = True
+            # Division-scoped reports print the 組別 name on its own
+            # line between the title and this header.
+            if previous_line and previous_line != title:
+                division_name = previous_line
+            previous_line = line
             continue
+        previous_line = line
         if expect_totals:
             expect_totals = False
-            tokens = line.replace("學分", "").split()
+            # Departments with 組別 insert the division name into the
+            # totals row ("115 學校健康教育學群 32.0 ..."), so keep only
+            # the numeric tokens: first = 適用入學年度, last = 畢業最低
+            # 總學分.
+            tokens = [
+                token
+                for token in line.replace("學分", "").split()
+                if re.fullmatch(r"[\d.]+", token)
+            ]
             if len(tokens) >= 2:
                 applicable_year = int(float(tokens[0]))
                 graduation_min = float(tokens[-1])
@@ -194,6 +226,7 @@ def parse_structure_pdf(pdf_bytes: bytes) -> dict[str, Any]:
     return {
         "title": title,
         "department_name": department_name,
+        "division_name": division_name,
         "applicable_year": applicable_year,
         "graduation_min_credits": graduation_min,
         "sections": sections,

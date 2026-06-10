@@ -460,3 +460,192 @@ def sync_credit_buckets_from_completions(student: StudentRecord) -> None:
         )
         for prefix, earned in sorted(totals.items())
     ])
+
+
+def import_structure_entry(
+    parsed: dict,
+    *,
+    dept_code: str,
+    sst: str = "U1",
+    year: int,
+    cssgno: str = "",
+    common_prefix: str = "01UG",
+) -> dict:
+    """Import one parsed 課程架構表 into the graduation rule tables.
+
+    ``parsed`` is ``tools.scrapers.course_structure.parse_structure_pdf``
+    output (live or from the committed JSON dump). Shared by the
+    ``import_course_structure`` command and ``seed_data`` so neither
+    needs pdfplumber at run time.
+
+    Returns a summary dict: ``{"code", "name", "created", "rules":
+    [(name, prefix, min, course_count)], "linked", "missing",
+    "skipped_free"}``. Raises ``ValueError`` when the structure has no
+    usable 系必修 section (some units publish atypical layouts).
+    """
+    from apps.core.models import CourseRecord
+
+    sst_identity = {
+        "U1": GraduationRequirementRecord.IdentityType.MAJOR,
+        "U2": GraduationRequirementRecord.IdentityType.DOUBLE_MAJOR,
+        "U3": GraduationRequirementRecord.IdentityType.MINOR,
+    }
+    sst_label = {"U2": "雙主修", "U3": "輔系"}
+
+    # Sections are picked BY NAME because the layouts differ: U1 tables
+    # run 校共同必修/系必修/系選修/自由選修, while 雙主修(U2)/輔系(U3)
+    # tables are a two-section 必修課程/選修課程 shape.
+    section_list = parsed["sections"]
+    required_section = next(
+        (
+            s for s in section_list
+            if "必修" in s["name"] and "共同" not in s["name"]
+            and "自由" not in s["name"] and s["courses"]
+        ),
+        None,
+    )
+    if required_section is None:
+        raise ValueError("必修 section missing or empty")
+    elective_section = next(
+        (
+            s for s in section_list
+            if "選修" in s["name"] and "必修" not in s["name"]
+            and "自由" not in s["name"] and s is not required_section
+            and s["courses"]
+        ),
+        None,
+    )
+    common_section = next(
+        (s for s in section_list if "共同必修" in s["name"]), None,
+    )
+    free_section = next(
+        (s for s in section_list if "自由選修" in s["name"]), None,
+    )
+
+    def letter_prefix(code: str) -> str:
+        letters = []
+        for ch in code:
+            if ch.isalpha():
+                letters.append(ch)
+            else:
+                break
+        return "".join(letters)
+
+    from collections import Counter
+
+    # Dominant letter prefix — mixed-prefix departments (教育系 etc.)
+    # have no common prefix, so the most frequent one keys the bucket.
+    # Linked courses accrue by link overrides regardless, so the prefix
+    # only routes UNLINKED courses and keys the bucket.
+    required_prefix_counts = Counter(
+        letter_prefix(c["code"]) for c in required_section["courses"]
+    )
+    required_prefix_counts.pop("", None)
+    if not required_prefix_counts:
+        raise ValueError("could not derive a 必修 code prefix")
+    required_prefix = required_prefix_counts.most_common(1)[0][0]
+
+    # Division-scoped structures get a cssgno-qualified code and the
+    # 組別 name in the display label so e.g. 衛教系's two 學群 stay apart.
+    code = f"{dept_code}-{sst}-{year}"
+    if cssgno:
+        code = f"{code}-{cssgno[:8]}"
+    division = parsed.get("division_name", "")
+    division_label = f"（{division}）" if division else ""
+    requirement, created = GraduationRequirementRecord.objects.update_or_create(
+        code=code,
+        defaults={
+            "identity_type": sst_identity.get(
+                sst, GraduationRequirementRecord.IdentityType.MAJOR,
+            ),
+            "name": (
+                f"{parsed['department_name']}{sst_label.get(sst, '')}"
+                f"課程架構({year}){division_label}"
+            )[:64],
+            "academic_year": parsed["applicable_year"] or year,
+            "total_required_credits": int(
+                parsed["graduation_min_credits"] or 0,
+            ),
+        },
+    )
+
+    rule_plan: list[tuple[str, str, float, list[dict], bool]] = [
+        (
+            required_section["name"], required_prefix,
+            required_section["min_credits"],
+            required_section["courses"], True,
+        ),
+    ]
+    if elective_section is not None:
+        elective_counts = Counter(
+            letter_prefix(c["code"]) for c in elective_section["courses"]
+        )
+        elective_counts.pop(required_prefix, None)
+        elective_counts.pop("", None)
+        if elective_counts:
+            elective_prefix = elective_counts.most_common(1)[0][0]
+        else:
+            # Every elective shares the required prefix. Use a synthetic
+            # bucket key (the '#' can never prefix-match a course code):
+            # linked courses route into it via the link overrides, and
+            # the two rules keep separate buckets instead of double
+            # counting.
+            elective_prefix = f"{required_prefix}#E"
+        rule_plan.append((
+            elective_section["name"], elective_prefix,
+            elective_section["min_credits"],
+            elective_section["courses"], False,
+        ))
+    if common_section is not None:
+        rule_plan.append((
+            common_section["name"], common_prefix,
+            common_section["min_credits"], [], False,
+        ))
+
+    (
+        RequirementRuleRecord.objects
+        .filter(requirement=requirement)
+        .exclude(name__in=[name for name, *_ in rule_plan])
+        .delete()
+    )
+
+    linked = 0
+    missing: list[str] = []
+    for name, prefix, min_credits, courses, is_required in rule_plan:
+        rule, _ = RequirementRuleRecord.objects.update_or_create(
+            requirement=requirement,
+            name=name,
+            defaults={
+                "code_prefix": prefix,
+                "min_credits": int(min_credits),
+            },
+        )
+        for course_data in courses:
+            course = CourseRecord.objects.filter(
+                code=course_data["code"],
+            ).first()
+            if course is None:
+                missing.append(course_data["code"])
+                continue
+            RequirementCourseRecord.objects.update_or_create(
+                rule=rule,
+                course=course,
+                defaults={"is_required": is_required},
+            )
+            linked += 1
+
+    return {
+        "code": requirement.code,
+        "name": requirement.name,
+        "created": created,
+        "rules": [
+            (name, prefix, min_credits, len(courses))
+            for name, prefix, min_credits, courses, _req in rule_plan
+        ],
+        "linked": linked,
+        "missing": sorted(set(missing)),
+        "skipped_free": (
+            f"{free_section['name']} {free_section['min_credits']} 學分"
+            if free_section is not None else ""
+        ),
+    }
