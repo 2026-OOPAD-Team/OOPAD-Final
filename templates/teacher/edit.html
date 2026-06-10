@@ -291,10 +291,83 @@ the standard browser load indicator without a fake toast.
 <script src="{% static 'js/timeslot-grid.js' %}"></script>
 <script>
 const timeslotsInput = document.getElementById('timeslots-input');
+const PERIODS = ['1','2','3','4','5','6','7','8','9','10','A','B','C','D','E'];
+
+function periodToGridValue(value) {
+  const numeric = Number(value);
+  if (Number.isInteger(numeric) && numeric >= 1 && numeric <= PERIODS.length) {
+    return PERIODS[numeric - 1];
+  }
+  return String(value || '').toUpperCase();
+}
+
+function periodToDomainValue(value) {
+  const index = PERIODS.indexOf(String(value));
+  return index >= 0 ? index + 1 : Number(value);
+}
+
+function normaliseForGrid(rawSlots) {
+  const byDay = {};
+
+  (rawSlots || []).forEach((slot) => {
+    let dayIndex = null;
+    let periods = [];
+
+    if (Number.isInteger(slot.d)) {
+      dayIndex = slot.d;
+      periods = Array.isArray(slot.p) ? slot.p : [slot.p];
+    } else if (Number.isInteger(slot.day)) {
+      dayIndex = slot.day - 1;
+      if (slot.period !== undefined) {
+        periods = [slot.period];
+      } else if (slot.period_start !== undefined && slot.period_end !== undefined) {
+        const start = periodToDomainValue(slot.period_start);
+        const end = periodToDomainValue(slot.period_end);
+        for (let period = start; period <= end; period += 1) {
+          periods.push(period);
+        }
+      }
+    }
+
+    if (dayIndex === null || dayIndex < 0 || dayIndex > 6) return;
+
+    periods.forEach((period) => {
+      const gridPeriod = periodToGridValue(period);
+      if (!PERIODS.includes(gridPeriod)) return;
+      (byDay[dayIndex] ||= new Set()).add(gridPeriod);
+    });
+  });
+
+  return Object.entries(byDay).map(([day, periods]) => ({
+    d: Number(day),
+    p: Array.from(periods).sort((a, b) => PERIODS.indexOf(a) - PERIODS.indexOf(b)),
+  }));
+}
+
+function normaliseForSubmit(selected) {
+  return (selected || []).flatMap((slot) => {
+    const day = Number(slot.d) + 1;
+    const periods = Array.isArray(slot.p) ? slot.p : [slot.p];
+
+    return periods
+      .map((period) => ({
+        day,
+        period: periodToDomainValue(period),
+      }))
+      .filter((entry) => (
+        Number.isInteger(entry.day)
+        && entry.day >= 1
+        && entry.day <= 7
+        && Number.isInteger(entry.period)
+        && entry.period >= 1
+        && entry.period <= PERIODS.length
+      ));
+  }).sort((a, b) => (a.day - b.day) || (a.period - b.period));
+}
 
 let initialTimeslots = [];
 try {
-  initialTimeslots = JSON.parse(timeslotsInput.value || '[]');
+  initialTimeslots = normaliseForGrid(JSON.parse(timeslotsInput.value || '[]'));
 } catch (error) {
   initialTimeslots = [];
 }
@@ -304,13 +377,29 @@ const grid = window.TimeSlotGrid({
   selected: initialTimeslots,
   cellH: 24,
 });
+
 function refreshSummary() {
   const sel = grid.getSelected();
-  timeslotsInput.value = JSON.stringify(sel);
+  timeslotsInput.value = JSON.stringify(normaliseForSubmit(sel));
+
   const days = ['一','二','三','四','五'];
-  const PERIODS = ['1','2','3','4','5','6','7','8','9','10'];
-  const html = sel.map(s => `<div class="text-[12.5px]" style="background: var(--bg-subtle); padding: 6px 10px; border-radius: 6px;">週${days[s.d]} 第 ${s.p.sort((a,b)=>PERIODS.indexOf(a)-PERIODS.indexOf(b)).join(',')} 節</div>`).join('');
+  const html = sel.map(s => (
+    `<div class="text-[12.5px]" style="background: var(--bg-subtle); padding: 6px 10px; border-radius: 6px;">
+      週${days[s.d]} 第 ${s.p.sort((a,b)=>PERIODS.indexOf(a)-PERIODS.indexOf(b)).join(',')} 節
+    </div>`
+  )).join('');
+
   document.getElementById('ts-summary').innerHTML = html || '<p class="text-[12px]" style="color: var(--text-muted)">尚未選擇</p>';
+}
+
+refreshSummary();
+setInterval(refreshSummary, 500);
+
+const courseForm = timeslotsInput.closest('form');
+if (courseForm) {
+  courseForm.addEventListener('submit', () => {
+    timeslotsInput.value = JSON.stringify(normaliseForSubmit(grid.getSelected()));
+  });
 }
 refreshSummary();
 setInterval(refreshSummary, 500);

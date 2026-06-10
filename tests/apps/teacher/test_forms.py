@@ -25,12 +25,8 @@ class TestValidateTimeslotsJson:
             '[{"day": 1, "period_start": "3", "period_end": "4", "room": "S101"}]',
         )
         assert result == [
-            {
-                "day": 1,
-                "period_start": "3",
-                "period_end": "4",
-                "room": "S101",
-            },
+            {"day": 1, "period": 3, "room": "S101"},
+            {"day": 1, "period": 4, "room": "S101"},
         ]
 
     def test_room_is_optional(self) -> None:
@@ -38,14 +34,27 @@ class TestValidateTimeslotsJson:
             '[{"day": 2, "period_start": "5", "period_end": "6"}]',
         )
         assert result == [
-            {"day": 2, "period_start": "5", "period_end": "6"},
+            {"day": 2, "period": 5},
+            {"day": 2, "period": 6},
         ]
 
     def test_period_a_b_letters_pass(self) -> None:
         result = validate_timeslots_json(
             '[{"day": 5, "period_start": "A", "period_end": "B"}]',
         )
-        assert result == [{"day": 5, "period_start": "A", "period_end": "B"}]
+        assert result == [{"day": 5, "period": 11}, {"day": 5, "period": 12}]
+
+    def test_domain_shape_passes(self) -> None:
+        result = validate_timeslots_json('[{"day": 3, "period": 10}]')
+        assert result == [{"day": 3, "period": 10}]
+
+    def test_grid_shape_passes(self) -> None:
+        result = validate_timeslots_json('[{"d": 2, "p": ["3", "4", "A"]}]')
+        assert result == [
+            {"day": 3, "period": 3},
+            {"day": 3, "period": 4},
+            {"day": 3, "period": 11},
+        ]
 
     def test_rejects_non_json(self) -> None:
         with pytest.raises(TimeslotValidationError):
@@ -78,11 +87,11 @@ class TestValidateTimeslotsJson:
     def test_rejects_invalid_period(self) -> None:
         with pytest.raises(TimeslotValidationError):
             validate_timeslots_json(
-                '[{"day": 1, "period_start": "C", "period_end": "1"}]',
+                '[{"day": 1, "period_start": "Z", "period_end": "1"}]',
             )
         with pytest.raises(TimeslotValidationError):
             validate_timeslots_json(
-                '[{"day": 1, "period_start": "1", "period_end": "10"}]',
+                '[{"day": 1, "period_start": "1", "period_end": "16"}]',
             )
 
     def test_rejects_missing_period_end(self) -> None:
