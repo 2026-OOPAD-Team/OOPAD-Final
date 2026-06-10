@@ -23,7 +23,12 @@
           <p class="text-xs font-semibold" style="color: var(--text-muted); letter-spacing: .04em;">收件人</p>
           <a class="btn btn-primary btn-sm" href="{{ mailto_url }}">在 Mail 開啟 →</a>
         </div>
-        <p class="text-sm font-medium">{{ teacher_name }} 老師 &lt;{{ teacher_email }}&gt;</p>
+        {% if teacher_email %}
+          <p class="text-sm font-medium">{{ teacher_name }} 老師 &lt;{{ teacher_email }}&gt;</p>
+        {% else %}
+          <p class="text-sm font-medium">{{ teacher_name }} 老師</p>
+          <p class="text-xs mt-1" style="color: var(--text-muted)">此教師未公開 email，請改用系所信箱或大信箱聯絡。</p>
+        {% endif %}
 
         <p class="text-xs font-semibold mt-5 mb-2" style="color: var(--text-muted); letter-spacing: .04em;">主旨</p>
         <p class="text-sm font-medium">{{ subject }}</p>

@@ -100,19 +100,11 @@
             {% endfor %}
           </div>
         </div>
-        <div class="flex gap-2 mt-2">
-          <button
-            class="btn btn-secondary"
-            type="button"
-            id="follow-teacher-btn"
-            data-following="{% if is_following_teacher %}true{% else %}false{% endif %}"
-          >
-            {% if is_following_teacher %}已追蹤{% else %}追蹤教師{% endif %}
-          </button>
-          <button class="btn btn-primary" type="button" id="show-current-courses-btn">
-            看本學期開課 ({{ current_opened_course_count }})
-          </button>
-        </div>
+        {% comment %}
+        Student-facing 追蹤教師 / 看本學期開課 buttons were removed here:
+        this is the teacher's OWN dashboard (TeacherOnlyMixin), so those
+        student-on-public-profile affordances did not belong.
+        {% endcomment %}
       </div>
     </div>
   </section>
@@ -544,45 +536,9 @@ reviewSortButtons.forEach((button) => {
     sortReviews(button.dataset.sort);
   });
 });
-const followTeacherButton = document.getElementById('follow-teacher-btn');
-
-if (followTeacherButton) {
-  followTeacherButton.addEventListener('click', () => {
-    const isFollowing = followTeacherButton.dataset.following === 'true';
-    const nextFollowing = !isFollowing;
-
-    followTeacherButton.dataset.following = nextFollowing ? 'true' : 'false';
-    followTeacherButton.textContent = nextFollowing ? '已追蹤' : '追蹤教師';
-
-    if (nextFollowing) {
-      followTeacherButton.style.background = 'var(--primary-700)';
-      followTeacherButton.style.color = 'white';
-    } else {
-      followTeacherButton.style.background = '';
-      followTeacherButton.style.color = '';
-    }
-  });
-}
-const showCurrentCoursesButton = document.getElementById('show-current-courses-btn');
-
-if (showCurrentCoursesButton) {
-  showCurrentCoursesButton.addEventListener('click', () => {
-    document.querySelectorAll('.term-row').forEach((row) => {
-      const isCurrent = row.dataset.current === 'true';
-      row.style.display = isCurrent ? 'grid' : 'none';
-    });
-
-    const toggleTermsButton = document.getElementById('toggle-terms');
-    if (toggleTermsButton) {
-      toggleTermsButton.textContent = '顯示全部開課 →';
-    }
-
-    const termsSection = document.getElementById('terms-list');
-    if (termsSection) {
-      termsSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-  });
-}
+// The 追蹤教師 / 看本學期開課 buttons were student-on-public-profile
+// affordances that did not belong on the teacher's own dashboard; their
+// handlers were removed alongside the markup.
 const viewAnalysisButton = document.getElementById('view-analysis-btn');
 const reviewAnalysisSection = document.getElementById('review-analysis-section');
 

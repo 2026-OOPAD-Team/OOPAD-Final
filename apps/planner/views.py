@@ -1447,9 +1447,22 @@ class EmailView(MobileAwareView):  # UC-15
         # instructor-less course doesn't 500 the email-petition page.
         _t = target_record.teacher
         context["teacher_name"] = _t.name if _t else "未定教師"
-        context["teacher_email"] = _t.email if _t else ""
+        # Scraped NTNU courses carry a synthetic placeholder address
+        # (<sha1>@scraped.ntnu.edu.tw) minted by import_data when the real
+        # email isn't published. Showing that hash in the To: line reads
+        # like a leftover variable, so blank it — the template degrades to
+        # a name-only recipient.
+        _email = _t.email if _t else ""
+        _is_placeholder = "@scraped." in _email
+        context["teacher_email"] = "" if _is_placeholder else _email
         context["subject"] = subject
         context["body"] = body
+        # Drop the placeholder hash from the mailto recipient too, so the
+        # "在 Mail 開啟" button opens a blank-recipient draft rather than
+        # one addressed to <hash>@scraped.* . Demo courses keep their real
+        # address and are unaffected.
+        if _is_placeholder and _email:
+            mailto_url = mailto_url.replace(_email, "", 1)
         context["mailto_url"] = mailto_url
         return context
 

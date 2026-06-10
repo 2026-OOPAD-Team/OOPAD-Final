@@ -192,7 +192,6 @@ class TeacherDashboardView(TeacherOnlyMixin, MobileAwareView):  # UC-20
             1,
         )
         context["overall_rating_int"] = round(context["overall_rating"])
-        context["is_following_teacher"] = False
 
         # Real summary: how many courses am I teaching this semester and
         # how many credits do they total?
