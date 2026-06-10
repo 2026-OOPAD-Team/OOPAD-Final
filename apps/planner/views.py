@@ -146,78 +146,6 @@ def _student_enrolled_codes(student_record: StudentRecord | None) -> list[str]:
     )
 
 
-def _completed_codes(student_record: StudentRecord | None) -> list[str]:
-    from apps.core.models import StudentCourseEnrollmentRecord
-
-    if student_record is None or not student_record.pk:
-        return []
-    return list(
-        StudentCourseEnrollmentRecord.objects.filter(
-            student=student_record,
-            status=StudentCourseEnrollmentRecord.Status.COMPLETED,
-        )
-        .values_list("course__code", flat=True)
-    )
-
-
-def _suggest_candidate_buckets(
-    student_record: StudentRecord | None,
-    *,
-    bucket_count: int = 3,
-    per_bucket: int = 2,
-) -> list[dict]:
-    """Seed the candidate-pool UI with a few electives the student hasn't taken.
-
-    Each bucket groups 2 elective candidates the student could pick between.
-    For the demo we don't actually slot-segment them — the React app's
-    grouping is for "pick one of these per slot" UX and the bucket label
-    surfaces the slot label of the first candidate.
-    """
-    if student_record is None or not student_record.pk:
-        return []
-
-    seen = set(_student_enrolled_codes(student_record)) | set(
-        _completed_codes(student_record)
-    )
-    pool = (
-        CourseRecord.objects.select_related("teacher")
-        .filter(category__in=["elective", "ge"])
-        .exclude(code__in=seen)
-        .order_by("code")
-    )
-    buckets: list[dict] = []
-    pool_iter = iter(pool)
-    for idx in range(bucket_count):
-        candidates: list[dict] = []
-        for record in pool_iter:
-            if len(candidates) >= per_bucket:
-                break
-            candidates.append(_course_react_shape(course_record_to_domain(record)))
-        if not candidates:
-            break
-        # Bucket label = the slot string of the first candidate so the UI
-        # has something to anchor on; user can re-pick within the bucket.
-        first_slots = candidates[0].get("slots", [])
-        if first_slots:
-            day_names = ["一", "二", "三", "四", "五"]
-            label_slot = first_slots[0]
-            d_label = day_names[label_slot["d"]] if label_slot["d"] < 5 else "?"
-            p_min, p_max = min(label_slot["p"]), max(label_slot["p"])
-            p_label = (
-                str(p_min) if p_min == p_max else f"{p_min}–{p_max}"
-            )
-            label = f"週{d_label} {p_label} 節"
-        else:
-            label = f"候選 {idx + 1}"
-        buckets.append({
-            "id": f"g{idx + 1}",
-            "label": label,
-            "candidates": [c["code"] for c in candidates],
-            "picked": None,
-        })
-    return buckets
-
-
 # ---------------------------------------------------------------------------
 # UC-3 — multi-version planner
 # ---------------------------------------------------------------------------
@@ -288,20 +216,21 @@ class PlannerView(MobileAwareView):
             with contextlib.suppress(ValueError):
                 planner.add_candidate(bucket, course)
 
-        # If the URL didn't populate any candidates, suggest some defaults
-        # so the demo page doesn't look empty.
-        if planner._candidates:
-            candidate_buckets = [
-                {
-                    "id": slot,
-                    "label": slot,
-                    "candidates": [c.code for c in courses],
-                    "picked": None,
-                }
-                for slot, courses in sorted(planner._candidates.items())
-            ]
-        else:
-            candidate_buckets = _suggest_candidate_buckets(student_record)
+        # The candidate pool only holds what the user explicitly added
+        # (批次加入 / 可行性頁 deep links via ?slot=). No auto-filled
+        # suggestions here — course recommendation is UC-10's 空堂推薦
+        # page, and the previous default seeding surfaced whatever
+        # sorted first by course code (華語 sections on the real
+        # catalog), which read as a broken recommender.
+        candidate_buckets = [
+            {
+                "id": slot,
+                "label": slot,
+                "candidates": [c.code for c in courses],
+                "picked": None,
+            }
+            for slot, courses in sorted(planner._candidates.items())
+        ]
 
         versions = planner.generate_combinations()
         version_dicts = [
