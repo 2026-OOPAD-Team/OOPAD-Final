@@ -1,7 +1,12 @@
+from django.http import HttpResponseRedirect
+from django.shortcuts import get_object_or_404
+from django.urls import reverse
+from django.utils.http import urlencode
+
 from apps.core import semester as current_semester
 from apps.core.models import StudentRecord
 from apps.core.views import MobileAwareView, resolve_authenticated_student
-from apps.graduation.models import StudentIdentityRecord
+from apps.graduation.models import GraduationRequirementRecord, StudentIdentityRecord
 from apps.graduation.services import (
     build_feasibility_timeline,
     build_graduation_plan,
@@ -148,6 +153,8 @@ class DashboardView(MobileAwareView):  # UC-6
             context["identity_progress"] = []
             context["deficit_items"] = []
             context["can_graduate"] = False
+            context["program_rec_count"] = 0
+            context["program_rec_top"] = None
             return context
 
         identity_progress, deficit_items = _build_identity_progress(student)
@@ -155,6 +162,22 @@ class DashboardView(MobileAwareView):  # UC-6
         context["identity_progress"] = identity_progress
         context["deficit_items"] = deficit_items
         context["can_graduate"] = all(item["satisfied"] for item in identity_progress)
+
+        # 相似學程推薦 card: surface the real recommender output instead
+        # of the previous hardcoded "6 個學程符合 60%" copy. The card only
+        # needs a count and the single best (highest-completion) match;
+        # the full list lives on the programs page it links to.
+        recommendations = recommend_programs_for_student(student)
+        best = max(
+            recommendations,
+            key=lambda rec: rec.completion_percent,
+            default=None,
+        )
+        context["program_rec_count"] = len(recommendations)
+        context["program_rec_top"] = (
+            {"name": best.name, "completion_percent": best.completion_percent}
+            if best is not None else None
+        )
 
         return context
 
@@ -231,6 +254,8 @@ class ProgramsView(MobileAwareView):  # UC-8
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         student = resolve_authenticated_student(self.request)
+        # Success banner target after a join POST (see ``post`` below).
+        context["joined_name"] = self.request.GET.get("joined", "")
 
         if student is None:
             context["student_summary"] = None
@@ -248,6 +273,36 @@ class ProgramsView(MobileAwareView):  # UC-8
         ]
         context["recommendation_count"] = len(recommendations)
         return context
+
+    def post(self, request, *args, **kwargs):
+        """加入規劃 — join the student to a program's graduation rules.
+
+        Creates the ``StudentIdentityRecord`` linking the student to the
+        program's ``GraduationRequirementRecord``. ``get_or_create``
+        keeps a double-submit idempotent. On success we bounce back with
+        ``?joined=<name>`` so the page can show a confirmation banner.
+        """
+        login_redirect = HttpResponseRedirect(
+            f"{reverse('core:login')}?next={reverse('graduation:programs')}"
+        )
+        if not request.user.is_authenticated:
+            return login_redirect
+        student = resolve_authenticated_student(request)
+        if student is None:
+            return login_redirect
+
+        program_code = (request.POST.get("program_code") or "").strip()
+        requirement = get_object_or_404(
+            GraduationRequirementRecord,
+            identity_type=GraduationRequirementRecord.IdentityType.PROGRAM,
+            code=program_code,
+        )
+        StudentIdentityRecord.objects.get_or_create(
+            student=student,
+            requirement=requirement,
+        )
+        params = urlencode({"joined": requirement.name})
+        return HttpResponseRedirect(f"{reverse('graduation:programs')}?{params}")
 
 
 class CreditTransferView(MobileAwareView):  # supporting

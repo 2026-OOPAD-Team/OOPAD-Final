@@ -157,11 +157,20 @@
 
       <a href="{% url 'graduation:programs' %}" class="app-card app-card-hover p-5 block hot" data-hot="similar-programs">
         <p class="text-[15px] font-semibold mb-1">相似學程推薦</p>
-        <p class="text-xs mb-3" style="color: var(--text-muted)">根據已修課程，6 個學程符合 60% 以上。</p>
-        <div class="flex items-center justify-between">
-          <span class="text-xs" style="color: var(--accent-600)">最高完成度 89% · 數位內容</span>
-          <span style="color: var(--text-soft)" id="prog-arrow"></span>
-        </div>
+        {% if program_rec_count %}
+          <p class="text-xs mb-3" style="color: var(--text-muted)">根據已修課程，{{ program_rec_count }} 個學程接近完成。</p>
+          <div class="flex items-center justify-between">
+            {% if program_rec_top %}
+              <span class="text-xs" style="color: var(--accent-600)">最高完成度 {{ program_rec_top.completion_percent }}% · {{ program_rec_top.name }}</span>
+            {% endif %}
+            <span style="color: var(--text-soft)" id="prog-arrow"></span>
+          </div>
+        {% else %}
+          <p class="text-xs mb-3" style="color: var(--text-muted)">目前沒有符合的學程建議，先把計畫課程加入課表後再回來查看。</p>
+          <div class="flex items-center justify-end">
+            <span style="color: var(--text-soft)" id="prog-arrow"></span>
+          </div>
+        {% endif %}
       </a>
 
       <a href="{% url 'graduation:feasibility' %}" class="app-card app-card-hover p-5 block">

@@ -83,8 +83,8 @@
   {% if page_obj and paginator.num_pages > 1 %}
     <nav class="flex items-center justify-center gap-2 mt-6 text-sm" aria-label="分頁">
       {% if page_obj.has_previous %}
-        <a href="?page=1" class="btn btn-sm">« 第一頁</a>
-        <a href="?page={{ page_obj.previous_page_number }}" class="btn btn-sm">‹ 上一頁</a>
+        <a href="?page=1{% if include_all %}&include_all=1{% endif %}" class="btn btn-sm">« 第一頁</a>
+        <a href="?page={{ page_obj.previous_page_number }}{% if include_all %}&include_all=1{% endif %}" class="btn btn-sm">‹ 上一頁</a>
       {% else %}
         <span class="btn btn-sm" style="opacity: .4; pointer-events: none;">« 第一頁</span>
         <span class="btn btn-sm" style="opacity: .4; pointer-events: none;">‹ 上一頁</span>
@@ -95,14 +95,15 @@
       </span>
 
       {% if page_obj.has_next %}
-        <a href="?page={{ page_obj.next_page_number }}" class="btn btn-sm">下一頁 ›</a>
-        <a href="?page={{ paginator.num_pages }}" class="btn btn-sm">最後一頁 »</a>
+        <a href="?page={{ page_obj.next_page_number }}{% if include_all %}&include_all=1{% endif %}" class="btn btn-sm">下一頁 ›</a>
+        <a href="?page={{ paginator.num_pages }}{% if include_all %}&include_all=1{% endif %}" class="btn btn-sm">最後一頁 »</a>
       {% else %}
         <span class="btn btn-sm" style="opacity: .4; pointer-events: none;">下一頁 ›</span>
         <span class="btn btn-sm" style="opacity: .4; pointer-events: none;">最後一頁 »</span>
       {% endif %}
 
       <form method="get" class="flex items-center gap-1 ml-3">
+        {% if include_all %}<input type="hidden" name="include_all" value="1">{% endif %}
         <label for="page-input" style="color: var(--text-muted)">前往</label>
         <input id="page-input" type="number" name="page" min="1" max="{{ paginator.num_pages }}"
                value="{{ page_obj.number }}"

@@ -57,6 +57,12 @@
     </div>
   {% endif %}
 
+  {% if joined_name %}
+    <div class="app-card p-3 mb-4" style="background: var(--success-50); border-color: rgba(46, 160, 67, .35);">
+      <p class="text-[13px]" style="color: var(--success-700)">已將「{{ joined_name }}」加入你的畢業規劃，<a href="{% url 'graduation:dashboard' %}" style="color: var(--success-700); text-decoration: underline;">前往畢業進度查看</a>。</p>
+    </div>
+  {% endif %}
+
   {% if program_recommendations %}
     <div class="grid gap-3" style="grid-template-columns: repeat(3, 1fr);">
       {% for program in program_recommendations %}
@@ -95,8 +101,16 @@
             </div>
           </div>
           <div class="mt-3 flex gap-2">
-            <button class="btn btn-ghost btn-sm flex-1">查看詳情</button>
-            <button class="btn btn-primary btn-sm flex-1">{% if program.is_joined %}更新規劃{% else %}加入規劃{% endif %}</button>
+            {% if program.is_joined %}
+              <a href="{% url 'graduation:dashboard' %}" class="btn btn-ghost btn-sm flex-1">查看進度</a>
+              <button class="btn btn-secondary btn-sm flex-1" disabled style="opacity:.55; cursor:default">✓ 已加入</button>
+            {% else %}
+              <form method="post" action="{% url 'graduation:programs' %}" class="flex-1 m-0">
+                {% csrf_token %}
+                <input type="hidden" name="program_code" value="{{ program.code }}">
+                <button type="submit" class="btn btn-primary btn-sm w-full">加入規劃</button>
+              </form>
+            {% endif %}
           </div>
         </div>
       {% endfor %}

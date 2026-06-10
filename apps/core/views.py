@@ -107,6 +107,18 @@ class LoginView(MobileAwareView):
     """
     template_name = "core/login.html"
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        # Surface the post-login destination so the form can carry it
+        # through the POST (and through a failed-attempt re-render —
+        # previously the error re-render dropped ?next= and a corrected
+        # second attempt landed on the default home page).
+        context.setdefault(
+            "next",
+            self.request.POST.get("next") or self.request.GET.get("next") or "",
+        )
+        return context
+
     def post(self, request, *args, **kwargs):
         # The login form historically used ``name="email"``; accept both
         # for compat. Treat the value literally as a Django username.
@@ -125,6 +137,13 @@ class LoginView(MobileAwareView):
             return self._render_error(request, "帳號或密碼錯誤。")
 
         login(request, user)
+        # Honour the 7 天內保持登入 checkbox: checked → 7-day session,
+        # unchecked → expire when the browser closes. The checkbox was
+        # previously decorative (never read).
+        if request.POST.get("remember"):
+            request.session.set_expiry(7 * 24 * 3600)
+        else:
+            request.session.set_expiry(0)
         # Only honour a ``next`` target that points back at our own host.
         # Without this guard ``/login/?next=https://evil.com`` would bounce
         # the freshly-authenticated user off-site (open redirect / phishing

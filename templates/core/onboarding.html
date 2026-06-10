@@ -6,7 +6,7 @@
   <div class="app-card p-8">
     <h1 class="text-[28px] font-bold tracking-tight mb-3">首次設定</h1>
     <p class="text-sm mb-6" style="color: var(--text-muted); line-height: 1.7;">
-      這個流程會引導新使用者建立自己的 <strong>StudentRecord</strong>，
+      這個流程會引導新使用者建立自己的<strong>學籍資料</strong>，
       包含主修、年級、已完成學分、雙主修/輔系目標。
       設定完成後系統可以依此產生個人化首頁與畢業進度試算。
     </p>
@@ -15,17 +15,17 @@
       <div class="app-card p-4">
         <p class="text-[11px] font-semibold mb-1" style="color: var(--text-muted); letter-spacing: .04em;">步驟 1</p>
         <p class="text-[14px] font-medium">確認系所與年級</p>
-        <p class="text-[12px] mt-1" style="color: var(--text-muted)">對應到 StudentRecord.department / grade。</p>
+        <p class="text-[12px] mt-1" style="color: var(--text-muted)">填寫你的系所與年級。</p>
       </div>
       <div class="app-card p-4">
         <p class="text-[11px] font-semibold mb-1" style="color: var(--text-muted); letter-spacing: .04em;">步驟 2</p>
         <p class="text-[14px] font-medium">匯入已完成課程與學分</p>
-        <p class="text-[12px] mt-1" style="color: var(--text-muted)">寫入 StudentCourseEnrollmentRecord（status=COMPLETED）。</p>
+        <p class="text-[12px] mt-1" style="color: var(--text-muted)">匯入你已修完的課程與成績。</p>
       </div>
       <div class="app-card p-4">
         <p class="text-[11px] font-semibold mb-1" style="color: var(--text-muted); letter-spacing: .04em;">步驟 3</p>
         <p class="text-[14px] font-medium">選擇畢業條件身分（主修/雙主修/輔系/學程）</p>
-        <p class="text-[12px] mt-1" style="color: var(--text-muted)">對應 IdentityProfile + StudentCreditBucketRecord。</p>
+        <p class="text-[12px] mt-1" style="color: var(--text-muted)">選擇主修、雙主修、輔系或學程等身分別。</p>
       </div>
     </div>
 
@@ -33,7 +33,7 @@
       <p class="text-xs font-semibold mb-1" style="color: var(--text-muted); letter-spacing: .04em;">目前狀態</p>
       <p class="text-[12.5px]" style="color: var(--text-muted); line-height: 1.6;">
         新用戶 sign-up 流程尚未串接 — 目前所有 demo 帳號都由
-        <code>manage.py seed_data</code> 自動建立，已直接帶入完整身分資訊。
+        系統預先建立，已直接帶入完整身分資訊。
         如需以新身分體驗系統，請聯絡管理員。
       </p>
       <a href="{% url 'core:login' %}" class="btn btn-primary btn-sm mt-3">前往登入 →</a>

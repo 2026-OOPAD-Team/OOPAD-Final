@@ -104,7 +104,11 @@
               </div>
               <div class="flex items-center gap-3 text-xs" style="color: var(--text-muted)">
                 <span class="inline-flex items-center gap-1">★ {{ r.rating }}/5</span>
-                <span class="inline-flex items-center gap-1">👍 {{ r.helpful }}</span>
+                <button type="button" class="inline-flex items-center gap-1 helpful-btn"
+                        data-review-id="{{ r.id }}" title="標記這則評價對我有幫助"
+                        style="background: none; border: none; padding: 0; cursor: pointer; color: inherit; font: inherit;">
+                  👍 <span data-helpful-count>{{ r.helpful }}</span>
+                </button>
               </div>
             </header>
             <div class="flex items-center gap-3 mb-3 text-[12px]" style="color: var(--text-muted)">
@@ -300,5 +304,43 @@ if (distChartEl && yearSelect && Object.keys(distData).length > 0) {
     distChart.update();
   });
 }
+
+// UC-13: 有幫助 voting. POSTs to ReviewHelpfulView; the server dedupes
+// per session, so a second vote just echoes the current count back.
+(function () {
+  function csrfToken() {
+    const m = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]*)/);
+    return m ? decodeURIComponent(m[1]) : '{{ csrf_token }}';
+  }
+  function markVoted(btn) {
+    btn.disabled = true;
+    btn.title = '已標記有幫助';
+    btn.style.opacity = '.55';
+    btn.style.cursor = 'default';
+  }
+  document.querySelectorAll('.helpful-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      btn.disabled = true; // no double-submit while in flight
+      fetch(`/reviews/helpful/${btn.dataset.reviewId}/`, {
+        method: 'POST',
+        headers: { 'X-CSRFToken': csrfToken() },
+      }).then(async (resp) => {
+        if (resp.status === 403) {
+          btn.disabled = false;
+          alert('請先登入後再標記有幫助。');
+          return;
+        }
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        const data = await resp.json();
+        const count = btn.querySelector('[data-helpful-count]');
+        if (count) count.textContent = data.helpful;
+        markVoted(btn);
+      }).catch(() => {
+        btn.disabled = false;
+        alert('標記失敗，請稍後再試。');
+      });
+    });
+  });
+})();
 </script>
 {% endblock %}

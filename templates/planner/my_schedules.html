@@ -124,6 +124,9 @@
                     <span>{{ v.course_count }} 門</span>
                   </div>
                 </a>
+                <div class="mt-1 text-right">
+                  <a href="{% url 'planner:email' version_id=v.version_id %}" class="text-[11px]" style="color: var(--primary-700)">產生加簽信 →</a>
+                </div>
               </li>
             {% endfor %}
           </ul>
