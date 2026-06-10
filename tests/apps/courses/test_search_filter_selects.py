@@ -31,8 +31,10 @@ def _course(teacher, code, name, *, category="elective", credits=3,
 
 
 def _offering(course: CourseRecord, department: str) -> CourseOffering:
+    # serial_number is unique per (school, year, term); reuse the course
+    # code so multiple offerings can coexist in one test.
     return CourseOffering.objects.create(
-        school=course.school, year=113, term=1, serial_number="0001",
+        school=course.school, year=113, term=1, serial_number=course.code,
         course_code=course.code, name=course.name,
         department=department, credits=course.credits, category="course",
     )
@@ -99,3 +101,37 @@ def test_unknown_category_value_passes_through() -> None:
     response = Client().get("/search/?category=nonsense")
     assert response.status_code == 200
     assert response.context["total_count"] == 1
+
+
+def test_cross_school_options_and_filters() -> None:
+    """NTNU's catalog stores 台大/台科大 cross-registration rows as 校際
+    departments under school="ntnu". The 學校 dropdown must surface them
+    as 台大（跨校）/ 台科大（跨校） and the filter must partition on the
+    校際 department, with 台師大 excluding those mirror rows."""
+    teacher = _teacher()
+    own = _course(teacher, "CSU0018", "演算法")
+    ntu = _course(teacher, "NTU0001", "機器學習（臺大）")
+    ntust = _course(teacher, "TST0001", "嵌入式系統（臺科）")
+    _offering(own, "資工系（學）")
+    _offering(ntu, "校際臺大（學）")
+    _offering(ntust, "校際臺科大（碩）")
+
+    content = Client().get("/search/").content.decode()
+    assert "台大（跨校）" in content
+    assert "台科大（跨校）" in content
+
+    cross_ntu = Client().get("/search/?school=cross-ntu")
+    assert {c.code for c in cross_ntu.context["results"]} == {"NTU0001"}
+
+    cross_ntust = Client().get("/search/?school=cross-ntust")
+    assert {c.code for c in cross_ntust.context["results"]} == {"TST0001"}
+
+    own_school = Client().get("/search/?school=ntnu")
+    assert {c.code for c in own_school.context["results"]} == {"CSU0018"}
+
+
+def test_cross_school_options_absent_without_cross_departments() -> None:
+    _course(_teacher(), "CSIE2110", "資料結構")
+    content = Client().get("/search/").content.decode()
+    assert "台大（跨校）" not in content
+    assert "台科大（跨校）" not in content
