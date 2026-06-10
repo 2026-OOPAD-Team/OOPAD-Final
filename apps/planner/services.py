@@ -21,6 +21,7 @@ from django.db import transaction
 from apps.core.models import CourseRecord, StudentCourseEnrollmentRecord, StudentRecord
 from apps.core.services import course_record_to_domain
 from apps.graduation.services import (
+    load_student_bucket_overrides,
     load_student_identities,
     load_student_taken_credits,
 )
@@ -112,6 +113,7 @@ def build_planner_for_student(student_record: StudentRecord) -> TimetablePlanner
         identities=load_student_identities(student_record),
         taken_credits=load_student_taken_credits(student_record),
         course_lookup=course_lookup,
+        bucket_overrides=load_student_bucket_overrides(student_record),
     )
     return TimetablePlanner(student=student, tracker=tracker)
 
@@ -142,6 +144,7 @@ def graduation_impact_for_codes(
         identities=identities,
         taken_credits=load_student_taken_credits(student_record),
         course_lookup=lookup,
+        bucket_overrides=load_student_bucket_overrides(student_record),
     )
     report = tracker.evaluate(
         TimetableVersion(version_id="compare", course_codes=tuple(course_codes)),
