@@ -10,9 +10,10 @@
         <a href="{% url 'teacher:dashboard' %}" class="px-3 py-1.5 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.namespace == 'teacher' and request.resolver_match.url_name == 'dashboard' %}bg-[var(--primary-100)] text-[var(--primary-700)]{% endif %}">我的儀表板</a>
         <a href="{% url 'teacher:courses' %}" class="px-3 py-1.5 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.namespace == 'teacher' and request.resolver_match.url_name == 'courses' %}bg-[var(--primary-100)] text-[var(--primary-700)]{% endif %}">我的課程</a>
         <a href="{% url 'reviews:feed' %}" class="px-3 py-1.5 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.namespace == 'reviews' %}bg-[var(--primary-100)] text-[var(--primary-700)]{% endif %}">課程評價</a>
-        <a href="{% url 'courses:search' %}" class="px-3 py-1.5 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.namespace == 'courses' %}bg-[var(--primary-100)] text-[var(--primary-700)]{% endif %}">課程搜尋</a>
+        <a href="{% url 'courses:search' %}" class="px-3 py-1.5 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.url_name == 'search' or request.resolver_match.url_name == 'search-nl' %}bg-[var(--primary-100)] text-[var(--primary-700)]{% endif %}">課程搜尋</a>
+        <a href="{% url 'teacher:dept-catalog' %}" class="px-3 py-1.5 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.namespace == 'teacher' and request.resolver_match.url_name == 'dept-catalog' %}bg-[var(--primary-100)] text-[var(--primary-700)]{% endif %}">系所總覽</a>
       {% else %}
-        <a href="{% url 'courses:search' %}" class="px-3 py-1.5 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.namespace == 'courses' %}bg-[var(--primary-100)] text-[var(--primary-700)]{% endif %}">課程搜尋</a>
+        <a href="{% url 'courses:search' %}" class="px-3 py-1.5 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.url_name == 'search' or request.resolver_match.url_name == 'search-nl' %}bg-[var(--primary-100)] text-[var(--primary-700)]{% endif %}">課程搜尋</a>
         <a href="{% url 'planner:planner' %}" class="px-3 py-1.5 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.url_name == 'planner' %}bg-[var(--primary-100)] text-[var(--primary-700)]{% endif %}">我的課表</a>
         <a href="{% url 'graduation:dashboard' %}" class="px-3 py-1.5 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.namespace == 'graduation' %}bg-[var(--primary-100)] text-[var(--primary-700)]{% endif %}">畢業規劃</a>
         <a href="{% url 'planner:future' %}" class="px-3 py-1.5 rounded hover:bg-[var(--bg-subtle)] {% if request.resolver_match.url_name == 'future' %}bg-[var(--primary-100)] text-[var(--primary-700)]{% endif %}">未來預排</a>
@@ -24,6 +25,10 @@
         <span>
           {% if request.user.first_name %}{{ request.user.first_name }}{% else %}{{ request.user.username }}{% endif %}
         </span>
+        {% if not is_teacher %}
+          <a href="{% url 'core:notifications' %}"
+             class="px-2 py-1 rounded hover:bg-[var(--bg-subtle)] text-xs {% if request.resolver_match.url_name == 'notifications' %}bg-[var(--primary-100)] text-[var(--primary-700)]{% endif %}">通知</a>
+        {% endif %}
         <a href="{% url 'personalization:themes' %}"
            class="px-2 py-1 rounded hover:bg-[var(--bg-subtle)] text-xs">主題</a>
         <form action="{% url 'core:logout' %}" method="post" class="inline">
@@ -63,6 +68,9 @@
       {% endif %}
       <div class="border-t border-[var(--border)] my-1"></div>
       {% if request.user.is_authenticated %}
+        {% if not is_teacher %}
+          <a href="{% url 'core:notifications' %}" class="block px-3 py-2 rounded hover:bg-[var(--bg-subtle)] text-sm" style="color: var(--text-muted);">通知中心</a>
+        {% endif %}
         <a href="{% url 'personalization:themes' %}" class="block px-3 py-2 rounded hover:bg-[var(--bg-subtle)] text-sm" style="color: var(--text-muted);">主題設定</a>
         <form action="{% url 'core:logout' %}" method="post" class="block m-0">
           {% csrf_token %}

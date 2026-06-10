@@ -212,6 +212,8 @@
           <a href="{% url 'planner:planner' %}" class="btn btn-secondary btn-sm justify-start"><span id="qa-cal"></span><span class="ml-1.5">編輯課表</span></a>
           <a href="{% url 'planner:compare' %}" class="btn btn-secondary btn-sm justify-start"><span id="qa-layers"></span><span class="ml-1.5">比較方案</span></a>
           <a href="{% url 'graduation:dashboard' %}" class="btn btn-secondary btn-sm justify-start"><span id="qa-cap"></span><span class="ml-1.5">畢業</span></a>
+          <a href="{% url 'planner:simulate' %}" class="btn btn-secondary btn-sm justify-start"><span id="qa-bolt"></span><span class="ml-1.5">選課模擬</span></a>
+          <a href="{% url 'planner:my-schedules' %}" class="btn btn-secondary btn-sm justify-start"><span id="qa-save"></span><span class="ml-1.5">我的方案</span></a>
         </div>
       </section>
 
@@ -305,6 +307,8 @@
       ['qa-cal', 'cal'],
       ['qa-layers', 'layers'],
       ['qa-cap', 'cap'],
+      ['qa-bolt', 'bolt'],
+      ['qa-save', 'save'],
     ];
     mapping.forEach(function (pair) {
       var node = document.getElementById(pair[0]);

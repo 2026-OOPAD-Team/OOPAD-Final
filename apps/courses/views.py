@@ -8,7 +8,7 @@ from datetime import date
 
 from django.core.paginator import Paginator
 from django.core.serializers.json import DjangoJSONEncoder
-from django.db.models import Count, Q
+from django.db.models import Avg, Count, Q
 
 from apps.core import semester as current_semester
 from apps.core.models import (
@@ -26,7 +26,7 @@ from apps.planner.services import (
     empty_slots_for_student,
     slot_recommender_for_student,
 )
-from apps.reviews.models import ReviewRecord
+from apps.reviews.models import GradeDistributionRecord, ReviewRecord
 from domain.core.student import Student
 from domain.core.timeslot import TimeSlot
 from domain.search.filter_strategy import (
@@ -36,10 +36,8 @@ from domain.search.filter_strategy import (
     DayFilter,
     DepartmentFilter,
     FreeDayFilter,
-    GradeDistFilter,
     GradingSweetnessFilter,
     InstructorFilter,
-    MinRatingFilter,
     NLQueryCommand,
     PeriodRangeFilter,
     PeriodStartFilter,
@@ -140,7 +138,18 @@ def _rating_color(rating: float) -> str:
     return 'var(--danger-500)'
 
 
-def course_to_card_dict(course, *, capacity: int = 0, enrolled: int = 0) -> dict:
+def course_to_card_dict(
+    course,
+    *,
+    capacity: int = 0,
+    enrolled: int = 0,
+    a_plus_pct: float | None = None,
+    avg_workload: float | None = None,
+    avg_rating: float | None = None,
+    avg_teaching: float | None = None,
+    avg_content: float | None = None,
+    avg_grading: float | None = None,
+) -> dict:
     """Convert domain Course to card display format for search results.
 
     Args:
@@ -148,6 +157,17 @@ def course_to_card_dict(course, *, capacity: int = 0, enrolled: int = 0) -> dict
         capacity: Course capacity from CourseRecord. 0 means unknown.
         enrolled: Live enrollment count (PLANNED + ENROLLED rows). 0 means
             no current registrations.
+        a_plus_pct: Latest GradeDistributionRecord A+ rate for the course,
+            or None when no grade data exists. Falls back to the domain
+            ``get_grade_dist()`` hook (which currently always reports 0).
+        avg_workload: Mean review workload, or None when unreviewed. Only
+            consumed by the view-level workload filter today; accepted here
+            so the per-course stats dict can be splatted straight in.
+        avg_rating / avg_teaching / avg_content / avg_grading: real review
+            aggregates from ``_annotated_courses_with_stats``. The domain
+            ``get_avg_rating()`` is a 0.0 stub, so these are the only
+            source of non-zero card ratings; ``None`` renders as 0 (the
+            template shows an empty bar for unreviewed courses).
 
     Returns:
         Dictionary with all fields needed for template rendering.
@@ -158,14 +178,15 @@ def course_to_card_dict(course, *, capacity: int = 0, enrolled: int = 0) -> dict
         for slot in course.timeslots
     )
 
-    grade_dist = course.get_grade_dist()
-    a_plus_pct = int(grade_dist.a_plus_pct) if grade_dist else 0
+    if a_plus_pct is None:
+        grade_dist = course.get_grade_dist()
+        a_plus_pct = grade_dist.a_plus_pct if grade_dist else 0.0
+    a_plus_pct = int(a_plus_pct or 0)
 
-    # NOTE: get_avg_rating() returns 0.0 until Group E wires in a real rating
-    # service; the three breakdown columns will show identical values for now.
-    rating_teach = course.get_avg_rating()
-    rating_content = course.get_avg_rating()
-    rating_grade = course.get_avg_rating()
+    overall = round(avg_rating, 1) if avg_rating else 0.0
+    rating_teach = round(avg_teaching, 1) if avg_teaching else 0.0
+    rating_content = round(avg_content, 1) if avg_content else 0.0
+    rating_grade = round(avg_grading, 1) if avg_grading else 0.0
 
     rating_teach_pct = int((rating_teach / 5) * 100) if rating_teach else 0
     rating_content_pct = int((rating_content / 5) * 100) if rating_content else 0
@@ -178,7 +199,7 @@ def course_to_card_dict(course, *, capacity: int = 0, enrolled: int = 0) -> dict
         'credits': course.credits,
         'category': course.category_label(),
         'timeslots_display': slots_display,
-        'rating': course.get_avg_rating(),
+        'rating': overall,
         'a_plus_pct': a_plus_pct,
         'show_aplus_badge': a_plus_pct >= 30,
         'enrolled': enrolled,
@@ -196,10 +217,21 @@ def course_to_card_dict(course, *, capacity: int = 0, enrolled: int = 0) -> dict
 
 
 def _annotated_courses_with_stats():
-    """Return all CourseRecords with live enrollment count annotated.
+    """Return all CourseRecords with per-course display / filter stats.
 
-    Builds a {code: {capacity, enrolled}} dict alongside the domain course
-    list so cards can show real numbers instead of placeholders.
+    Builds a per-code stats dict alongside the domain course list so cards
+    can show real numbers and the view-level inclusive filters (A+ rate,
+    workload) have data to work with. Keys per course code:
+
+    - ``capacity`` / ``enrolled`` — int counters for the "12/50" corner.
+    - ``a_plus_pct`` — the latest ``GradeDistributionRecord.a_plus_rate``
+      for the course, or ``None`` when no grade data exists.
+    - ``avg_workload`` — mean ``ReviewRecord.workload`` over reviews that
+      scored the dimension (> 0), or ``None`` when none did.
+
+    The A+ / workload aggregates run as separate queries instead of extra
+    ``annotate`` joins so the enrollment ``Count`` isn't inflated by JOIN
+    row multiplication.
     """
     records = (
         CourseRecord.objects
@@ -215,8 +247,56 @@ def _annotated_courses_with_stats():
         )
     )
     domain_courses = [course_record_to_domain(r) for r in records]
+
+    # Latest grade-distribution row per course — ascending year order so
+    # later years overwrite earlier ones in the dict build.
+    aplus_by_id: dict[int, float] = {}
+    for course_id, a_plus_rate in (
+        GradeDistributionRecord.objects
+        .order_by("year")
+        .values_list("course_id", "a_plus_rate")
+    ):
+        aplus_by_id[course_id] = a_plus_rate
+
+    # Per-course review aggregates in one query. A ``0`` in any dimension
+    # means the reviewer skipped it, so each Avg carries its own ``> 0``
+    # filter; ``None`` means nobody scored that dimension and the
+    # inclusive filters / card renderer treat it as "unknown".
+    review_aggs: dict[int, dict] = {
+        row["course_id"]: row
+        for row in (
+            ReviewRecord.objects
+            .values("course_id")
+            .annotate(
+                avg_workload=Avg("workload", filter=Q(workload__gt=0)),
+                avg_rating=Avg("rating", filter=Q(rating__gt=0)),
+                avg_teaching=Avg(
+                    "teaching_quality", filter=Q(teaching_quality__gt=0),
+                ),
+                avg_content=Avg(
+                    "content_depth", filter=Q(content_depth__gt=0),
+                ),
+                avg_grading=Avg(
+                    "grading_sweetness", filter=Q(grading_sweetness__gt=0),
+                ),
+            )
+        )
+    }
+
     stats = {
-        r.code: {"capacity": r.capacity, "enrolled": r.live_enrolled}
+        r.code: {
+            "capacity": r.capacity,
+            "enrolled": r.live_enrolled,
+            "a_plus_pct": aplus_by_id.get(r.id),
+            "avg_workload": (review_aggs.get(r.id) or {}).get("avg_workload"),
+            # Real review aggregates — the domain ``get_avg_rating()`` is a
+            # 0.0 stub, so card displays / sorts / the rating chip all read
+            # from here instead. ``None`` = no review scored the dimension.
+            "avg_rating": (review_aggs.get(r.id) or {}).get("avg_rating"),
+            "avg_teaching": (review_aggs.get(r.id) or {}).get("avg_teaching"),
+            "avg_content": (review_aggs.get(r.id) or {}).get("avg_content"),
+            "avg_grading": (review_aggs.get(r.id) or {}).get("avg_grading"),
+        }
         for r in records
     }
     return domain_courses, stats
@@ -739,6 +819,20 @@ def _safe_int(value, default):
         return default
 
 
+def _safe_float(value, default):
+    """Return ``float(value)`` or ``default`` when conversion fails.
+
+    Float counterpart of :func:`_safe_int` for browser-originated
+    query-string parameters (``?min_rating=abc`` must not crash the
+    view). ``default`` may be ``None`` when the caller wants to
+    distinguish "valid number" from "non-numeric input".
+    """
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
 def _department_chip_dicts(selected: str | None) -> list[dict]:
     """Build the department chip row from live ``CourseOffering`` data.
 
@@ -840,20 +934,52 @@ def _filter_by_department(courses, target_department: str):
     return result
 
 
-def _filter_by_rating_inclusive(courses, min_rating: float):
-    """Inclusive rating filter — keep zero-rated (no-review) courses.
+def _filter_by_rating_inclusive(courses, min_rating: float, course_stats: dict):
+    """Inclusive rating filter — keep unreviewed courses.
 
-    Real ``CourseRecord.get_avg_rating()`` returns 0.0 for any course
-    that has no review yet (the rating service is not wired in). The
-    previous strict ``>= min_rating`` semantics filtered out every
-    course on the live catalog because nothing has a real rating. The
-    inclusive variant treats ``0.0`` as "unknown" and only excludes
-    courses that have been rated but average below the threshold.
+    Ratings come from the per-course review aggregates in
+    ``_annotated_courses_with_stats`` (the domain ``get_avg_rating()``
+    is a 0.0 stub, so reading it here made the chip a no-op: everything
+    looked "unrated" and passed). ``None`` = no review yet = unknown,
+    pass through; a real average must clear the threshold.
     """
     result = []
     for c in courses:
-        rating = c.get_avg_rating() or 0.0
-        if rating == 0.0 or rating >= min_rating:
+        rating = course_stats.get(c.code, {}).get("avg_rating")
+        if rating is None or rating >= min_rating:
+            result.append(c)
+    return result
+
+
+def _filter_by_aplus_inclusive(results, threshold: float, course_stats: dict):
+    """Inclusive A+-rate filter — keep courses without grade data.
+
+    Mirrors :func:`_filter_by_rating_inclusive`: most catalog rows have
+    no ``GradeDistributionRecord`` yet, so a strict ``>=`` cutoff (the
+    legacy ``GradeDistFilter`` strategy, which always read 0 from the
+    domain object anyway) emptied the result set. Courses with grade
+    data must clear the threshold; courses without any pass through.
+    """
+    result = []
+    for c in results:
+        a_plus = course_stats.get(c.code, {}).get("a_plus_pct")
+        if a_plus is None or a_plus >= threshold:
+            result.append(c)
+    return result
+
+
+def _filter_by_workload_inclusive(results, threshold: float, course_stats: dict):
+    """Inclusive workload filter — keep courses without review data.
+
+    ``avg_workload`` is the mean review workload (1..5) from
+    :func:`_annotated_courses_with_stats`; ``None`` means nobody has
+    scored the dimension yet, and those courses pass through rather
+    than being filtered into an empty page.
+    """
+    result = []
+    for c in results:
+        workload = course_stats.get(c.code, {}).get("avg_workload")
+        if workload is None or workload <= threshold:
             result.append(c)
     return result
 
@@ -907,14 +1033,23 @@ def _sort_results(courses, sort_key: str, stats: dict) -> list:
             key=lambda c: -stats.get(c.code, {}).get("enrolled", 0),
         )
     if sort_key == "aplus":
-        def _aplus(c):
-            dist = c.get_grade_dist()
-            return -(getattr(dist, "a_plus_pct", 0) or 0) if dist else 0
-        return sorted(courses, key=_aplus)
+        # The domain ``get_grade_dist()`` hook always reports 0 (no
+        # data injected at conversion), so read the real per-course
+        # A+ rate from the stats dict instead. Courses without grade
+        # data sort last.
+        return sorted(
+            courses,
+            key=lambda c: -(stats.get(c.code, {}).get("a_plus_pct") or 0),
+        )
     if sort_key == "code":
         return sorted(courses, key=lambda c: c.code or "")
-    # Default: rating descending.
-    return sorted(courses, key=lambda c: -(c.get_avg_rating() or 0.0))
+    # Default: rating descending — real review averages from the stats
+    # dict (the domain ``get_avg_rating()`` stub is always 0.0, which
+    # made this sort a no-op). Unreviewed courses sort last.
+    return sorted(
+        courses,
+        key=lambda c: -(stats.get(c.code, {}).get("avg_rating") or 0.0),
+    )
 
 
 class SearchView(BaseCourseView):
@@ -990,9 +1125,11 @@ class SearchView(BaseCourseView):
                         continue
 
         # STEP 4: Build strategies for the filters that work today.
-        # The legacy DepartmentFilter / RatingFilter strategies have
-        # known bugs (Bug 3 + Bug 4 of this PR) so we route those two
-        # filters around them and apply them at the view layer below.
+        # The legacy DepartmentFilter / RatingFilter / GradeDistFilter
+        # strategies have known bugs (wrong dept codes; strict cutoffs
+        # that empty the catalog because the domain objects carry no
+        # rating / grade data) so we route those filters around them
+        # and apply inclusive view-layer variants below.
         strategies = []
 
         if self.request.GET.get('no_conflict'):
@@ -1001,16 +1138,12 @@ class SearchView(BaseCourseView):
         if selected_slots:
             strategies.append(TimeSlotGridFilter())
 
-        if min_a_plus_pct:
-            strategies.append(GradeDistFilter())
-
         if selected_credits:
             strategies.append(CreditsFilter())
 
         # STEP 5: Build extras dict for SearchContext
         extras = {
             'selected_slots': selected_slots,
-            'min_a_plus_pct': float(min_a_plus_pct) if min_a_plus_pct else None,
             'credits': selected_credits,
         }
 
@@ -1027,22 +1160,33 @@ class SearchView(BaseCourseView):
         facade = SearchFacade(strategies=strategies)
         results = facade.search(course_pool, search_context)
 
-        # STEP 6: Department + rating filters live here, not in the
-        # strategy chain. ``DepartmentFilter`` only knows the legacy
-        # ``cs / math / general`` codes; real catalog data uses
-        # ``CSIE / 通識 / ...`` strings. ``RatingFilter`` would
-        # exclude every unrated course because the rating service
-        # isn't wired in yet.
+        # STEP 6: Department / rating / A+ / workload filters live here,
+        # not in the strategy chain. ``DepartmentFilter`` only knows the
+        # legacy ``cs / math / general`` codes; real catalog data uses
+        # ``CSIE / 通識 / ...`` strings. The rating / A+ / workload
+        # filters are inclusive-on-unknown because most catalog rows
+        # carry no review or grade data yet — a strict cutoff would
+        # return an empty page for every chip.
         if selected_department:
             results = _filter_by_department(results, selected_department)
 
-        if min_rating:
-            try:
-                threshold = float(min_rating)
-            except (TypeError, ValueError):
-                threshold = 0.0
-            if threshold > 0:
-                results = _filter_by_rating_inclusive(results, threshold)
+        rating_threshold = _safe_float(min_rating, 0.0) if min_rating else 0.0
+        if rating_threshold > 0:
+            results = _filter_by_rating_inclusive(
+                results, rating_threshold, course_stats,
+            )
+
+        aplus_threshold = _safe_float(min_a_plus_pct, None)
+        if aplus_threshold is not None and aplus_threshold > 0:
+            results = _filter_by_aplus_inclusive(
+                results, aplus_threshold, course_stats,
+            )
+
+        workload_threshold = _safe_float(max_workload, None)
+        if workload_threshold is not None:
+            results = _filter_by_workload_inclusive(
+                results, workload_threshold, course_stats,
+            )
 
         # STEP 6a: Sort the filtered list before pagination so the
         # ordering is stable across pages.
@@ -1103,10 +1247,15 @@ class SearchView(BaseCourseView):
             cls=DjangoJSONEncoder
         )
 
-        # Pass filter chips to template (for dynamic rendering)
-        min_rating_check = min_rating and float(min_rating) >= 4.0
-        min_aplus_check = min_a_plus_pct and float(min_a_plus_pct) >= 30
-        max_workload_check = max_workload and float(max_workload) <= 3.5
+        # Pass filter chips to template (for dynamic rendering).
+        # ``_safe_float`` with a None default so a non-numeric query
+        # param neither 500s nor lights up the chip.
+        min_rating_val = _safe_float(min_rating, None)
+        min_aplus_val = _safe_float(min_a_plus_pct, None)
+        max_workload_val = _safe_float(max_workload, None)
+        min_rating_check = min_rating_val is not None and min_rating_val >= 4.0
+        min_aplus_check = min_aplus_val is not None and min_aplus_val >= 30
+        max_workload_check = max_workload_val is not None and max_workload_val <= 3.5
 
         # Department chips — derived from live ``CourseOffering`` rows.
         # See ``_department_chip_dicts`` for the selection logic.
@@ -1328,6 +1477,8 @@ def _parsed_to_extras(parsed: ParsedQuery) -> dict:
         extras["min_rating"] = parsed.rating_min
     if parsed.a_plus_min is not None:
         extras["min_a_plus_pct"] = parsed.a_plus_min
+    if parsed.max_workload is not None:
+        extras["max_workload"] = parsed.max_workload
     if parsed.no_conflict:
         extras["no_conflict"] = True
     if parsed.instructor:
@@ -1337,6 +1488,85 @@ def _parsed_to_extras(parsed: ParsedQuery) -> dict:
     if parsed.keywords:
         extras["nl_keywords"] = parsed.keywords
     return extras
+
+
+_DAY_NAME: dict[int, str] = {
+    1: "週一", 2: "週二", 3: "週三", 4: "週四",
+    5: "週五", 6: "週六", 7: "週日",
+}
+
+# Internal parsed-filter key → user-facing Chinese chip label. Keys
+# missing from this map (e.g. ``department_logic``) are engine
+# internals and stay off the page entirely.
+_PARSED_FILTER_LABELS: dict[str, str] = {
+    "days": "上課日",
+    "free_days": "排除日",
+    "period_range": "節次",
+    "period_start": "節次",
+    "credits": "學分",
+    "rating_min": "評分下限",
+    "min_rating": "評分下限",  # legacy KeyBERT extras key
+    "a_plus_min": "A+ 率下限",
+    "min_a_plus_pct": "A+ 率下限",  # legacy KeyBERT extras key
+    "max_workload": "負擔上限",
+    "departments": "系所",
+    "instructor": "教師",
+    "subject_keywords": "科目關鍵字",
+    "grading_sweetness_min": "甜度下限",
+    "no_conflict": "不衝堂",
+    "keywords": "關鍵字",
+    "nl_keywords": "關鍵字",  # legacy KeyBERT extras key
+}
+
+
+def _format_parsed_filter_value(key: str, value) -> str:
+    """Render one parsed-filter value as plain Chinese text.
+
+    No Python repr leaks: tuples / lists are joined with the Chinese
+    enumeration comma, weekday ints become 週一..週日, and booleans
+    collapse to an empty string (the chip label alone reads naturally,
+    e.g. 不衝堂).
+    """
+    if key in ("days", "free_days"):
+        return "、".join(_DAY_NAME.get(d, f"週{d}") for d in value)
+    if key == "period_range":
+        start, end = value
+        if start == end:
+            return f"第 {_period_label(start)} 節"
+        return f"第 {_period_label(start)}–{_period_label(end)} 節"
+    if key == "period_start":
+        return f"第 {_period_label(value)} 節"
+    if key == "credits":
+        return f"{value} 學分"
+    if key in ("a_plus_min", "min_a_plus_pct"):
+        return f"{value:g}%"
+    if isinstance(value, bool):
+        return ""
+    if isinstance(value, (list, tuple)):
+        return "、".join(str(v) for v in value)
+    if isinstance(value, float):
+        return f"{value:g}"
+    return str(value)
+
+
+def _parsed_filters_display(parsed_filters: dict) -> list[dict]:
+    """Project the internal parsed-filter dict into human-readable chips.
+
+    The NL template used to dump the raw dict (English keys plus Python
+    repr like ``('程式',)``). Each known key maps to a Chinese label and
+    a plain-text value; unknown keys are dropped so engine internals
+    never reach the page. Returns ``[{"label": ..., "value": ...}]``.
+    """
+    chips: list[dict] = []
+    for key, value in parsed_filters.items():
+        label = _PARSED_FILTER_LABELS.get(key)
+        if label is None:
+            continue
+        chips.append({
+            "label": label,
+            "value": _format_parsed_filter_value(key, value),
+        })
+    return chips
 
 
 def _filter_by_departments_or(courses, departments: tuple[str, ...]):
@@ -1489,6 +1719,7 @@ class NLSearchView(BaseCourseView):
                 query=query,
                 all_courses=all_courses,
                 search_context=search_context,
+                course_stats=course_stats,
             )
             context['nl_source'] = nl_source_info.get('source', 'rule')
             context['nl_throttle_reason'] = nl_source_info.get('reason', '')
@@ -1514,6 +1745,7 @@ class NLSearchView(BaseCourseView):
         context['paginator'] = paginator
         context['page_querystring'] = query_params.urlencode()
         context['parsed_filters'] = parsed_filters
+        context['parsed_filters_display'] = _parsed_filters_display(parsed_filters)
         context['ml_search_enabled'] = _ml_search_enabled()
         context['nl_provider'] = _nl_provider()
         context['student'] = student_domain_obj
@@ -1526,6 +1758,7 @@ class NLSearchView(BaseCourseView):
         query: str,
         all_courses: list,
         search_context: SearchContext,
+        course_stats: dict | None = None,
     ) -> tuple[list, dict, dict]:
         """Run the rule + LLM dispatcher and apply the strategy chain.
 
@@ -1536,10 +1769,13 @@ class NLSearchView(BaseCourseView):
            so each filter strategy can pick up its key.
         4. Run the strategy chain (day, period range, credits,
            grading-sweetness, optional conflict).
-        5. Layer the dept and keyword filters at the view level — same
-           pattern as :class:`SearchView`, where we keep dept matching
-           in the view because the live ``CourseOffering.department``
-           strings don't fit the legacy strategy's static map.
+        5. Layer the dept / keyword / A+ / workload filters at the view
+           level — same pattern as :class:`SearchView`, where we keep
+           dept matching in the view because the live
+           ``CourseOffering.department`` strings don't fit the legacy
+           strategy's static map, and the A+ / workload thresholds need
+           the per-course stats dict (the domain objects carry no grade
+           or review data).
 
         Returns ``(results, parsed_filters, source_info)`` where
         ``source_info`` carries the path actually taken so the UI can
@@ -1603,8 +1839,6 @@ class NLSearchView(BaseCourseView):
             strategies.append(CreditsFilter())
         if parsed.grading_sweetness_min is not None:
             strategies.append(GradingSweetnessFilter())
-        if parsed.rating_min is not None:
-            strategies.append(MinRatingFilter())
         if parsed.instructor:
             strategies.append(InstructorFilter())
         if parsed.subject_keywords:
@@ -1620,6 +1854,27 @@ class NLSearchView(BaseCourseView):
         # canonical list and reuses the offering index.
         if parsed.departments:
             results = _filter_by_departments_or(results, parsed.departments)
+
+        # Rating / A+ rate / workload all filter at the view level,
+        # sharing the inclusive-on-unknown helpers with
+        # :class:`SearchView` so both entry points behave identically.
+        # (The domain MinRatingFilter strategy read the 0.0
+        # ``get_avg_rating()`` stub, so it never filtered anything;
+        # parsed ``a_plus_min`` / ``max_workload`` were silently
+        # dropped — no strategy consumed them.)
+        stats = course_stats or {}
+        if parsed.rating_min is not None:
+            results = _filter_by_rating_inclusive(
+                results, parsed.rating_min, stats,
+            )
+        if parsed.a_plus_min is not None:
+            results = _filter_by_aplus_inclusive(
+                results, parsed.a_plus_min, stats,
+            )
+        if parsed.max_workload is not None:
+            results = _filter_by_workload_inclusive(
+                results, parsed.max_workload, stats,
+            )
 
         # Leftover keywords feed a final fuzzy-match narrowing pass —
         # only when no structured filter at all matched. With a
@@ -1640,13 +1895,15 @@ class NLSearchView(BaseCourseView):
             "credits": parsed.credits,
             "rating_min": parsed.rating_min,
             "a_plus_min": parsed.a_plus_min,
+            "max_workload": parsed.max_workload,
             "no_conflict": parsed.no_conflict,
             "instructor": parsed.instructor,
             "subject_keywords": list(parsed.subject_keywords),
             "keywords": list(parsed.keywords),
         }
         # Strip empty / default entries so the template doesn't render
-        # noise. The view's existing template just dumps this dict.
+        # noise. ``get_context_data`` projects this dict through
+        # ``_parsed_filters_display`` before it reaches the page.
         parsed_filters = {
             k: v for k, v in parsed_filters.items()
             if v not in (None, [], (), False)

@@ -66,6 +66,32 @@
     updateSlotCount(count);
   }
 
+  function applyLiveFormState(url) {
+    // Chip / sort navigation rebuilds the URL from window.location, but
+    // the keyword box and the dragged grid cells only reach the server
+    // on form submit — without this merge a chip toggle would silently
+    // drop whatever the user typed or dragged since the last load.
+    // ``searchParams.set`` both URL-encodes and replaces any existing
+    // value, so no duplicate params are produced.
+    var qInput = document.getElementById('search-q-input');
+    if (qInput) {
+      var q = qInput.value.trim();
+      if (q) {
+        url.searchParams.set('q', q);
+      } else {
+        url.searchParams.delete('q');
+      }
+    }
+    var slotsInput = getInputElement('selected_slots_input');
+    if (slotsInput) {
+      if (slotsInput.value) {
+        url.searchParams.set('selected_slots', slotsInput.value);
+      } else {
+        url.searchParams.delete('selected_slots');
+      }
+    }
+  }
+
   function reloadWithParam(key, value) {
     var url = new URL(window.location.href);
     var current = url.searchParams.get(key);
@@ -76,6 +102,7 @@
     } else {
       url.searchParams.set(key, value);
     }
+    applyLiveFormState(url);
     // Always reset the paginator when filters change so the user lands
     // on page 1 of the new result set, not an empty out-of-range page.
     url.searchParams.delete('page');
@@ -126,6 +153,7 @@
         if (!value) return;
         var url = new URL(window.location.href);
         url.searchParams.set('sort', value);
+        applyLiveFormState(url);
         url.searchParams.delete('page');
         window.location.href = url.toString();
       });

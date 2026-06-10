@@ -7,15 +7,15 @@
 <div class="max-w-3xl mx-auto py-8 px-4">
   <h1 class="text-2xl font-bold mb-6">自然語言搜尋</h1>
   
-  <form method="GET" action="." class="mb-10">
+  <form method="GET" action="." class="mb-10" id="nl-search-form">
     <div class="relative">
-      <textarea 
-        name="q" 
-        class="nl-input shadow-sm w-full border rounded-lg p-4" 
+      <textarea
+        name="q"
+        class="nl-input shadow-sm w-full border rounded-lg p-4"
         placeholder="例如：週一第一節3學分且評價4以上的課"
         rows="3"
       >{{ query }}</textarea>
-      <button type="submit" class="absolute bottom-4 right-4 bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 transition-colors">
+      <button type="submit" id="nl-submit-btn" class="absolute bottom-4 right-4 bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 transition-colors disabled:opacity-60 disabled:cursor-not-allowed">
         搜尋
       </button>
     </div>
@@ -28,7 +28,7 @@
   </form>
 
 {% if query %}
-  {% if parsed_filters %}
+  {% if parsed_filters_display %}
     <div class="mb-6 p-4 bg-blue-50 rounded-lg border border-blue-100">
       <p class="text-xs font-bold text-blue-800 mb-2 uppercase tracking-wider">
         {% if nl_source == 'llm' %}
@@ -49,9 +49,9 @@
         {% endif %}
       </p>
       <div class="flex flex-wrap gap-2">
-        {% for key, val in parsed_filters.items %}
+        {% for chip in parsed_filters_display %}
           <span class="px-2 py-1 bg-white text-blue-700 border border-blue-200 rounded text-xs font-medium">
-            {{ key }}: <span class="text-blue-900">{{ val }}</span>
+            {{ chip.label }}{% if chip.value %}：<span class="text-blue-900">{{ chip.value }}</span>{% endif %}
           </span>
         {% endfor %}
       </div>
@@ -126,6 +126,25 @@
 </div>
 
 <script type="module">
+  // Submit-loading guard — the hybrid NL pipeline can take multiple
+  // seconds when the LLM path fires, so lock the form on submit to
+  // give feedback and prevent double-submits.
+  function lockSubmit() {
+    const btn = document.getElementById('nl-submit-btn');
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '解析中…';
+    }
+    document.querySelectorAll('.nl-prompt').forEach((b) => {
+      b.disabled = true;
+    });
+  }
+
+  const form = document.getElementById('nl-search-form');
+  if (form) {
+    form.addEventListener('submit', lockSubmit);
+  }
+
   /**
    * Encapsulated Search Controller
    * Fixes crbug/1173575 by using a module-based approach.
@@ -135,6 +154,9 @@
       const area = document.querySelector('textarea[name="q"]');
       if (area) {
         area.value = text;
+        // form.submit() bypasses the submit event, so apply the
+        // loading guard explicitly before firing.
+        lockSubmit();
         area.form.submit();
       }
     }
@@ -143,5 +165,21 @@
   // CRITICAL FIX: Explicitly expose the function to the global scope
   // so the HTML 'onclick' attributes can find it.
   window.setQuery = SearchController.setQuery;
+
+  // Fill the rating bars — same data-pct/data-color contract as
+  // search.html. Module scripts run after the DOM is parsed, so a
+  // direct call is safe here.
+  function initializeRatingBars() {
+    document.querySelectorAll('.rating-bar').forEach((bar) => {
+      const pct = bar.dataset.pct || '0';
+      const color = bar.dataset.color || 'var(--danger-500)';
+      const fill = bar.querySelector('.rating-fill');
+      if (fill) {
+        fill.style.width = pct + '%';
+        fill.style.background = color;
+      }
+    });
+  }
+  initializeRatingBars();
 </script>
 {% endblock %}
