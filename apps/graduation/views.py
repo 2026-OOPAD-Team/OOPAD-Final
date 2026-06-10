@@ -1,4 +1,4 @@
-from django.http import HttpResponseRedirect
+from django.http import HttpRequest, HttpResponseRedirect
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from django.utils.http import urlencode
@@ -335,6 +335,18 @@ class IdentityJoinView(MobileAwareView):  # UC-6 main-flow step 1
     the single join path for 學程. Redirects back to the dashboard with
     ``?joined=<name>`` for the confirmation banner.
     """
+
+    def get(
+        self,
+        request: HttpRequest,
+        *args: object,
+        **kwargs: object,
+    ) -> HttpResponseRedirect:
+        # This is a POST-only action URL with no template of its own. A GET
+        # lands here when a user opens the URL directly (bookmark, typed
+        # address, link prefetch), so redirect to the dashboard instead of
+        # falling through to TemplateView.get and crashing with a 500.
+        return HttpResponseRedirect(reverse("graduation:dashboard"))
 
     def post(self, request, *args, **kwargs):
         login_redirect = HttpResponseRedirect(

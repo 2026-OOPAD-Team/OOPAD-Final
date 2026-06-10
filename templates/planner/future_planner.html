@@ -3,13 +3,24 @@
 {% block title %}未來預排 · NTNU CourseHub{% endblock %}
 {% block extra_head %}
 <link rel="stylesheet" href="{% static 'css/future-planner.css' %}">
+<style>
+  /* Show the drag hint to mouse users and the tap hint to touch users. */
+  .hint-touch { display: none; }
+  @media (hover: none) and (pointer: coarse) {
+    .hint-mouse { display: none; }
+    .hint-touch { display: inline; }
+  }
+</style>
 {% endblock %}
 {% block content %}
 <div class="px-6 py-5" style="max-width: 1700px; margin: 0 auto;">
   <div class="flex items-baseline justify-between mb-1">
     <h1 class="text-[22px] font-bold tracking-tight">未來預排</h1>
   </div>
-  <p class="text-sm mb-4" style="color: var(--text-muted)">把每一門課拖到合適的學期；先修課以細線連接相依關係。</p>
+  <p class="text-sm mb-4" style="color: var(--text-muted)">
+    <span class="hint-mouse">把每一門課拖到合適的學期；先修課以細線連接相依關係。</span>
+    <span class="hint-touch">點選課程卡，再點選目標學期即可移動；先修課以細線連接相依關係。</span>
+  </p>
   {% if available is False %}
   <div class="app-card p-6 text-center" style="border: 1px dashed var(--border-strong);">
     <p class="text-[15px] font-semibold mb-2">請先登入以使用未來預排</p>

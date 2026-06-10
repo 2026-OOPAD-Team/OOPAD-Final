@@ -183,12 +183,18 @@
   }
 
   function rerender() {
+    // Every rerender replaces the chip nodes wholesale, so a pending
+    // tap selection would point at detached elements — drop it first.
+    clearTapSelection();
     renderColumns();
     renderTray();
     drawLines();
   }
 
   // ------- drag/drop ---------------------------------------------------
+  // HTML5 drag & drop covers mouse users; the tap-to-move section below
+  // covers touch screens (where dragstart/drop never fire). Both paths
+  // funnel into the same performMove() so state + autosave stay in sync.
 
   let dragState = null;
 
@@ -208,8 +214,20 @@
     } else {
       dragState = { code, from: 'tray' };
     }
+    // A real drag takes over: cancel any pending tap selection and flag
+    // the drag so the click some browsers synthesize right after the
+    // drag ends does not get misread as a tap-to-select.
+    clearTapSelection();
+    wasDragged = true;
     e.dataTransfer.effectAllowed = 'move';
     try { e.dataTransfer.setData('text/plain', code); } catch (_) { /* noop */ }
+  }
+
+  function onDragEnd() {
+    dragState = null;
+    // Re-arm tap handling on the next tick so the trailing click event
+    // (if the browser emits one) still sees wasDragged === true.
+    setTimeout(() => { wasDragged = false; }, 0);
   }
 
   function onDragOver(e) {
@@ -220,19 +238,22 @@
     e.dataTransfer.dropEffect = 'move';
   }
 
-  function applyMove(toTarget /* {kind:'semester', idx} | {kind:'tray'} */) {
-    if (!dragState) return;
-    const code = dragState.code;
+  // Shared by the drop handler and the tap-to-move handler.
+  // move:     {code, from: 'plan'|'tray', fromIdx?}
+  // toTarget: {kind:'semester', idx} | {kind:'tray'}
+  function performMove(move, toTarget) {
+    if (!move) return;
+    const code = move.code;
 
     // Pull from source.
     let course = null;
-    if (dragState.from === 'plan') {
-      const arr = state.plan[String(dragState.fromIdx)] || [];
+    if (move.from === 'plan') {
+      const arr = state.plan[String(move.fromIdx)] || [];
       const idx = arr.findIndex(c => c.code === code);
       if (idx >= 0) {
         course = arr.splice(idx, 1)[0];
       }
-    } else if (dragState.from === 'tray') {
+    } else if (move.from === 'tray') {
       const idx = state.recommendations.findIndex(c => c.code === code);
       if (idx >= 0) {
         // Re-shape the recommendation entry to a plan entry; both
@@ -248,17 +269,14 @@
         };
       }
     }
-    if (!course) {
-      dragState = null;
-      return;
-    }
+    if (!course) return;
 
     // Push to destination.
     if (toTarget.kind === 'semester') {
       const destIdx = String(toTarget.idx);
       if (!isEditableSemester(toTarget.idx)) {
         // Drop on read-only column = revert.
-        revertDragSource(course);
+        revertMoveSource(move, course);
       } else {
         state.plan[destIdx] = state.plan[destIdx] || [];
         // Guard against duplicate inside the same column (rare — only
@@ -267,7 +285,7 @@
         if (!state.plan[destIdx].some(c => c.code === course.code)) {
           state.plan[destIdx].push(course);
         } else {
-          revertDragSource(course);
+          revertMoveSource(move, course);
         }
       }
     } else if (toTarget.kind === 'tray') {
@@ -287,16 +305,15 @@
       });
     }
 
-    dragState = null;
     rerender();
     queueSave();
   }
 
-  function revertDragSource(course) {
+  function revertMoveSource(move, course) {
     // Used when the drop target was invalid; we already spliced the
     // course out of its source, so re-insert it.
-    if (dragState.from === 'plan') {
-      const idx = String(dragState.fromIdx);
+    if (move.from === 'plan') {
+      const idx = String(move.fromIdx);
       state.plan[idx] = state.plan[idx] || [];
       state.plan[idx].push(course);
     } else {
@@ -317,12 +334,105 @@
     const dropTarget = e.target.closest('[data-drop]');
     if (!dropTarget) return;
     e.preventDefault();
+    const move = dragState;
+    dragState = null;
     const kind = dropTarget.dataset.drop;
     if (kind === 'semester') {
-      applyMove({ kind: 'semester', idx: Number(dropTarget.dataset.idx) });
+      performMove(move, { kind: 'semester', idx: Number(dropTarget.dataset.idx) });
     } else if (kind === 'tray') {
-      applyMove({ kind: 'tray' });
+      performMove(move, { kind: 'tray' });
     }
+    // performMove() rerenders the canvas, detaching the drag source
+    // node; Chrome then fires dragend at the detached node, which never
+    // bubbles up to the document-level onDragEnd. Re-arm the flag here
+    // as well so a successful drop cannot leave wasDragged stuck true
+    // and eat the user's next click. The synthesized post-drag click
+    // (if the browser emits one) fires before this timeout runs, so
+    // the guard in onClick still swallows it.
+    setTimeout(() => { wasDragged = false; }, 0);
+  }
+
+  // ------- tap-to-move (touch fallback) ---------------------------------
+  // HTML5 drag & drop does not fire on touch screens at all, so we offer
+  // an equivalent two-tap flow: tap a course card to select it, then tap
+  // a semester column (or the recommendation tray) to move it there.
+  // Plain click events fire for both touch and mouse, so desktop users
+  // get this as a bonus without losing drag & drop.
+
+  let tapSelection = null; // {code, from: 'plan'|'tray', fromIdx?}
+  let wasDragged = false;  // true between dragstart and just after dragend
+
+  function clearTapSelection() {
+    tapSelection = null;
+    document.querySelectorAll('.course-chip.tap-selected')
+      .forEach(el => el.classList.remove('tap-selected'));
+    document.querySelectorAll('.tap-target')
+      .forEach(el => el.classList.remove('tap-target'));
+  }
+
+  function selectChip(chip, move) {
+    clearTapSelection();
+    tapSelection = move;
+    chip.classList.add('tap-selected');
+    // Highlight every valid destination so the second tap is obvious.
+    document.querySelectorAll('[data-drop="semester"]')
+      .forEach(el => el.classList.add('tap-target'));
+    if (move.from !== 'tray') {
+      const tray = document.getElementById('predictions');
+      if (tray) tray.classList.add('tap-target');
+    }
+  }
+
+  function handleTap(e) {
+    // 1) Tapping a movable course chip toggles / switches the selection.
+    const chip = e.target.closest('.course-chip');
+    if (chip && chip.dataset.code) {
+      const source = chip.dataset.source;
+      if (source === 'plan' && !isEditableSemester(Number(chip.dataset.sourceIdx))) {
+        return; // locked (past/current) chips cannot be picked up
+      }
+      const sameChip = tapSelection
+        && tapSelection.code === chip.dataset.code
+        && tapSelection.from === source
+        && (source !== 'plan' || String(tapSelection.fromIdx) === chip.dataset.sourceIdx);
+      if (sameChip) {
+        clearTapSelection();
+        return;
+      }
+      selectChip(chip, source === 'plan'
+        ? { code: chip.dataset.code, from: 'plan', fromIdx: chip.dataset.sourceIdx }
+        : { code: chip.dataset.code, from: 'tray' });
+      return;
+    }
+
+    // 2) With a chip selected, tapping a destination performs the move.
+    if (!tapSelection) return;
+    let dropTarget = e.target.closest('[data-drop]');
+    if (!dropTarget) {
+      // Be forgiving: a tap anywhere on a column (header included)
+      // counts as targeting that column's drop zone.
+      const col = e.target.closest('.term-col');
+      if (col) dropTarget = col.querySelector('[data-drop]');
+    }
+    if (dropTarget) {
+      const move = tapSelection;
+      clearTapSelection();
+      const kind = dropTarget.dataset.drop;
+      if (kind === 'semester') {
+        const idx = Number(dropTarget.dataset.idx);
+        if (move.from === 'plan' && Number(move.fromIdx) === idx) return; // no-op
+        performMove(move, { kind: 'semester', idx });
+      } else if (kind === 'tray' && move.from !== 'tray') {
+        performMove(move, { kind: 'tray' });
+      }
+      return;
+    }
+    // Tapping anywhere else cancels the pending selection.
+    clearTapSelection();
+  }
+
+  function onKeyDown(e) {
+    if (e.key === 'Escape' && tapSelection) clearTapSelection();
   }
 
   // ------- save (debounced) --------------------------------------------
@@ -535,8 +645,18 @@
   // ------- event delegation -------------------------------------------
 
   function onClick(e) {
+    if (wasDragged) {
+      // Click synthesized at the end of a drag — swallow it so it never
+      // doubles as a tap-to-select.
+      wasDragged = false;
+      return;
+    }
     const act = e.target.closest('[data-act]');
-    if (!act) return;
+    if (!act) {
+      // Not an action button/link — let the tap-to-move flow handle it.
+      handleTap(e);
+      return;
+    }
     const kind = act.dataset.act;
     const code = act.dataset.code;
     if (kind === 'remove' && code) {
@@ -570,6 +690,21 @@
       return;
     }
     if (kind === 'open' && code) {
+      // On touch screens the course name is the largest tap target on a
+      // chip, so a naive tap would constantly yank the user into a new
+      // tab instead of picking up the card. For coarse pointers route
+      // the tap into the selection flow when the chip is movable;
+      // hover-capable (mouse) users keep click-name-to-open. Locked
+      // (past/current) chips cannot be selected, so their name still
+      // opens the reviews page on touch too.
+      const chip = act.closest('.course-chip');
+      const movable = chip && chip.dataset.code
+        && (chip.dataset.source !== 'plan'
+          || isEditableSemester(Number(chip.dataset.sourceIdx)));
+      if (movable && window.matchMedia('(hover: none) and (pointer: coarse)').matches) {
+        handleTap(e);
+        return;
+      }
       window.open(`/reviews/${code}/`, '_blank');
     }
   }
@@ -578,7 +713,9 @@
     document.addEventListener('dragstart', onDragStart);
     document.addEventListener('dragover', onDragOver);
     document.addEventListener('drop', onDrop);
+    document.addEventListener('dragend', onDragEnd);
     document.addEventListener('click', onClick);
+    document.addEventListener('keydown', onKeyDown);
 
     // Make the recommendation tray a valid drop target.
     const tray = document.getElementById('predictions');

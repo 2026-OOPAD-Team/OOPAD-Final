@@ -1,32 +1,32 @@
 {% load static %}
-<nav id="mobile-tabbar" class="md:hidden" style="position: fixed; bottom: 0; left: 0; right: 0; height: 65px; background: var(--bg-elevated); border-top: 1px solid var(--border); display: grid; grid-template-columns: repeat({% if is_teacher %}4{% else %}5{% endif %}, 1fr); z-index: 50; padding-bottom: env(safe-area-inset-bottom);">
+<nav id="mobile-tabbar" class="mobile-tabbar {% if is_teacher %}mobile-tabbar--4{% else %}mobile-tabbar--5{% endif %}">
   {% if is_teacher %}
-    <a href="{% url 'teacher:dashboard' %}" id="t-dashboard" class="flex flex-col items-center justify-center gap-1 text-[10px]" style="color: {% if request.resolver_match.namespace == 'teacher' and request.resolver_match.url_name == 'dashboard' %}var(--primary-700); font-weight:600;{% else %}var(--text-muted){% endif %}">
+    <a href="{% url 'teacher:dashboard' %}" id="t-dashboard" class="mobile-tabbar__tab{% if request.resolver_match.namespace == 'teacher' and request.resolver_match.url_name == 'dashboard' %} is-active{% endif %}">
       <span class="mb-1"></span>儀表板
     </a>
-    <a href="{% url 'teacher:courses' %}" id="t-tcourses" class="flex flex-col items-center justify-center gap-1 text-[10px]" style="color: {% if request.resolver_match.namespace == 'teacher' and request.resolver_match.url_name == 'courses' %}var(--primary-700); font-weight:600;{% else %}var(--text-muted){% endif %}">
+    <a href="{% url 'teacher:courses' %}" id="t-tcourses" class="mobile-tabbar__tab{% if request.resolver_match.namespace == 'teacher' and request.resolver_match.url_name == 'courses' %} is-active{% endif %}">
       <span class="mb-1"></span>我的課程
     </a>
-    <a href="{% url 'reviews:feed' %}" id="t-reviews" class="flex flex-col items-center justify-center gap-1 text-[10px]" style="color: {% if request.resolver_match.namespace == 'reviews' %}var(--primary-700); font-weight:600;{% else %}var(--text-muted){% endif %}">
+    <a href="{% url 'reviews:feed' %}" id="t-reviews" class="mobile-tabbar__tab{% if request.resolver_match.namespace == 'reviews' %} is-active{% endif %}">
       <span class="mb-1"></span>評價
     </a>
-    <a href="{% url 'courses:search' %}" id="t-search" class="flex flex-col items-center justify-center gap-1 text-[10px]" style="color: {% if request.resolver_match.namespace == 'courses' %}var(--primary-700); font-weight:600;{% else %}var(--text-muted){% endif %}">
+    <a href="{% url 'courses:search' %}" id="t-search" class="mobile-tabbar__tab{% if request.resolver_match.namespace == 'courses' %} is-active{% endif %}">
       <span class="mb-1"></span>搜尋
     </a>
   {% else %}
-    <a href="{% url 'courses:search' %}" id="t-search" class="flex flex-col items-center justify-center gap-1 text-[10px]" style="color: {% if request.resolver_match.namespace == 'courses' %}var(--primary-700); font-weight:600;{% else %}var(--text-muted){% endif %}">
+    <a href="{% url 'courses:search' %}" id="t-search" class="mobile-tabbar__tab{% if request.resolver_match.namespace == 'courses' %} is-active{% endif %}">
       <span class="mb-1"></span>搜尋
     </a>
-    <a href="{% url 'planner:planner' %}" id="t-planner" class="flex flex-col items-center justify-center gap-1 text-[10px]" style="color: {% if request.resolver_match.namespace == 'planner' and request.resolver_match.url_name != 'future' %}var(--primary-700); font-weight:600;{% else %}var(--text-muted){% endif %}">
+    <a href="{% url 'planner:planner' %}" id="t-planner" class="mobile-tabbar__tab{% if request.resolver_match.namespace == 'planner' and request.resolver_match.url_name != 'future' %} is-active{% endif %}">
       <span class="mb-1"></span>我的課表
     </a>
-    <a href="{% url 'planner:future' %}" id="t-future" class="flex flex-col items-center justify-center gap-1 text-[10px]" style="color: {% if request.resolver_match.url_name == 'future' %}var(--primary-700); font-weight:600;{% else %}var(--text-muted){% endif %}">
+    <a href="{% url 'planner:future' %}" id="t-future" class="mobile-tabbar__tab{% if request.resolver_match.url_name == 'future' %} is-active{% endif %}">
       <span class="mb-1"></span>未來預排
     </a>
-    <a href="{% url 'reviews:feed' %}" id="t-reviews" class="flex flex-col items-center justify-center gap-1 text-[10px]" style="color: {% if request.resolver_match.namespace == 'reviews' %}var(--primary-700); font-weight:600;{% else %}var(--text-muted){% endif %}">
+    <a href="{% url 'reviews:feed' %}" id="t-reviews" class="mobile-tabbar__tab{% if request.resolver_match.namespace == 'reviews' %} is-active{% endif %}">
       <span class="mb-1"></span>評價
     </a>
-    <a href="{% url 'personalization:calendar' %}" id="t-set" class="flex flex-col items-center justify-center gap-1 text-[10px]" style="color: {% if request.resolver_match.namespace == 'personalization' %}var(--primary-700); font-weight:600;{% else %}var(--text-muted){% endif %}">
+    <a href="{% url 'personalization:calendar' %}" id="t-set" class="mobile-tabbar__tab{% if request.resolver_match.namespace == 'personalization' %} is-active{% endif %}">
       <span class="mb-1"></span>個人
     </a>
   {% endif %}

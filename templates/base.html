@@ -11,6 +11,7 @@
 <script src="https://cdn.tailwindcss.com"></script>
 <link rel="stylesheet" href="{% static 'css/tokens.css' %}"/>
 <link rel="stylesheet" href="{% static 'css/mobile.css' %}"/>
+<link rel="stylesheet" href="{% static 'css/tabbar.css' %}"/>
 <style>
   body { font-family: var(--font-sans); background: var(--bg); color: var(--text); }
 </style>
@@ -30,9 +31,7 @@
   {% block content %}{% endblock %}
 </main>
 
-<div class="md:hidden">
-  {% include "components/_mobile_tabbar.html" %}
-</div>
+{% include "components/_mobile_tabbar.html" %}
 
 <script src="{% static 'js/icons.js' %}"></script>
 {% block extra_scripts %}{% endblock %}

@@ -17,38 +17,40 @@
 @media (max-width: 767px) {
 
   /* ---- two-column "main + sidebar" layouts -> stack vertically ---- */
-  [style*="grid-template-columns: 1fr 280px"],
-  [style*="grid-template-columns: 1fr 320px"],
-  [style*="grid-template-columns: 1fr 360px"],
-  [style*="grid-template-columns: 1fr 380px"],
-  [style*="grid-template-columns: 280px 1fr"],
-  [style*="grid-template-columns: 320px 1fr"],
-  [style*="grid-template-columns: 360px 1fr"],
-  [style*="grid-template-columns: 380px 1fr"],
-  [style*="grid-template-columns: 460px 1fr"] {
+  /* Scoped to descendants of main so fixed chrome outside main
+     (e.g. the bottom tabbar) is never rewritten. */
+  main [style*="grid-template-columns: 1fr 280px"],
+  main [style*="grid-template-columns: 1fr 320px"],
+  main [style*="grid-template-columns: 1fr 360px"],
+  main [style*="grid-template-columns: 1fr 380px"],
+  main [style*="grid-template-columns: 280px 1fr"],
+  main [style*="grid-template-columns: 320px 1fr"],
+  main [style*="grid-template-columns: 360px 1fr"],
+  main [style*="grid-template-columns: 380px 1fr"],
+  main [style*="grid-template-columns: 460px 1fr"] {
     grid-template-columns: 1fr !important;
   }
 
   /* ---- high-column inline grids -> stack or wrap ---- */
-  [style*="grid-template-columns: repeat(8, 1fr)"],
-  [style*="grid-template-columns: repeat(7, 1fr)"],
-  [style*="grid-template-columns: repeat(5, 1fr)"],
-  [style*="grid-template-columns: repeat(3, 1fr)"] {
+  main [style*="grid-template-columns: repeat(8, 1fr)"],
+  main [style*="grid-template-columns: repeat(7, 1fr)"],
+  main [style*="grid-template-columns: repeat(5, 1fr)"],
+  main [style*="grid-template-columns: repeat(3, 1fr)"] {
     grid-template-columns: 1fr !important;
   }
-  [style*="grid-template-columns: repeat(6, 1fr)"],
-  [style*="grid-template-columns: repeat(4, 1fr)"] {
+  main [style*="grid-template-columns: repeat(6, 1fr)"],
+  main [style*="grid-template-columns: repeat(4, 1fr)"] {
     grid-template-columns: repeat(2, 1fr) !important;
   }
 
   /* ---- Tailwind grid-cols-N (no responsive prefix) ---- */
-  .grid.grid-cols-3:not([class*=":grid-cols-"]) {
+  main .grid.grid-cols-3:not([class*=":grid-cols-"]) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .grid.grid-cols-4:not([class*=":grid-cols-"]) {
+  main .grid.grid-cols-4:not([class*=":grid-cols-"]) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .grid.grid-cols-5:not([class*=":grid-cols-"]) {
+  main .grid.grid-cols-5:not([class*=":grid-cols-"]) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -56,8 +58,7 @@
   .row-grid,
   .term-row,
   .rank-row,
-  .course-row,
-  .rubric-row {
+  .course-row {
     min-width: 720px;
   }
   /* Wrap any element that contains a .row-grid / .term-row / etc.
@@ -70,12 +71,10 @@
   section .term-row,
   section .rank-row,
   section .course-row,
-  section .rubric-row,
   .app-card .row-grid,
   .app-card .term-row,
   .app-card .rank-row,
-  .app-card .course-row,
-  .app-card .rubric-row {
+  .app-card .course-row {
     /* row min-width handled above; the parent section / card
        needs overflow-x:auto */
   }
@@ -83,12 +82,10 @@
   section:has(.term-row),
   section:has(.rank-row),
   section:has(.course-row),
-  section:has(.rubric-row),
   .app-card:has(.row-grid),
   .app-card:has(.term-row),
   .app-card:has(.rank-row),
-  .app-card:has(.course-row),
-  .app-card:has(.rubric-row) {
+  .app-card:has(.course-row) {
     overflow-x: auto;
   }
 

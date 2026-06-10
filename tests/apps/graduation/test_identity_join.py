@@ -74,6 +74,15 @@ def test_join_anonymous_redirects_to_login(client):
     assert StudentIdentityRecord.objects.count() == 0
 
 
+def test_get_redirects_to_dashboard(client):
+    # A direct GET on the action URL must redirect, not 500: the view has
+    # no template, so TemplateView.get would crash without the redirect.
+    _student_logged_in(client)
+    response = client.get(reverse("graduation:identity-join"))
+    assert response.status_code == 302
+    assert response["Location"] == reverse("graduation:dashboard")
+
+
 def test_join_rejects_program_codes(client):
     # Programs join on the programs page; this endpoint must 404 for them.
     program = _program()

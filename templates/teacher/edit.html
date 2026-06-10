@@ -13,6 +13,13 @@
   .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px;}
   .save-bar { position: sticky; bottom: 0; background: var(--bg-elevated); border-top: 1px solid var(--border); padding: 12px 24px; display: flex; align-items: center; gap: 12px; z-index: 10;}
   .teacher-banner { background: linear-gradient(90deg, var(--accent-50), var(--bg-elevated)); border: 1px solid rgba(217,144,30,.3); padding: 10px 16px; border-radius: var(--radius); font-size: 12.5px;}
+  /* Timeslot-grid hint: mouse wording by default, touch wording on
+     coarse-pointer devices where right-click is unavailable. */
+  .hint-touch { display: none; }
+  @media (hover: none) and (pointer: coarse) {
+    .hint-mouse { display: none; }
+    .hint-touch { display: inline; }
+  }
 </style>
 {% endblock %}
 {% block content %}
@@ -116,7 +123,13 @@
       <!-- Section 2: TimeSlot Grid -->
       <div class="form-section">
         <h2 class="text-[15px] font-semibold mb-1">上課時間</h2>
-        <p class="text-[12px] mb-4" style="color: var(--text-muted)">點選 / 拖曳框格設定時段；右鍵清除單格、Shift + 右鍵清除全部。</p>
+        <div class="flex items-center justify-between gap-3 mb-4">
+          <p class="text-[12px]" style="color: var(--text-muted)">
+            <span class="hint-mouse">點選 / 拖曳框格設定時段；右鍵清除單格、Shift + 右鍵清除全部。</span>
+            <span class="hint-touch">點選格子設定時段 · 長按已選格子可清除</span>
+          </p>
+          <button type="button" class="btn btn-secondary btn-sm" id="ts-clear-all-btn" style="flex-shrink: 0;">清除全部</button>
+        </div>
         <div class="grid-2 items-start">
           <div>
             <div id="ts-mount"></div>
@@ -341,6 +354,16 @@ function refreshSummary() {
 }
 refreshSummary();
 setInterval(refreshSummary, 500);
+
+// 清除全部 button — touch-friendly stand-in for Shift+right-click.
+// Sync the summary right away instead of waiting for the 500ms poll.
+const tsClearAllBtn = document.getElementById('ts-clear-all-btn');
+if (tsClearAllBtn) {
+  tsClearAllBtn.addEventListener('click', () => {
+    grid.clearAll();
+    refreshSummary();
+  });
+}
 
 const applicableWeeksSelect = document.getElementById('applicable-weeks-select');
 const applicableWeeksInput = document.getElementById('applicable-weeks-input');

@@ -8,6 +8,10 @@
 //     readonly: false,                      // disables editing
 //     onChange: (selected) => {},
 //   })
+// Returns { setSelected, setExisting, setConflicts, getSelected, clearAll }.
+// Touch devices: long-press a selected cell clears it (right-click
+// equivalent); clearAll() backs a visible button where Shift+right-click
+// is unavailable.
 
 (function () {
   const DAYS = ['一', '二', '三', '四', '五'];
@@ -51,6 +55,15 @@
       cellW: opts.cellW || null,
     };
 
+    // Long-press bookkeeping lives at instance level (not inside
+    // attachEvents) because a long-press clear re-renders the grid:
+    // the synthetic contextmenu/click the browser fires afterwards may
+    // land on the NEW grid element, whose handlers must still know a
+    // long-press just happened so they can swallow those events.
+    const LONG_PRESS_MS = 600;
+    let longPressTimer = null;
+    let longPressFired = false;
+
     function getSelectedSet() {
       const set = new Set();
       state.selected.forEach(s => s.p.forEach(p => set.add(key(s.d, p))));
@@ -66,6 +79,13 @@
       });
       state.selected = Object.entries(byDay).map(([d, ps]) => ({ d: +d, p: ps }));
       if (opts.onChange) opts.onChange(state.selected);
+    }
+
+    // Clears every selected cell. Shared by Shift+right-click and the
+    // public API so templates can wire a touch-friendly button to it.
+    function clearAll() {
+      setFromSet(new Set());
+      render();
     }
 
     function render() {
@@ -180,6 +200,9 @@
 
       grid.addEventListener('mousedown', (e) => {
         if (e.button === 2) return; // right click handled separately
+        // Ignore the synthetic mousedown some browsers emit right
+        // after a long-press clear — it would re-select the cell.
+        if (longPressFired) { e.preventDefault(); return; }
         const cell = e.target.closest('.tsg-cell');
         if (!cell || !cell.dataset.d) return;
         if (cell.dataset.state === 'existing') return;
@@ -231,13 +254,24 @@
       // right-click clear / remove existing
       grid.addEventListener('contextmenu', (e) => {
         e.preventDefault();
+        // A long-press on mobile fires a synthetic contextmenu; the
+        // cell is already cleared, so swallow it here.
+        if (longPressFired) return;
+        // Android Chrome fires the native contextmenu at ~500ms, before
+        // our own long-press timer. Adopt the in-flight press: cancel
+        // the timer (no redundant second clear) and arm the ghost-click
+        // guards, then fall through to the single-clear below.
+        if (longPressTimer) {
+          clearTimeout(longPressTimer);
+          longPressTimer = null;
+          longPressFired = true;
+        }
         const cell = e.target.closest('.tsg-cell');
         if (!cell || !cell.dataset.d) return;
         const k = key(+cell.dataset.d, cell.dataset.p);
         // shift+right click clears all selections
         if (e.shiftKey) {
-          setFromSet(new Set());
-          render();
+          clearAll();
           return;
         }
         if (selectedSet.has(k)) {
@@ -246,6 +280,56 @@
           render();
         }
       });
+
+      // --- touch support ---
+      // Right-click is unreachable on touch devices, so a long-press
+      // (~600ms hold without moving) on a selected cell clears that
+      // single cell — same path as the contextmenu single-clear above.
+      // Quick taps keep flowing through the synthetic mouse events the
+      // browser already emits, so plain tap-to-toggle is unaffected.
+      grid.addEventListener('touchstart', (e) => {
+        longPressFired = false;
+        if (e.touches.length !== 1) return;
+        const cell = e.target.closest('.tsg-cell');
+        if (!cell || !cell.dataset.d) return;
+        const k = key(+cell.dataset.d, cell.dataset.p);
+        if (!selectedSet.has(k)) return; // only selected cells are clearable
+        longPressTimer = setTimeout(() => {
+          longPressTimer = null;
+          longPressFired = true;
+          selectedSet.delete(k);
+          setFromSet(selectedSet);
+          render();
+        }, LONG_PRESS_MS);
+      }, { passive: true });
+
+      // Any movement means scrolling/dragging, not a long-press.
+      grid.addEventListener('touchmove', () => {
+        if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
+      }, { passive: true });
+
+      ['touchend', 'touchcancel'].forEach((type) => {
+        grid.addEventListener(type, (e) => {
+          if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
+          if (longPressFired) {
+            // Block the synthetic mousedown/mouseup/click this touch
+            // would otherwise produce — the cell is already cleared.
+            if (e.cancelable) e.preventDefault();
+            // Fallback reset in case no synthetic click ever arrives.
+            setTimeout(() => { longPressFired = false; }, 700);
+          }
+        }, { passive: false });
+      });
+
+      // Capture-phase click guard: swallow the one synthetic click a
+      // long-press may still leave behind, then re-arm normal clicks.
+      grid.addEventListener('click', (e) => {
+        if (longPressFired) {
+          e.preventDefault();
+          e.stopPropagation();
+          longPressFired = false;
+        }
+      }, true);
 
       // keyboard toggle: Enter / Space flips a single cell, mirroring
       // the single-cell mousedown→mouseup path.
@@ -280,6 +364,9 @@
       setExisting: (ex) => { state.existing = ex; render(); },
       setConflicts: (cf) => { state.conflicts = cf; render(); },
       getSelected: () => state.selected,
+      // Touch-friendly clear-all (same path as Shift+right-click);
+      // fires onChange like any other edit.
+      clearAll: clearAll,
     };
   };
 })();

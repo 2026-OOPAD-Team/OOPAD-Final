@@ -15,6 +15,13 @@
     border-color: var(--primary-700); background: var(--primary-50);
     color: var(--primary-700); font-weight: 600;
   }
+  /* Timeslot-grid hint: mouse wording by default, touch wording on
+     coarse-pointer devices where right-click is unavailable. */
+  .hint-touch { display: none; }
+  @media (hover: none) and (pointer: coarse) {
+    .hint-mouse { display: none; }
+    .hint-touch { display: inline; }
+  }
 </style>
 {% endblock %}
 
@@ -57,7 +64,13 @@
             </p>
             <button type="button" class="btn btn-ghost btn-sm" id="clear-tsg-btn">清空</button>
           </div>
-          <p class="text-xs mb-3" style="color: var(--text-muted)">點擊或拖曳選範圍 · 右鍵單格清除 · Shift+右鍵全清</p>
+          <div class="flex items-center justify-between gap-2 mb-3">
+            <p class="text-xs" style="color: var(--text-muted)">
+              <span class="hint-mouse">點擊或拖曳選範圍 · 右鍵單格清除 · Shift+右鍵全清</span>
+              <span class="hint-touch">點選格子設定時段 · 長按已選格子可清除</span>
+            </p>
+            <button type="button" class="btn btn-secondary btn-sm" id="tsg-clear-all-btn" style="flex-shrink: 0;">清除全部</button>
+          </div>
           <div id="search-tsg"></div>
           <div class="flex items-center gap-3 mt-3 text-[11px]" style="color: var(--text-muted)">
             <span class="inline-flex items-center gap-1.5"><span style="width:10px;height:10px;background:var(--primary-100); border-radius:2px;"></span>已選</span>
@@ -388,6 +401,16 @@ const tsg = window.TimeSlotGrid({
 
 // Wire up clear + sort + chip behaviour through the shared module.
 window.SearchFilters.init({ grid: tsg });
+
+// 清除全部 button — touch-friendly stand-in for Shift+right-click.
+// clearAll() fires onChange, so SearchFilters re-syncs the hidden
+// selected_slots input and the live count by itself.
+const tsgClearAllBtn = document.getElementById('tsg-clear-all-btn');
+if (tsgClearAllBtn) {
+  tsgClearAllBtn.addEventListener('click', function () {
+    tsg.clearAll();
+  });
+}
 
 // ========================================================================
 // Initialize Rating Bars - Apply data attributes to actual styles
