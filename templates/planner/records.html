@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}修課紀錄 · NTNU CourseHub{% endblock %}
+{% block extra_head %}
+<style>
+  .rec-row { display: grid; grid-template-columns: 90px 110px 1fr 70px 120px 80px; gap: 12px; align-items: center; padding: 10px 14px; border-top: 1px solid var(--border); font-size: 13.5px; }
+  .rec-row:hover { background: var(--bg-hover); }
+  .rec-input { padding: 6px 9px; border-radius: var(--radius); border: 1.5px solid var(--border); background: var(--bg-elevated); color: var(--text); font-size: 13px; }
+  .rec-input:focus { outline: none; border-color: var(--primary-700); }
+</style>
+{% endblock %}
+{% block content %}
+<div class="max-w-[1100px] mx-auto px-6 py-6">
+  <div class="flex items-baseline justify-between mb-1">
+    <h1 class="text-[24px] font-bold tracking-tight">修課紀錄</h1>
+  </div>
+  <p class="text-sm mb-5" style="color: var(--text-muted)">
+    手動維護過往與目前的修課紀錄；「已完成」的紀錄會即時反映到畢業學分追蹤與可行性分析。匯入成績單 PDF 為後續規劃功能。
+  </p>
+
+  {% if not available %}
+    <div class="app-card p-6 text-center" style="border: 1px dashed var(--border-strong);">
+      <p class="text-[15px] font-semibold mb-2">請先登入以管理修課紀錄</p>
+      <div class="mt-4">
+        <a class="btn btn-primary btn-sm" href="{% url 'core:login' %}?next={{ request.path }}">前往登入</a>
+      </div>
+    </div>
+  {% else %}
+
+  {% if saved %}
+    <div class="app-card p-3 mb-4" style="background: var(--success-50, #ecfdf5); border-color: var(--success-500);">
+      <p class="text-[13px]" style="color: var(--success-700)">{{ saved }}</p>
+    </div>
+  {% endif %}
+  {% if error %}
+    <div class="app-card p-3 mb-4" style="background: var(--danger-50, #fef2f2); border-color: var(--danger-500);">
+      <p class="text-[13px]" style="color: var(--danger-700)">{{ error }}</p>
+    </div>
+  {% endif %}
+
+  <div class="app-card p-4 mb-5">
+    <p class="text-[14px] font-semibold mb-1">新增 / 更新紀錄</p>
+    <p class="text-[11.5px] mb-3" style="color: var(--text-muted)">
+      同一門課同一學期的紀錄會被更新而不是重複建立。目前學期為 {{ current_code }}。
+    </p>
+    <form method="post" action="{% url 'planner:records' %}" class="flex items-end gap-2 flex-wrap">
+      {% csrf_token %}
+      <label class="flex flex-col gap-1 text-[11.5px]" style="color: var(--text-muted)">
+        學期
+        <input class="rec-input" name="semester" placeholder="113-1" style="width: 90px;" required>
+      </label>
+      <label class="flex flex-col gap-1 text-[11.5px]" style="color: var(--text-muted)">
+        課程代碼
+        <input class="rec-input" name="course_code" placeholder="CSU0001" style="width: 130px;" required>
+      </label>
+      <label class="flex flex-col gap-1 text-[11.5px]" style="color: var(--text-muted)">
+        狀態
+        <select class="rec-input" name="status">
+          {% for value, label in status_choices %}
+            <option value="{{ value }}" {% if value == 'completed' %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <button type="submit" class="btn btn-primary btn-sm">儲存紀錄</button>
+    </form>
+  </div>
+
+  <div class="app-card overflow-hidden" style="padding: 0;">
+    <div style="display: grid; grid-template-columns: 90px 110px 1fr 70px 120px 80px; gap: 12px; padding: 10px 14px; background: var(--bg-subtle); font-size: 11px; color: var(--text-muted); letter-spacing: .04em; font-weight: 600;">
+      <div>學期</div>
+      <div>課號</div>
+      <div>課程</div>
+      <div class="text-right">學分</div>
+      <div>狀態</div>
+      <div class="text-right">操作</div>
+    </div>
+    {% for row in rows %}
+      <div class="rec-row">
+        <span class="font-mono text-xs" style="color: var(--text-muted)">{{ row.semester }}</span>
+        <span class="font-mono text-xs" style="color: var(--text-muted)">{{ row.course.code }}</span>
+        <span class="font-medium">{{ row.course.name }}</span>
+        <span class="text-right" style="font-variant-numeric: tabular-nums">{{ row.course.credits }}</span>
+        <span><span class="badge">{{ row.get_status_display }}</span></span>
+        <span class="text-right">
+          <form method="post" action="{% url 'planner:records' %}" class="inline m-0">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="delete">
+            <input type="hidden" name="record_id" value="{{ row.pk }}">
+            <button type="submit" class="btn btn-ghost btn-sm" style="color: var(--danger-600)">刪除</button>
+          </form>
+        </span>
+      </div>
+    {% empty %}
+      <div class="p-6 text-center">
+        <p class="text-sm" style="color: var(--text-muted)">還沒有任何修課紀錄，用上方表單新增第一筆。</p>
+      </div>
+    {% endfor %}
+  </div>
+
+  {% endif %}
+</div>
+{% endblock %}
