@@ -26,18 +26,28 @@ class SlotRecommender:
     def recommend(
         self, student: Student | None, empty_slots: list[TimeSlot]
     ) -> list[BaseCourse]:
-        """Return courses whose timeslots overlap any of the given empty slots.
+        """Return courses whose EVERY meeting fits inside the empty slots.
 
-        Courses are sorted by get_avg_rating() descending.  No GraduationTracker
-        dependency — filtering is purely based on slot overlap and rating.
+        A course qualifies only when all of its timeslots land on free
+        periods — i.e. it can be added without any conflict. The previous
+        any-slot-overlaps semantics also surfaced half-conflicting
+        courses (one meeting free, another clashing with the schedule),
+        which defeated the point of an empty-slot recommendation.
+
+        Courses are sorted by ``get_avg_rating()`` descending. NOTE: for
+        catalog-backed courses that hook is a 0.0 stub, so callers that
+        want a real ranking must re-rank with review aggregates (see
+        ``EmptySlotsView``); the sort here only matters for domain
+        subclasses that override the hook.
 
         Args:
-            student: The student requesting recommendations (reserved for future
-                identity-aware filtering; currently unused).
+            student: The student requesting recommendations (reserved for
+                future identity-aware filtering; currently unused).
             empty_slots: List of TimeSlots the student has free.
 
         Returns:
-            Filtered and sorted list of BaseCourse objects, or [] if no catalog.
+            Filtered and sorted list of BaseCourse objects, or [] if no
+            catalog.
 
         Owner: 黃以謙
         """
@@ -47,10 +57,12 @@ class SlotRecommender:
         matches = [
             course
             for course in self._course_catalog
-            if any(
-                course_slot.overlaps(empty_slot)
+            if course.timeslots and all(
+                any(
+                    course_slot.overlaps(empty_slot)
+                    for empty_slot in empty_slots
+                )
                 for course_slot in course.timeslots
-                for empty_slot in empty_slots
             )
         ]
         return sorted(matches, key=lambda c: c.get_avg_rating(), reverse=True)

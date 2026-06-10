@@ -292,19 +292,54 @@ def test_edit_view_with_no_student_returns_unavailable_payload(client) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_empty_slots_view_returns_recommendations(client) -> None:
-    _seed_student_with_courses()
-    teacher = TeacherRecord.objects.first()
-    # Course in an empty slot for the student (Wed period 5 is unused).
-    CourseRecord.objects.create(
-        code="MATH1010",
-        name="線性代數",
-        credits=3,
-        teacher=teacher,
-        category="required",
-        timeslots=[{"day": 3, "period": 5}],
-        capacity=40,
+def _join_structure_with_courses(student, courses: list[tuple[str, bool]]):
+    """Attach a 課程架構-style identity linking ``courses`` (code, required)."""
+    from apps.graduation.models import (
+        GraduationRequirementRecord,
+        RequirementCourseRecord,
+        RequirementRuleRecord,
+        StudentIdentityRecord,
     )
+    requirement = GraduationRequirementRecord.objects.create(
+        identity_type=GraduationRequirementRecord.IdentityType.MAJOR,
+        code="SU47-U1-115", name="資訊工程學系課程架構(115)",
+        academic_year=115, total_required_credits=128,
+    )
+    rule = RequirementRuleRecord.objects.create(
+        requirement=requirement, name="系必修課程",
+        code_prefix="CSU", min_credits=15,
+    )
+    StudentIdentityRecord.objects.create(student=student, requirement=requirement)
+    for code, is_required in courses:
+        RequirementCourseRecord.objects.create(
+            rule=rule,
+            course=CourseRecord.objects.get(code=code),
+            is_required=is_required,
+        )
+
+
+def test_empty_slots_view_recommends_from_identity_links_and_ge(client) -> None:
+    """UC-10 candidates come from the joined identities' 課程架構 links
+    (required gaps first) plus GE filler — not a full-catalog scan."""
+    student = _seed_student_with_courses()
+    teacher = TeacherRecord.objects.first()
+    # Identity-linked required course fitting a free slot (Wed 5).
+    CourseRecord.objects.create(
+        code="CSU0029", name="計算機結構", credits=3, teacher=teacher,
+        category="required", timeslots=[{"day": 3, "period": 5}], capacity=40,
+    )
+    # GE filler fitting a free slot.
+    CourseRecord.objects.create(
+        code="01UG003", name="西洋古典音樂", credits=2, teacher=teacher,
+        category="ge", timeslots=[{"day": 4, "period": 8}], capacity=60,
+    )
+    # Unlinked, non-GE course in a free slot — must NOT appear.
+    CourseRecord.objects.create(
+        code="MATH1010", name="線性代數", credits=3, teacher=teacher,
+        category="required", timeslots=[{"day": 3, "period": 6}], capacity=40,
+    )
+    _join_structure_with_courses(student, [("CSU0029", True)])
+
     response = client.get("/planner/empty-slots/")
     assert response.status_code == 200
     payload = json.loads(response.context["empty_slots_payload"])
@@ -314,7 +349,46 @@ def test_empty_slots_view_returns_recommendations(client) -> None:
     # which dropped UC-10 recommendations for the afternoon/evening.
     assert response.context["empty_slot_count"] == 72
     rec_codes = [r["code"] for r in response.context["recommendations"]]
-    assert "MATH1010" in rec_codes
+    # Identity required gap ranks before the GE filler.
+    assert rec_codes.index("CSU0029") < rec_codes.index("01UG003")
+    assert "MATH1010" not in rec_codes
+
+
+def test_empty_slots_view_excludes_half_conflicting_courses(client) -> None:
+    """A linked course with one meeting on an occupied period would
+    conflict with the schedule — it must not be recommended."""
+    student = _seed_student_with_courses()
+    teacher = TeacherRecord.objects.first()
+    # Mon 3 is occupied by 資料結構 (CSIE2110); Wed 5 is free. One
+    # meeting clashes → the whole course is out.
+    CourseRecord.objects.create(
+        code="CSU0033", name="作業系統", credits=3, teacher=teacher,
+        category="required",
+        timeslots=[{"day": 1, "period": 3}, {"day": 3, "period": 5}],
+        capacity=40,
+    )
+    _join_structure_with_courses(student, [("CSU0033", True)])
+    response = client.get("/planner/empty-slots/")
+    rec_codes = [r["code"] for r in response.context["recommendations"]]
+    assert "CSU0033" not in rec_codes
+
+
+def test_empty_slots_view_excludes_taken_courses(client) -> None:
+    from apps.core.models import StudentCourseEnrollmentRecord
+
+    student = _seed_student_with_courses()
+    teacher = TeacherRecord.objects.first()
+    ge = CourseRecord.objects.create(
+        code="01UG004", name="音樂鑑賞", credits=2, teacher=teacher,
+        category="ge", timeslots=[{"day": 2, "period": 8}], capacity=60,
+    )
+    StudentCourseEnrollmentRecord.objects.create(
+        student=student, course=ge, semester="113-2",
+        status=StudentCourseEnrollmentRecord.Status.COMPLETED,
+    )
+    response = client.get("/planner/empty-slots/")
+    rec_codes = [r["code"] for r in response.context["recommendations"]]
+    assert "01UG004" not in rec_codes
 
 
 def test_empty_slots_view_with_no_student_returns_unavailable_payload(client) -> None:
@@ -357,18 +431,19 @@ def test_empty_slots_recommendations_carry_reason_string(client) -> None:
     user can tell whether the card is a graduation lever, a sweet
     elective, or just an empty-slot fit. Required courses get the
     "主修必修" tag; high-A+ electives get the "歷史 A+ 率高" tag."""
-    _seed_student_with_courses()
+    student = _seed_student_with_courses()
     teacher = TeacherRecord.objects.first()
-    # Course in an empty slot AND tagged required → expect "主修必修".
+    # Identity-linked required course in an empty slot → expect "主修必修".
     CourseRecord.objects.create(
-        code="MATH1010",
-        name="線性代數",
+        code="CSU0029",
+        name="計算機結構",
         credits=3,
         teacher=teacher,
         category="required",
         timeslots=[{"day": 3, "period": 5}],
         capacity=40,
     )
+    _join_structure_with_courses(student, [("CSU0029", True)])
 
     response = client.get("/planner/empty-slots/")
     assert response.status_code == 200
