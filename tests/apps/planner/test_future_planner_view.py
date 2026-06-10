@@ -104,7 +104,7 @@ class TestFuturePlannerView:
                 f"recommendation {chip.get('code')} missing reason"
             )
             assert chip["reason"] in {
-                "補畢業必修缺額", "本系必修", "本系選修",
+                "補畢業必修缺額", "課程架構選修", "本系必修", "本系選修",
             }
 
     def test_unrelated_departments_are_not_recommended(self, client):
@@ -159,3 +159,83 @@ class TestFuturePlannerView:
         assert predictions[0]["code"] == "CSIE9999"
         assert predictions[0]["reason"] == "補畢業必修缺額"
         assert predictions[0]["is_required"] is True
+
+    def _seed_identity_with_required(self, count: int) -> list[str]:
+        """Create one joined identity whose rules require ``count`` courses."""
+        from apps.graduation.models import (
+            GraduationRequirementRecord,
+            RequirementCourseRecord,
+            RequirementRuleRecord,
+            StudentIdentityRecord,
+        )
+        requirement = GraduationRequirementRecord.objects.create(
+            identity_type=GraduationRequirementRecord.IdentityType.MAJOR,
+            code="CSIE-MAJOR-T", name="資工主修", academic_year=113,
+            total_required_credits=128,
+        )
+        rule = RequirementRuleRecord.objects.create(
+            requirement=requirement, name="系必修",
+            code_prefix="GAP", min_credits=30,
+        )
+        codes = []
+        for i in range(1, count + 1):
+            course = CourseRecord.objects.create(
+                code=f"GAP{i:04d}", name=f"必修缺額{i}", credits=3,
+                category="required", teacher=self.teacher,
+            )
+            RequirementCourseRecord.objects.create(
+                rule=rule, course=course, is_required=True,
+            )
+            codes.append(course.code)
+        StudentIdentityRecord.objects.create(
+            student=self.student, requirement=requirement,
+        )
+        return codes
+
+    def test_saved_plan_does_not_starve_the_tray(self, client):
+        """Tester report: placing all 8 chips and saving left the tray
+        empty forever. The pool must exclude saved-draft codes BEFORE
+        the 8-chip cap so the tray refills with fresh candidates."""
+        from apps.planner.models import FuturePlanRecord
+        codes = self._seed_identity_with_required(10)
+        # grade=2 → editable columns are 4..7; park 8 chips in one.
+        FuturePlanRecord.objects.create(
+            student=self.student, plan={"4": codes[:8]},
+        )
+        response = client.get(self.url)
+        payload = json.loads(response.context["planner_payload"])
+        predicted = [p["code"] for p in payload["predictions"]]
+        assert codes[8] in predicted and codes[9] in predicted
+        assert not set(codes[:8]) & set(predicted)
+
+    def test_elective_links_backfill_with_their_own_reason(self, client):
+        """課程架構-linked electives fill the tray after required gaps
+        and carry the 課程架構選修 reason chip subtitle."""
+        from apps.graduation.models import (
+            RequirementCourseRecord,
+            RequirementRuleRecord,
+            StudentIdentityRecord,
+        )
+        self._seed_identity_with_required(2)
+        identity = StudentIdentityRecord.objects.get(student=self.student)
+        elective_rule = RequirementRuleRecord.objects.create(
+            requirement=identity.requirement, name="系選修",
+            code_prefix="ELEC", min_credits=10,
+        )
+        elective = CourseRecord.objects.create(
+            code="ELEC0001", name="架構選修", credits=3,
+            category="elective", teacher=self.teacher,
+        )
+        RequirementCourseRecord.objects.create(
+            rule=elective_rule, course=elective, is_required=False,
+        )
+        response = client.get(self.url)
+        payload = json.loads(response.context["planner_payload"])
+        by_code = {p["code"]: p for p in payload["predictions"]}
+        assert "ELEC0001" in by_code
+        assert by_code["ELEC0001"]["reason"] == "課程架構選修"
+
+    def test_payload_carries_search_url(self, client):
+        response = client.get(self.url)
+        payload = json.loads(response.context["planner_payload"])
+        assert payload["search_url"] == reverse("planner:future-search")

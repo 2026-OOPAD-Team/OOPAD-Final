@@ -4,6 +4,9 @@
 // student drag recommendation chips into editable semester columns,
 // debounces an autosave to /planner/future/save/, and surfaces
 // prerequisite violations as red borders on offending course chips.
+// A debounced catalog search (/planner/future/search/) feeds extra
+// courses into the tray so the plan is not limited to the 8
+// curriculum-derived recommendations.
 //
 // State shape (kept in memory only):
 //
@@ -49,8 +52,13 @@
       prereqs: p.prereqs || [],
     })),
     saveUrl: payload.save_url || '/planner/future/save/',
+    searchUrl: payload.search_url || '/planner/future/search/',
     available: payload.available !== false,
   };
+
+  // Catalog search results (raw rows from /planner/future/search/).
+  // Kept outside `state` because they are transient UI, not plan data.
+  let searchResults = [];
 
   // Seed plan from server snapshot. Server emits { "0": [{code,...}], ... }
   // already including past/current real enrollment + any saved future
@@ -189,7 +197,109 @@
     clearTapSelection();
     renderColumns();
     renderTray();
+    renderSearchResults();
     drawLines();
+  }
+
+  // ------- catalog search -----------------------------------------------
+  // The tray only ever holds up to 8 curriculum-derived chips, so the
+  // search box lets the student pull ANY catalog course into the tray;
+  // from there the normal drag / tap-to-move flow applies.
+
+  let searchTimer = null;
+  let searchSeq = 0;
+
+  function knownCodes() {
+    const set = new Set();
+    Object.values(state.plan).forEach(list => list.forEach(c => set.add(c.code)));
+    state.recommendations.forEach(c => set.add(c.code));
+    return set;
+  }
+
+  function setSearchStatus(text, isError) {
+    const el = document.getElementById('future-search-status');
+    if (!el) return;
+    el.textContent = text || '';
+    el.style.color = isError ? 'var(--danger-500, #ef4444)' : 'var(--text-muted)';
+  }
+
+  function renderSearchResults() {
+    const box = document.getElementById('future-search-results');
+    if (!box) return;
+    if (!searchResults.length) {
+      box.style.display = 'none';
+      box.innerHTML = '';
+      return;
+    }
+    const placed = knownCodes();
+    box.style.display = 'flex';
+    box.innerHTML = searchResults.map(r => {
+      const inPlan = placed.has(r.code);
+      const button = inPlan
+        ? '<span class="text-[11px]" style="color: var(--text-soft); white-space: nowrap;">已在計畫或托盤</span>'
+        : `<button type="button" class="btn btn-secondary btn-sm" data-act="search-add" data-code="${escapeHtml(r.code)}">加入托盤</button>`;
+      const teacher = r.teacher ? ` · ${escapeHtml(r.teacher)}` : '';
+      return `<div class="flex items-center justify-between gap-3 px-3 py-2 rounded-lg" style="background: var(--bg-elevated); border: 1px solid var(--border);">
+        <div class="min-w-0">
+          <span class="font-medium text-[13px]" title="${escapeHtml(r.annotation || r.name)}">${escapeHtml(r.name)}</span>
+          <span class="text-[11px]" style="color: var(--text-muted); font-family: var(--font-mono);"> ${escapeHtml(r.code)}</span>
+          <div class="text-[11px]" style="color: var(--text-soft);">${escapeHtml(r.category || '')} · ${r.credits || 0} 學分${teacher}</div>
+        </div>
+        ${button}
+      </div>`;
+    }).join('');
+  }
+
+  function runSearch(q) {
+    const seq = ++searchSeq;
+    setSearchStatus('搜尋中…');
+    fetch(`${state.searchUrl}?q=${encodeURIComponent(q)}`, { credentials: 'same-origin' })
+      .then(resp => resp.json())
+      .then(data => {
+        if (seq !== searchSeq) return; // stale response, a newer query is out
+        searchResults = (data && data.results) || [];
+        renderSearchResults();
+        setSearchStatus(searchResults.length ? `${searchResults.length} 筆結果` : '沒有符合的課程');
+      })
+      .catch(() => {
+        if (seq !== searchSeq) return;
+        setSearchStatus('搜尋失敗，請稍後再試', true);
+      });
+  }
+
+  function onSearchInput(e) {
+    const q = e.target.value.trim();
+    clearTimeout(searchTimer);
+    if (!q) {
+      searchSeq += 1; // invalidate any in-flight response
+      searchResults = [];
+      renderSearchResults();
+      setSearchStatus('');
+      return;
+    }
+    searchTimer = setTimeout(() => runSearch(q), 300);
+  }
+
+  function addSearchResultToTray(code) {
+    const row = searchResults.find(r => r.code === code);
+    if (!row) return;
+    if (knownCodes().has(code)) {
+      showToast('這門課已經在計畫或托盤中', 'info');
+      renderSearchResults();
+      return;
+    }
+    state.recommendations.push({
+      code: row.code,
+      name: row.name,
+      annotation: row.annotation || '',
+      credits: row.credits || 0,
+      category: row.category || '',
+      reason: '搜尋加入',
+      is_required: false,
+      prereqs: row.prereqs || [],
+    });
+    rerender();
+    showToast(`已將 ${row.name} 加入托盤，拖曳或點選即可排入學期`, 'ok');
   }
 
   // ------- drag/drop ---------------------------------------------------
@@ -690,6 +800,11 @@
     }
     const kind = act.dataset.act;
     const code = act.dataset.code;
+    if (kind === 'search-add' && code) {
+      e.stopPropagation();
+      addSearchResultToTray(code);
+      return;
+    }
     if (kind === 'remove' && code) {
       e.stopPropagation();
       // Find the placed course and send it back to the tray.
@@ -752,6 +867,12 @@
     const tray = document.getElementById('predictions');
     if (tray) {
       tray.setAttribute('data-drop', 'tray');
+    }
+
+    // Catalog search box feeding the tray.
+    const searchInput = document.getElementById('future-search-input');
+    if (searchInput) {
+      searchInput.addEventListener('input', onSearchInput);
     }
     window.addEventListener('resize', () => requestAnimationFrame(drawLines));
   }

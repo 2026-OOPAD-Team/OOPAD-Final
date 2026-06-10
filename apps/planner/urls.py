@@ -15,6 +15,11 @@ urlpatterns = [
         name="future-save",
     ),
     path(
+        "future/search/",
+        views.FutureCourseSearchView.as_view(),
+        name="future-search",
+    ),
+    path(
         "versions/save/",
         views.VersionSaveView.as_view(),
         name="version-save",

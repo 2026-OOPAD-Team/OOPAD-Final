@@ -97,8 +97,19 @@
       <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4"></path><path d="M12 18v4"></path><path d="M4.93 4.93l2.83 2.83"></path><path d="M16.24 16.24l2.83 2.83"></path><path d="M2 12h4"></path><path d="M18 12h4"></path><path d="M4.93 19.07l2.83-2.83"></path><path d="M16.24 7.76l2.83-2.83"></path></svg>
       推薦預排課程
     </h3>
-    <p class="text-xs text-[var(--text-muted)] mt-1">這些是系統為您推薦的未來課程，可以拖曳到上方的學期中。</p>
+    <p class="text-xs text-[var(--text-muted)] mt-1">
+      <span class="hint-mouse">這些是系統依你的課程架構推薦的課程，可以拖曳到上方的學期中。</span>
+      <span class="hint-touch">這些是系統依你的課程架構推薦的課程，點選後再點目標學期即可排入。</span>
+      也可以用下方搜尋把任何課程加進托盤。
+    </p>
   </div>
+  <div class="mb-2 flex items-center gap-2 flex-wrap">
+    <input id="future-search-input" type="search" autocomplete="off"
+           placeholder="搜尋課號 / 課名 / 教師，加入課程"
+           style="flex: 0 1 360px; min-width: 220px; padding: 7px 12px; border-radius: var(--radius); border: 1.5px solid var(--border); background: var(--bg-elevated); color: var(--text); font-size: 13px;">
+    <span id="future-search-status" class="text-[11px]" style="color: var(--text-muted);"></span>
+  </div>
+  <div id="future-search-results" class="flex flex-col gap-1.5 mb-3" style="display: none;"></div>
   <div id="predictions" class="flex flex-wrap gap-2.5 p-4 bg-[var(--bg-subtle)] rounded-lg border border-[var(--border)]"></div>
   {% endif %}
 
