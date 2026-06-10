@@ -46,6 +46,11 @@ function _isConflict(a, b) {
   return false;
 }
 
+function _getCookie(name) {
+  const match = document.cookie.match(new RegExp('(^|; )' + name + '=([^;]+)'));
+  return match ? decodeURIComponent(match[2]) : null;
+}
+
 // ─── Schedule Grid (renders ``slots: [{d, p:[...]}]`` shape) ────────
 function ScheduleGrid({
   courses,
@@ -165,6 +170,34 @@ function PlannerApp() {
 
   const [addedCodes, setAddedCodes] = useState(payload.enrolled_codes || []);
   const [poolGroups, setPoolGroups] = useState(payload.candidate_buckets || []);
+  // UC-3 step 4 — combo save state, keyed by the combo's code list.
+  // Values: 'saving' | 'saved:<version_id>' | 'error:<message>'.
+  const [saveStates, setSaveStates] = useState({});
+
+  function saveCombo(comboKey, courses, name) {
+    if (!payload.save_version_url) return;
+    setSaveStates((s) => ({ ...s, [comboKey]: 'saving' }));
+    fetch(payload.save_version_url, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': _getCookie('csrftoken') || '',
+      },
+      body: JSON.stringify({ name, course_codes: courses.map((c) => c.code) }),
+    })
+      .then((r) => r.json().then((data) => ({ ok: r.ok, data })))
+      .then(({ ok, data }) => {
+        if (ok && data.ok) {
+          setSaveStates((s) => ({ ...s, [comboKey]: 'saved:' + data.version_id }));
+        } else {
+          setSaveStates((s) => ({ ...s, [comboKey]: 'error:' + (data.error || '儲存失敗') }));
+        }
+      })
+      .catch(() => {
+        setSaveStates((s) => ({ ...s, [comboKey]: 'error:連線失敗，請再試一次' }));
+      });
+  }
 
   const added = useMemo(
     () => addedCodes.map((code) => lookup[code]).filter(Boolean),
@@ -215,10 +248,11 @@ function PlannerApp() {
       <div style={{ maxWidth: 1280, margin: '0 auto', padding: '24px' }}>
         <div className="flex items-baseline justify-between mb-1">
           <h1 className="text-[24px] font-bold tracking-tight">課表編輯</h1>
-          <span className="text-xs" style={{ color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
-            P3 · UC-3
-            {payload.student?.name && <> · {payload.student.name}</>}
-          </span>
+          {payload.student?.name && (
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              {payload.student.name}
+            </span>
+          )}
         </div>
         <p className="text-sm mb-5" style={{ color: 'var(--text-muted)' }}>
           左側是已加入的課程，右側是候選池。每個時段挑一門候選，自動排列組合不衝堂方案。
@@ -306,8 +340,13 @@ function PlannerApp() {
                 all.forEach((c) => (c.slots || []).forEach((s) =>
                   (s.p || []).forEach((p) => occupiedSlots.add(`${s.d}:${p}`))));
                 const empty = 75 - occupiedSlots.size;
+                const comboKey = all.map((c) => c.code).sort().join(',');
+                const state = saveStates[comboKey] || '';
+                const saving = state === 'saving';
+                const saved = state.startsWith('saved:');
+                const error = state.startsWith('error:') ? state.slice(6) : '';
                 return (
-                  <div key={i} className="app-card p-3" style={{ cursor: 'pointer' }}>
+                  <div key={i} className="app-card p-3">
                     <div className="flex items-center justify-between mb-2">
                       <span className="text-xs font-semibold">方案 {i + 1}</span>
                       <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
@@ -318,6 +357,23 @@ function PlannerApp() {
                     <p className="text-[11px] mt-2 truncate" style={{ color: 'var(--text-muted)' }}>
                       ＋ {combo.map((c) => c.name).join(' · ') || '無新增'}
                     </p>
+                    <div className="flex items-center gap-2 mt-2">
+                      <button
+                        type="button"
+                        className={`btn btn-sm flex-1 ${saved ? 'btn-secondary' : 'btn-primary'}`}
+                        disabled={saving || saved}
+                        onClick={() => saveCombo(comboKey, all, `方案 ${i + 1}`)}
+                      >
+                        {saving ? '儲存中…' : saved ? '✓ 已儲存' : '儲存此方案'}
+                      </button>
+                      {saved && payload.my_schedules_url && (
+                        <a href={payload.my_schedules_url} className="text-[11px]"
+                          style={{ color: 'var(--primary-700)', flexShrink: 0 }}>我的方案 →</a>
+                      )}
+                    </div>
+                    {error && (
+                      <p className="text-[11px] mt-1" style={{ color: 'var(--danger-600)' }}>{error}</p>
+                    )}
                   </div>
                 );
               })}
@@ -364,8 +420,6 @@ function CompareApp() {
               style={{ color: 'var(--text-muted)' }}>← 返回課表編輯</a>
             <h1 className="text-[24px] font-bold tracking-tight">並排比較方案</h1>
           </div>
-          <span className="text-xs"
-            style={{ color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>P4 · UC-4</span>
         </div>
         <p className="text-sm mb-5" style={{ color: 'var(--text-muted)' }}>
           並列檢視方案差異。新加課程綠框、移除紅框。
@@ -374,7 +428,9 @@ function CompareApp() {
         {!payload.available && (
           <div className="app-card p-5 text-[13.5px]" style={{ color: 'var(--text-muted)' }}>
             尚未登入或沒有可比較的方案 — 先到 <a className="underline" href="/login/"
-            style={{ color: 'var(--primary-700)' }}>登入頁</a>，或回到課表編輯儲存幾個草稿。
+            style={{ color: 'var(--primary-700)' }}>登入頁</a>，或回到
+            <a className="underline" href="/planner/" style={{ color: 'var(--primary-700)' }}>課表編輯</a>
+            ，在可行方案組合卡片上按「儲存此方案」。
           </div>
         )}
 

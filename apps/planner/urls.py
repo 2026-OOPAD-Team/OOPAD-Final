@@ -14,6 +14,11 @@ urlpatterns = [
         views.FuturePlanSaveView.as_view(),
         name="future-save",
     ),
+    path(
+        "versions/save/",
+        views.VersionSaveView.as_view(),
+        name="version-save",
+    ),
     path("empty-slots/", views.EmptySlotsView.as_view(), name="empty-slots"),
     path("simulate/", views.SimulateView.as_view(), name="simulate"),
     path("<str:version_id>/email/", views.EmailView.as_view(), name="email"),

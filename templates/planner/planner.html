@@ -8,6 +8,19 @@
 {% endblock %}
 
 {% block content %}
+{% comment %}
+Secondary toolbar — entry points for the planner sub-pages that were
+previously reachable only by typing the URL (review finding: orphan
+pages lose credit for fully-working features).
+{% endcomment %}
+<div class="max-w-[1280px] mx-auto px-6 pt-4 -mb-2 flex flex-wrap items-center gap-2 text-sm">
+  <span class="text-xs font-semibold" style="color: var(--text-muted)">排課工具：</span>
+  <a href="{% url 'planner:my-schedules' %}" class="btn btn-secondary btn-sm">我的方案</a>
+  <a href="{% url 'planner:simulate' %}" class="btn btn-secondary btn-sm">選課模擬</a>
+  <a href="{% url 'planner:empty-slots' %}" class="btn btn-secondary btn-sm">空堂推薦</a>
+  <a href="{% url 'planner:batch-add' %}" class="btn btn-secondary btn-sm">批次加入</a>
+  <a href="{% url 'planner:conflict' %}" class="btn btn-secondary btn-sm">衝堂解析</a>
+</div>
 <div id="root"></div>
 {% endblock %}
 
