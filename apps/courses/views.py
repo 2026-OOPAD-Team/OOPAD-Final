@@ -973,6 +973,138 @@ def _filter_by_course_type(courses, value: str):
     return [c for c in courses if c.category_label() == label]
 
 
+def apply_catalog_filters(courses, params: dict, course_stats: dict):
+    """Shared view-level filter chain for catalog course lists.
+
+    Applies the dropdown filters (系所/類型/學分/評分/A+ 率/負擔/學校)
+    used by UC-1 search and the planner batch-add page. ``params``
+    carries raw GET strings; blank/missing values are no-ops. The
+    rating / A+ / workload filters are inclusive-on-unknown (see the
+    individual helpers) because most catalog rows carry no review or
+    grade data.
+    """
+    results = courses
+    if params.get("department"):
+        results = _filter_by_department(results, params["department"])
+    if params.get("category"):
+        results = _filter_by_course_type(results, params["category"])
+    if params.get("school"):
+        results = _filter_by_school(results, params["school"])
+    if params.get("credits"):
+        target_credits = _safe_int(params["credits"], None)
+        if target_credits is not None:
+            results = [c for c in results if c.credits == target_credits]
+
+    rating_threshold = (
+        _safe_float(params["min_rating"], 0.0)
+        if params.get("min_rating") else 0.0
+    )
+    if rating_threshold > 0:
+        results = _filter_by_rating_inclusive(
+            results, rating_threshold, course_stats,
+        )
+
+    aplus_threshold = _safe_float(params.get("min_a_plus_pct"), None)
+    if aplus_threshold is not None and aplus_threshold > 0:
+        results = _filter_by_aplus_inclusive(
+            results, aplus_threshold, course_stats,
+        )
+
+    workload_threshold = _safe_float(params.get("max_workload"), None)
+    if workload_threshold is not None:
+        results = _filter_by_workload_inclusive(
+            results, workload_threshold, course_stats,
+        )
+    return results
+
+
+def build_filter_selects(params: dict) -> list[dict]:
+    """Dropdown configs for the shared 篩選 row (see _course_filters.html).
+
+    ``params`` carries the raw GET strings keyed by parameter name so
+    the active option can be marked selected. Department / credit /
+    school options derive from the live catalog.
+    """
+    def _static_options(pairs, selected_raw):
+        selected_value = (selected_raw or "").strip()
+        return [
+            {
+                "value": value,
+                "label": label,
+                "selected": selected_value == value,
+            }
+            for value, label in pairs
+        ]
+
+    return [
+        {
+            "name": "department",
+            "label": "系所",
+            "options": _department_options(params.get("department")),
+        },
+        {
+            "name": "category",
+            "label": "類型",
+            "options": _static_options(
+                [
+                    ("ge", "通識"),
+                    ("common", "共同科"),
+                    ("required", "必修"),
+                    ("elective", "選修"),
+                ],
+                params.get("category"),
+            ),
+        },
+        {
+            "name": "credits",
+            "label": "學分",
+            "options": _credit_options(params.get("credits")),
+        },
+        {
+            "name": "min_rating",
+            "label": "評分",
+            "options": _static_options(
+                [
+                    ("4.5", "≥ 4.5"),
+                    ("4.0", "≥ 4.0"),
+                    ("3.5", "≥ 3.5"),
+                    ("3.0", "≥ 3.0"),
+                ],
+                params.get("min_rating"),
+            ),
+        },
+        {
+            "name": "min_a_plus_pct",
+            "label": "A+ 率",
+            "options": _static_options(
+                [
+                    ("50", "≥ 50%"),
+                    ("30", "≥ 30%"),
+                    ("10", "≥ 10%"),
+                ],
+                params.get("min_a_plus_pct"),
+            ),
+        },
+        {
+            "name": "max_workload",
+            "label": "負擔",
+            "options": _static_options(
+                [
+                    ("2.5", "≤ 2.5"),
+                    ("3.5", "≤ 3.5"),
+                    ("4.5", "≤ 4.5"),
+                ],
+                params.get("max_workload"),
+            ),
+        },
+        {
+            "name": "school",
+            "label": "學校",
+            "options": _school_options(params.get("school")),
+        },
+    ]
+
+
 def _filter_by_school(courses, school: str):
     """學校 filter.
 
@@ -1281,32 +1413,20 @@ class SearchView(BaseCourseView):
         # filters are inclusive-on-unknown because most catalog rows
         # carry no review or grade data yet — a strict cutoff would
         # return an empty page for every chip.
-        if selected_department:
-            results = _filter_by_department(results, selected_department)
-
-        if selected_category:
-            results = _filter_by_course_type(results, selected_category)
-
-        if selected_school:
-            results = _filter_by_school(results, selected_school)
-
-        rating_threshold = _safe_float(min_rating, 0.0) if min_rating else 0.0
-        if rating_threshold > 0:
-            results = _filter_by_rating_inclusive(
-                results, rating_threshold, course_stats,
-            )
-
-        aplus_threshold = _safe_float(min_a_plus_pct, None)
-        if aplus_threshold is not None and aplus_threshold > 0:
-            results = _filter_by_aplus_inclusive(
-                results, aplus_threshold, course_stats,
-            )
-
-        workload_threshold = _safe_float(max_workload, None)
-        if workload_threshold is not None:
-            results = _filter_by_workload_inclusive(
-                results, workload_threshold, course_stats,
-            )
+        results = apply_catalog_filters(
+            results,
+            {
+                "department": selected_department,
+                "category": selected_category,
+                "school": selected_school,
+                # credits is intentionally absent — UC-1 routes it
+                # through the CreditsFilter strategy above.
+                "min_rating": min_rating,
+                "min_a_plus_pct": min_a_plus_pct,
+                "max_workload": max_workload,
+            },
+            course_stats,
+        )
 
         # STEP 6a: Sort the filtered list before pagination so the
         # ordering is stable across pages.
@@ -1367,88 +1487,17 @@ class SearchView(BaseCourseView):
             cls=DjangoJSONEncoder
         )
 
-        # Category-style dropdown filters. Each select submits the GET
-        # form on change; the empty 不限 option is rendered by the
-        # template. Department / credit / school options derive from
-        # the live catalog so they track whatever data is imported.
-        def _static_options(pairs, selected_raw):
-            selected_value = (selected_raw or "").strip()
-            return [
-                {
-                    'value': value,
-                    'label': label,
-                    'selected': selected_value == value,
-                }
-                for value, label in pairs
-            ]
-
-        context['filter_selects'] = [
-            {
-                'name': 'department',
-                'label': '系所',
-                'options': _department_options(selected_department),
-            },
-            {
-                'name': 'category',
-                'label': '類型',
-                'options': _static_options(
-                    [
-                        ('ge', '通識'),
-                        ('common', '共同科'),
-                        ('required', '必修'),
-                        ('elective', '選修'),
-                    ],
-                    selected_category,
-                ),
-            },
-            {
-                'name': 'credits',
-                'label': '學分',
-                'options': _credit_options(selected_credits),
-            },
-            {
-                'name': 'min_rating',
-                'label': '評分',
-                'options': _static_options(
-                    [
-                        ('4.5', '≥ 4.5'),
-                        ('4.0', '≥ 4.0'),
-                        ('3.5', '≥ 3.5'),
-                        ('3.0', '≥ 3.0'),
-                    ],
-                    min_rating,
-                ),
-            },
-            {
-                'name': 'min_a_plus_pct',
-                'label': 'A+ 率',
-                'options': _static_options(
-                    [
-                        ('50', '≥ 50%'),
-                        ('30', '≥ 30%'),
-                        ('10', '≥ 10%'),
-                    ],
-                    min_a_plus_pct,
-                ),
-            },
-            {
-                'name': 'max_workload',
-                'label': '負擔',
-                'options': _static_options(
-                    [
-                        ('2.5', '≤ 2.5'),
-                        ('3.5', '≤ 3.5'),
-                        ('4.5', '≤ 4.5'),
-                    ],
-                    max_workload,
-                ),
-            },
-            {
-                'name': 'school',
-                'label': '學校',
-                'options': _school_options(selected_school),
-            },
-        ]
+        # Shared dropdown filter row (also used by the planner
+        # batch-add page) — see build_filter_selects.
+        context['filter_selects'] = build_filter_selects({
+            'department': selected_department,
+            'category': selected_category,
+            'credits': selected_credits,
+            'min_rating': min_rating,
+            'min_a_plus_pct': min_a_plus_pct,
+            'max_workload': max_workload,
+            'school': selected_school,
+        })
 
         return context
 
