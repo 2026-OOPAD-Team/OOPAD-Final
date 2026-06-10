@@ -99,6 +99,24 @@ def test_planner_view_with_student_returns_versions(client) -> None:
     assert response.context["version_count"] == 1
 
 
+def test_planner_view_does_not_autofill_candidate_pool(client) -> None:
+    """The candidate pool only holds user-added courses (?slot= deep
+    links from 批次加入 / 可行性頁). Recommendation belongs to UC-10's
+    空堂推薦 page — the removed default seeding surfaced whatever sorted
+    first by course code, which read as a broken recommender on the
+    real catalog."""
+    _seed_student_with_courses()
+    teacher = TeacherRecord.objects.first()
+    # An untaken elective exists, but must NOT appear as a candidate.
+    CourseRecord.objects.create(
+        code="GEAI1001", name="藝術與生活", credits=2, teacher=teacher,
+        category="ge", timeslots=[{"day": 3, "period": 5}], capacity=30,
+    )
+    response = client.get("/planner/")
+    payload = json.loads(response.context["planner_payload"])
+    assert payload["candidate_buckets"] == []
+
+
 def test_planner_view_seeds_candidates_from_query_string(client) -> None:
     _seed_student_with_courses()
     # Add a NEW course not yet enrolled, so it can be a real candidate.

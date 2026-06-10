@@ -314,7 +314,9 @@ function PlannerApp() {
               </div>
               {poolGroups.length === 0 ? (
                 <div className="app-card p-4 text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
-                  目前沒有候選課程 — 後端會根據你尚未修過的選修自動建議。
+                  候選池是空的 — 用上方排課工具的
+                  「<a className="underline" href="/planner/batch-add/" style={{ color: 'var(--primary-700)' }}>批次加入</a>」挑課加入，
+                  或到「<a className="underline" href="/planner/empty-slots/" style={{ color: 'var(--primary-700)' }}>空堂推薦</a>」看哪些課塞得進你的空堂。
                 </div>
               ) : (
                 <div className="space-y-3">
