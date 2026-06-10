@@ -3,16 +3,18 @@ from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from django.utils.http import urlencode
 
-from apps.core import semester as current_semester
 from apps.core.models import StudentRecord
 from apps.core.views import MobileAwareView, resolve_authenticated_student
 from apps.graduation.models import GraduationRequirementRecord, StudentIdentityRecord
 from apps.graduation.services import (
     build_feasibility_timeline,
     build_graduation_plan,
+    compute_feasibility_tabs,
+    default_target_semester,
     load_student_taken_credits,
     recommend_programs_for_student,
     requirement_record_to_identity,
+    semesters_until,
 )
 from domain.graduation.feasibility import (
     GraduationFeasibilityChecker,
@@ -29,20 +31,12 @@ _IDENTITY_ORDER = {
     "program": 3,
 }
 
-# Alias the project-wide semester tuple. Bump ``apps.core.semester``
-# at term rollover; this module no longer carries its own constant.
-CURRENT_SEMESTER: tuple[int, int] = current_semester.TUPLE
-
-# Tab definitions for a "typical" 4-year track. Each entry is
-# (grade_year, term, label_prefix) where label_prefix is the Chinese
-# academic-class label (大三下 / 大四上 / 大四下 / 延畢一學期). Grade 5 means
-# the term sits one year past the senior year, i.e. delayed graduation.
-_FEASIBILITY_TAB_DEFS: tuple[tuple[int, int, str], ...] = (
-    (3, 2, "大三下"),
-    (4, 1, "大四上"),
-    (4, 2, "大四下"),
-    (5, 1, "延畢一學期"),
-)
+# The target-semester math moved to ``apps.graduation.services`` so the
+# planner's UC-4 compare can reuse it. Thin aliases keep this module's
+# historical private names valid for existing call sites and tests.
+_compute_feasibility_tabs = compute_feasibility_tabs
+_default_target_semester = default_target_semester
+_semesters_until = semesters_until
 
 
 # 計算進度條 已修學分 / 需求學分 * 100
@@ -147,6 +141,8 @@ class DashboardView(MobileAwareView):  # UC-6
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        # Success banner target after an identity-join POST.
+        context["joined_name"] = self.request.GET.get("joined", "")
 
         student = resolve_authenticated_student(self.request)
         if student is None:
@@ -155,6 +151,7 @@ class DashboardView(MobileAwareView):  # UC-6
             context["can_graduate"] = False
             context["program_rec_count"] = 0
             context["program_rec_top"] = None
+            context["available_identity_requirements"] = []
             return context
 
         identity_progress, deficit_items = _build_identity_progress(student)
@@ -162,6 +159,16 @@ class DashboardView(MobileAwareView):  # UC-6
         context["identity_progress"] = identity_progress
         context["deficit_items"] = deficit_items
         context["can_graduate"] = all(item["satisfied"] for item in identity_progress)
+
+        # UC-6 main-flow step 1: 設定身分別. Programs join on the programs
+        # page; the other three identity types join here. Only offer rules
+        # the student hasn't attached yet.
+        context["available_identity_requirements"] = list(
+            GraduationRequirementRecord.objects
+            .exclude(identity_type=GraduationRequirementRecord.IdentityType.PROGRAM)
+            .exclude(student_identities__student=student)
+            .order_by("identity_type", "code")
+        )
 
         # 相似學程推薦 card: surface the real recommender output instead
         # of the previous hardcoded "6 個學程符合 60%" copy. The card only
@@ -222,6 +229,21 @@ class FeasibilityView(MobileAwareView):  # UC-7
         context["report"] = report
         context["risks"] = report.risks
         context["credit_deficits"] = credit_deficits
+        # 套用建議排課: deep-link the risk courses into the planner via its
+        # ``?slot=<bucket>:<code>`` bootstrap. One bucket per course so every
+        # generated combination includes every must-schedule course (planner
+        # buckets are pick-one-per-bucket). Cap at 6 to keep the URL sane.
+        risk_codes: list[str] = []
+        for risk in report.risks:
+            if risk.course_code not in risk_codes:
+                risk_codes.append(risk.course_code)
+        apply_plan_url = reverse("planner:planner")
+        if risk_codes:
+            params = urlencode(
+                [("slot", f"建議{i}:{code}") for i, code in enumerate(risk_codes[:6], start=1)],
+            )
+            apply_plan_url = f"{apply_plan_url}?{params}"
+        context["apply_plan_url"] = apply_plan_url
         identity_progress = _build_identity_progress(student)[0]
         context["identity_progress"] = identity_progress
         timeline_terms = build_feasibility_timeline(student)
@@ -305,6 +327,40 @@ class ProgramsView(MobileAwareView):  # UC-8
         return HttpResponseRedirect(f"{reverse('graduation:programs')}?{params}")
 
 
+class IdentityJoinView(MobileAwareView):  # UC-6 main-flow step 1
+    """設定身分別 — attach a major/double-major/minor rule to the student.
+
+    Mirrors ``ProgramsView.post``: ``get_or_create`` keeps a double-submit
+    idempotent, and program rules are excluded so the programs page stays
+    the single join path for 學程. Redirects back to the dashboard with
+    ``?joined=<name>`` for the confirmation banner.
+    """
+
+    def post(self, request, *args, **kwargs):
+        login_redirect = HttpResponseRedirect(
+            f"{reverse('core:login')}?next={reverse('graduation:dashboard')}"
+        )
+        if not request.user.is_authenticated:
+            return login_redirect
+        student = resolve_authenticated_student(request)
+        if student is None:
+            return login_redirect
+
+        requirement_code = (request.POST.get("requirement_code") or "").strip()
+        requirement = get_object_or_404(
+            GraduationRequirementRecord.objects.exclude(
+                identity_type=GraduationRequirementRecord.IdentityType.PROGRAM,
+            ),
+            code=requirement_code,
+        )
+        StudentIdentityRecord.objects.get_or_create(
+            student=student,
+            requirement=requirement,
+        )
+        params = urlencode({"joined": requirement.name})
+        return HttpResponseRedirect(f"{reverse('graduation:dashboard')}?{params}")
+
+
 class CreditTransferView(MobileAwareView):  # supporting
     """Credit transfer workflow.
 
@@ -332,54 +388,6 @@ def _mark_risky_timeline_courses(timeline_terms: list[dict], risks) -> None:
                 has_risky_course = True
         if has_risky_course:
             term["state"] = "risk"
-
-
-def _format_semester(year: int, term: int) -> str:
-    return f"{year}-{term}"
-
-
-def _compute_feasibility_tabs(
-    grade: int,
-    current_semester: tuple[int, int] = CURRENT_SEMESTER,
-) -> list[dict]:
-    """Derive target-semester tabs from student grade + current term.
-
-    Given the student is currently in grade ``G`` during academic year
-    ``Y`` term ``T``, term ``(g, t)`` of a 4-year track corresponds to
-    semester ``(Y - G + g, t)``. We surface 大三下 through 延畢一學期 by
-    default, so a 大二下 student in 114-2 sees 115-2 / 116-1 / 116-2 / 117-1.
-    A 大四下 student in 114-2 sees 113-2 / 114-1 / 114-2 / 115-1, with the
-    earlier two already in the past relative to ``current_semester``.
-    """
-    current_year, current_term = current_semester
-    safe_grade = max(1, grade)
-    tabs: list[dict] = []
-    for tab_grade, term, label_prefix in _FEASIBILITY_TAB_DEFS:
-        year = current_year - safe_grade + tab_grade
-        semester = _format_semester(year, term)
-        is_past = (year, term) < (current_year, current_term)
-        is_current = (year, term) == (current_year, current_term)
-        tabs.append({
-            "semester": semester,
-            "label": f"{label_prefix} ({semester})",
-            "label_short": label_prefix,
-            "is_past": is_past,
-            "is_current": is_current,
-        })
-    return tabs
-
-
-def _default_target_semester(grade: int) -> str:
-    """Pick the first non-past tab as the default target.
-
-    For a sophomore in 114-2 this returns 115-2 (大三下). For a senior
-    already in 114-2 the first non-past tab is 大四下 = 114-2 itself.
-    """
-    tabs = _compute_feasibility_tabs(grade)
-    for tab in tabs:
-        if not tab["is_past"]:
-            return tab["semester"]
-    return tabs[-1]["semester"]
 
 
 def _build_target_options(
@@ -432,16 +440,6 @@ def _snap_to_offered_target(raw_semester: str | None, grade: int) -> str | None:
         if semester_key(tab["semester"]) >= raw_k:
             return tab["semester"]
     return tabs[-1]["semester"] if tabs else raw_semester
-
-
-def _semesters_until(
-    target_semester: str,
-    current: tuple[int, int] = CURRENT_SEMESTER,
-) -> int:
-    """Regular semesters from the current term to ``target_semester``."""
-    ty, tt = semester_key(target_semester)
-    cy, ct = current
-    return max(0, (ty - cy) * 2 + (tt - ct))
 
 
 def _build_feasibility_summary(

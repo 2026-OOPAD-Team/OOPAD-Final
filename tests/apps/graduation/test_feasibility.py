@@ -135,6 +135,39 @@ def test_feasibility_view_exposes_backend_context(rf) -> None:
     assert context["credit_deficits"] == [{"identity_name": "AI 學程", "deficit": 3}]
 
 
+def test_apply_plan_url_carries_risk_courses(rf) -> None:
+    # 套用建議排課 must deep-link the risk courses into the planner via the
+    # ``?slot=<bucket>:<code>`` bootstrap instead of a bare planner link.
+    _setup_feasibility_case()
+    request = rf.get("/graduation/feasibility/?target=113-1")
+    request.is_mobile = False
+    view = FeasibilityView()
+    view.setup(request)
+
+    context = view.get_context_data()
+
+    assert context["risks"]
+    assert "slot=" in context["apply_plan_url"]
+    assert "CSIE4070" in context["apply_plan_url"]
+
+
+def test_apply_plan_url_plain_when_no_risks(rf) -> None:
+    # A student with no course requirements has no risks; the button then
+    # just navigates to the planner without query params.
+    StudentRecord.objects.create(
+        student_id="41143207s", name="無風險", department="CSIE", grade=3,
+    )
+    request = rf.get("/graduation/feasibility/")
+    request.is_mobile = False
+    view = FeasibilityView()
+    view.setup(request)
+
+    context = view.get_context_data()
+
+    assert not context["risks"]
+    assert "slot=" not in context["apply_plan_url"]
+
+
 def test_feasibility_page_renders_backend_data(client) -> None:
     _setup_feasibility_case()
     # Status card + bottom summary panel are now gated on

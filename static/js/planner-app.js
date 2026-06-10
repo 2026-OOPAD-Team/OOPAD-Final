@@ -70,6 +70,7 @@ function ScheduleGrid({
     const isAdded = cell && addedIds.includes(cell.c.code);
     if (!cell) return /* @__PURE__ */ React.createElement("div", { key: di, className: "tsg-cell", "data-state": "empty" });
     const overrideBorder = isRemoved ? "var(--danger-400)" : isAdded ? "var(--success-500)" : null;
+    const interactive = Boolean(onCourseClick || onRemove);
     return /* @__PURE__ */ React.createElement(
       "div",
       {
@@ -81,6 +82,20 @@ function ScheduleGrid({
           e.preventDefault();
           onRemove?.(cell.c);
         },
+        ...interactive ? {
+          role: "button",
+          tabIndex: 0,
+          "aria-label": cell.c.name,
+          onKeyDown: (e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              onCourseClick?.(cell.c);
+            } else if (e.key === "Delete" || e.key === "Backspace") {
+              e.preventDefault();
+              onRemove?.(cell.c);
+            }
+          }
+        } : {},
         style: {
           margin: "-0.5px",
           cursor: onCourseClick ? "pointer" : "default",
@@ -111,19 +126,38 @@ function ScheduleGrid({
 function CandidateChip({ course, status, onToggle }) {
   const conflict = status === "conflict";
   const selected = status === "selected";
-  return /* @__PURE__ */ React.createElement("div", { onClick: () => onToggle?.(course), style: {
-    background: selected ? "var(--primary-700)" : conflict ? "var(--danger-50)" : "var(--bg-elevated)",
-    color: selected ? "#fff" : conflict ? "var(--danger-700)" : "var(--text)",
-    border: `1px solid ${selected ? "var(--primary-700)" : conflict ? "var(--danger-400)" : "var(--border)"}`,
-    borderRadius: "var(--radius)",
-    padding: "8px 10px",
-    cursor: "pointer",
-    fontSize: 13,
-    display: "flex",
-    alignItems: "center",
-    gap: 8,
-    transition: "all .12s"
-  } }, /* @__PURE__ */ React.createElement("div", { className: "flex-1 min-w-0" }, /* @__PURE__ */ React.createElement("p", { style: { fontWeight: 600, fontSize: 13 } }, course.name), /* @__PURE__ */ React.createElement("p", { style: { fontSize: 11, opacity: 0.75, fontFamily: "var(--font-mono)" } }, course.teacher, " \xB7 ", course.credits, " \u5B78\u5206 \xB7 ", course.code)), conflict && /* @__PURE__ */ React.createElement("span", { className: "badge badge-conflict", style: { flexShrink: 0 } }, "\u885D\u5802"), selected && /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11, opacity: 0.85 } }, "\u2713"));
+  return /* @__PURE__ */ React.createElement(
+    "div",
+    {
+      onClick: () => onToggle?.(course),
+      role: "button",
+      tabIndex: 0,
+      "aria-pressed": selected,
+      "aria-disabled": conflict,
+      onKeyDown: (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onToggle?.(course);
+        }
+      },
+      style: {
+        background: selected ? "var(--primary-700)" : conflict ? "var(--danger-50)" : "var(--bg-elevated)",
+        color: selected ? "#fff" : conflict ? "var(--danger-700)" : "var(--text)",
+        border: `1px solid ${selected ? "var(--primary-700)" : conflict ? "var(--danger-400)" : "var(--border)"}`,
+        borderRadius: "var(--radius)",
+        padding: "8px 10px",
+        cursor: "pointer",
+        fontSize: 13,
+        display: "flex",
+        alignItems: "center",
+        gap: 8,
+        transition: "all .12s"
+      }
+    },
+    /* @__PURE__ */ React.createElement("div", { className: "flex-1 min-w-0" }, /* @__PURE__ */ React.createElement("p", { style: { fontWeight: 600, fontSize: 13 } }, course.name), /* @__PURE__ */ React.createElement("p", { style: { fontSize: 11, opacity: 0.75, fontFamily: "var(--font-mono)" } }, course.teacher, " \xB7 ", course.credits, " \u5B78\u5206 \xB7 ", course.code)),
+    conflict && /* @__PURE__ */ React.createElement("span", { className: "badge badge-conflict", style: { flexShrink: 0 } }, "\u885D\u5802"),
+    selected && /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11, opacity: 0.85 } }, "\u2713")
+  );
 }
 function PlannerApp() {
   const payload = useMemo(() => _readPayload("planner-payload") || {}, []);
@@ -188,7 +222,7 @@ function PlannerApp() {
     return valid.slice(0, 6);
   }, [poolGroups, addedCodes, lookup, added]);
   const totalCredits = added.reduce((s, c) => s + (c.credits || 0), 0);
-  return /* @__PURE__ */ React.createElement("div", { style: { minHeight: "100%", background: "var(--bg)" } }, /* @__PURE__ */ React.createElement("div", { style: { maxWidth: 1280, margin: "0 auto", padding: "24px" } }, /* @__PURE__ */ React.createElement("div", { className: "flex items-baseline justify-between mb-1" }, /* @__PURE__ */ React.createElement("h1", { className: "text-[24px] font-bold tracking-tight" }, "\u8AB2\u8868\u7DE8\u8F2F"), payload.student?.name && /* @__PURE__ */ React.createElement("span", { className: "text-xs", style: { color: "var(--text-muted)" } }, payload.student.name)), /* @__PURE__ */ React.createElement("p", { className: "text-sm mb-5", style: { color: "var(--text-muted)" } }, "\u5DE6\u5074\u662F\u5DF2\u52A0\u5165\u7684\u8AB2\u7A0B\uFF0C\u53F3\u5074\u662F\u5019\u9078\u6C60\u3002\u6BCF\u500B\u6642\u6BB5\u6311\u4E00\u9580\u5019\u9078\uFF0C\u81EA\u52D5\u6392\u5217\u7D44\u5408\u4E0D\u885D\u5802\u65B9\u6848\u3002"), !payload.available && /* @__PURE__ */ React.createElement("div", { className: "app-card p-5 text-[13.5px]", style: { color: "var(--text-muted)" } }, "\u5C1A\u672A\u767B\u5165\u5B78\u751F\u5E33\u865F \u2014 \u8ACB\u5F9E ", /* @__PURE__ */ React.createElement("a", { className: "underline", href: "/login/", style: { color: "var(--primary-700)" } }, "\u767B\u5165\u9801"), "\u767B\u5165\u5F8C\u518D\u56DE\u5230\u9019\u500B\u9801\u9762\u3002"), payload.available && /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gap: 20, gridTemplateColumns: "1.2fr 1fr" } }, /* @__PURE__ */ React.createElement("div", { className: "space-y-3" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("p", { className: "text-sm font-semibold" }, "\u6211\u7684\u8AB2\u8868"), /* @__PURE__ */ React.createElement("p", { className: "text-xs", style: { color: "var(--text-muted)" } }, "\u5DF2\u52A0\u5165 ", added.length, " \u9580 \xB7 ", totalCredits, " \u5B78\u5206"))), /* @__PURE__ */ React.createElement(ScheduleGrid, { courses: added, onRemove: removeFromAdded }), /* @__PURE__ */ React.createElement("p", { className: "text-[11px]", style: { color: "var(--text-soft)" } }, "\u53F3\u9375\u9EDE\u9078\u8AB2\u7A0B\u65B9\u584A\u53EF\u79FB\u9664")), /* @__PURE__ */ React.createElement("div", { className: "space-y-3" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between" }, /* @__PURE__ */ React.createElement("p", { className: "text-sm font-semibold" }, "\u5019\u9078\u6C60")), poolGroups.length === 0 ? /* @__PURE__ */ React.createElement("div", { className: "app-card p-4 text-[12.5px]", style: { color: "var(--text-muted)" } }, "\u76EE\u524D\u6C92\u6709\u5019\u9078\u8AB2\u7A0B \u2014 \u5F8C\u7AEF\u6703\u6839\u64DA\u4F60\u5C1A\u672A\u4FEE\u904E\u7684\u9078\u4FEE\u81EA\u52D5\u5EFA\u8B70\u3002") : /* @__PURE__ */ React.createElement("div", { className: "space-y-3" }, poolGroups.map((g) => /* @__PURE__ */ React.createElement("div", { key: g.id, className: "app-card p-3" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between mb-2" }, /* @__PURE__ */ React.createElement("p", { className: "text-xs font-semibold", style: { color: "var(--text-muted)" } }, g.label), /* @__PURE__ */ React.createElement("span", { className: "text-[11px]", style: { color: "var(--text-soft)" } }, "\u9078 1 / ", (g.candidates || []).length)), /* @__PURE__ */ React.createElement("div", { className: "space-y-2" }, (g.candidates || []).map((cid) => {
+  return /* @__PURE__ */ React.createElement("div", { style: { minHeight: "100%", background: "var(--bg)" } }, /* @__PURE__ */ React.createElement("div", { style: { maxWidth: 1280, margin: "0 auto", padding: "24px" } }, /* @__PURE__ */ React.createElement("div", { className: "flex items-baseline justify-between mb-1" }, /* @__PURE__ */ React.createElement("h1", { className: "text-[24px] font-bold tracking-tight" }, "\u8AB2\u8868\u7DE8\u8F2F"), payload.student?.name && /* @__PURE__ */ React.createElement("span", { className: "text-xs", style: { color: "var(--text-muted)" } }, payload.student.name)), /* @__PURE__ */ React.createElement("p", { className: "text-sm mb-5", style: { color: "var(--text-muted)" } }, "\u5DE6\u5074\u662F\u5DF2\u52A0\u5165\u7684\u8AB2\u7A0B\uFF0C\u53F3\u5074\u662F\u5019\u9078\u6C60\u3002\u6BCF\u500B\u6642\u6BB5\u6311\u4E00\u9580\u5019\u9078\uFF0C\u81EA\u52D5\u6392\u5217\u7D44\u5408\u4E0D\u885D\u5802\u65B9\u6848\u3002"), !payload.available && /* @__PURE__ */ React.createElement("div", { className: "app-card p-5 text-[13.5px]", style: { color: "var(--text-muted)" } }, "\u5C1A\u672A\u767B\u5165\u5B78\u751F\u5E33\u865F \u2014 \u8ACB\u5F9E ", /* @__PURE__ */ React.createElement("a", { className: "underline", href: "/login/", style: { color: "var(--primary-700)" } }, "\u767B\u5165\u9801"), "\u767B\u5165\u5F8C\u518D\u56DE\u5230\u9019\u500B\u9801\u9762\u3002"), payload.available && /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gap: 20, gridTemplateColumns: "1.2fr 1fr" } }, /* @__PURE__ */ React.createElement("div", { className: "space-y-3" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("p", { className: "text-sm font-semibold" }, "\u6211\u7684\u8AB2\u8868"), /* @__PURE__ */ React.createElement("p", { className: "text-xs", style: { color: "var(--text-muted)" } }, "\u5DF2\u52A0\u5165 ", added.length, " \u9580 \xB7 ", totalCredits, " \u5B78\u5206"))), /* @__PURE__ */ React.createElement(ScheduleGrid, { courses: added, onRemove: removeFromAdded }), /* @__PURE__ */ React.createElement("p", { className: "text-[11px]", style: { color: "var(--text-soft)" } }, "\u53F3\u9375\uFF08\u6216\u9078\u53D6\u5F8C\u6309 Delete\uFF09\u53EF\u79FB\u9664\u8AB2\u7A0B\u65B9\u584A")), /* @__PURE__ */ React.createElement("div", { className: "space-y-3" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between" }, /* @__PURE__ */ React.createElement("p", { className: "text-sm font-semibold" }, "\u5019\u9078\u6C60")), poolGroups.length === 0 ? /* @__PURE__ */ React.createElement("div", { className: "app-card p-4 text-[12.5px]", style: { color: "var(--text-muted)" } }, "\u76EE\u524D\u6C92\u6709\u5019\u9078\u8AB2\u7A0B \u2014 \u5F8C\u7AEF\u6703\u6839\u64DA\u4F60\u5C1A\u672A\u4FEE\u904E\u7684\u9078\u4FEE\u81EA\u52D5\u5EFA\u8B70\u3002") : /* @__PURE__ */ React.createElement("div", { className: "space-y-3" }, poolGroups.map((g) => /* @__PURE__ */ React.createElement("div", { key: g.id, className: "app-card p-3" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between mb-2" }, /* @__PURE__ */ React.createElement("p", { className: "text-xs font-semibold", style: { color: "var(--text-muted)" } }, g.label), /* @__PURE__ */ React.createElement("span", { className: "text-[11px]", style: { color: "var(--text-soft)" } }, "\u9078 1 / ", (g.candidates || []).length)), /* @__PURE__ */ React.createElement("div", { className: "space-y-2" }, (g.candidates || []).map((cid) => {
     const c = lookup[cid];
     if (!c) return null;
     const conflict = added.some((a) => _isConflict(a, c));
@@ -280,6 +314,13 @@ function CompareApp() {
         style: { background: "var(--primary-100)", color: "var(--primary-700)" }
       },
       "\u57FA\u6E96"
+    ), p.summary?.delay_risk && /* @__PURE__ */ React.createElement(
+      "span",
+      {
+        className: "badge",
+        style: { background: "var(--danger-100)", color: "var(--danger-600)" }
+      },
+      "\u53EF\u80FD\u5EF6\u7562"
     )), /* @__PURE__ */ React.createElement("p", { className: "text-xs mt-0.5", style: { color: "var(--text-muted)" } }, p.summary?.credits ?? 0, " \u5B78\u5206 \xB7 ", p.summary?.empty ?? 0, " \u7A7A\u5802\u7BC0", (p.summary?.conflicts || 0) > 0 && ` \xB7 ${p.summary.conflicts} \u8655\u885D\u5802`)))), /* @__PURE__ */ React.createElement(ScheduleGrid, { courses, compact: true, addedIds: addedCodes, removedIds: removedCodes }), /* @__PURE__ */ React.createElement("div", { className: "app-card p-3 mt-3 space-y-2.5" }, /* @__PURE__ */ React.createElement(Metric, { label: "\u7E3D\u5B78\u5206", value: p.summary?.credits ?? 0, hint: "\u2265 16 / \u2264 25" }), /* @__PURE__ */ React.createElement(Metric, { label: "\u7A7A\u5802\u7BC0\u6578", value: p.summary?.empty ?? 0 }), /* @__PURE__ */ React.createElement(
       Metric,
       {
@@ -287,7 +328,22 @@ function CompareApp() {
         value: (p.summary?.conflicts ?? 0) === 0 ? "\u7121" : p.summary.conflicts,
         good: (p.summary?.conflicts ?? 0) === 0
       }
-    )), /* @__PURE__ */ React.createElement("div", { className: "app-card p-3 mt-3" }, /* @__PURE__ */ React.createElement("p", { className: "text-xs font-semibold mb-2", style: { color: "var(--text-muted)" } }, "\u8207\u57FA\u6E96\u5DEE\u7570"), /* @__PURE__ */ React.createElement("ul", { className: "space-y-1.5 text-[13px]" }, addedCodes.map((code) => {
+    )), /* @__PURE__ */ React.createElement("div", { className: "app-card p-3 mt-3" }, /* @__PURE__ */ React.createElement("p", { className: "text-xs font-semibold mb-2", style: { color: "var(--text-muted)" } }, "\u5404\u8EAB\u5206\u5225\u7562\u696D\u7F3A\u984D\u5F71\u97FF"), !p.summary?.grad_available ? /* @__PURE__ */ React.createElement("p", { className: "text-[12.5px]", style: { color: "var(--text-muted)" } }, "\u5C1A\u672A\u8A2D\u5B9A\u8EAB\u5206\u5225\uFF0C\u7121\u6CD5\u8A08\u7B97\u7562\u696D\u7F3A\u984D \u2014 \u53EF\u81F3", /* @__PURE__ */ React.createElement(
+      "a",
+      {
+        className: "underline",
+        href: "/graduation/",
+        style: { color: "var(--primary-700)" }
+      },
+      "\u7562\u696D\u898F\u5283\u9801"
+    ), "\u8A2D\u5B9A\u3002") : /* @__PURE__ */ React.createElement("ul", { className: "space-y-1.5 text-[13px]" }, Object.entries(p.summary.deficits || {}).map(([name, deficit]) => {
+      const delta = (p.summary.deficit_delta || {})[name] || 0;
+      return /* @__PURE__ */ React.createElement("li", { key: name, className: "flex items-baseline justify-between gap-2" }, /* @__PURE__ */ React.createElement("span", { className: "min-w-0 truncate" }, name), /* @__PURE__ */ React.createElement("span", { style: { fontVariantNumeric: "tabular-nums", flexShrink: 0 } }, deficit === 0 ? "\u5DF2\u9054\u6A19" : `\u5C1A\u7F3A ${deficit} \u5B78\u5206`, delta !== 0 && /* @__PURE__ */ React.createElement("span", { style: {
+        marginLeft: 4,
+        fontSize: 11,
+        color: delta < 0 ? "var(--success-500)" : "var(--danger-500)"
+      } }, "\uFF08\u8F03\u57FA\u6E96 ", delta < 0 ? delta : `+${delta}`, "\uFF09")));
+    }), Object.keys(p.summary.deficits || {}).length === 0 && /* @__PURE__ */ React.createElement("li", { style: { color: "var(--text-muted)" } }, "\uFF08\u7121\u8EAB\u5206\u5225\u8CC7\u6599\uFF09"))), /* @__PURE__ */ React.createElement("div", { className: "app-card p-3 mt-3" }, /* @__PURE__ */ React.createElement("p", { className: "text-xs font-semibold mb-2", style: { color: "var(--text-muted)" } }, "\u8207\u57FA\u6E96\u5DEE\u7570"), /* @__PURE__ */ React.createElement("ul", { className: "space-y-1.5 text-[13px]" }, addedCodes.map((code) => {
       const c = lookup[code];
       return /* @__PURE__ */ React.createElement("li", { key: code, className: "flex items-center gap-2" }, /* @__PURE__ */ React.createElement("span", { style: { color: "var(--success-500)" } }, "\uFF0B"), /* @__PURE__ */ React.createElement("span", null, c ? c.name : code));
     }), removedCodes.map((code) => {

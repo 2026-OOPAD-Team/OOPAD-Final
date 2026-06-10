@@ -124,6 +124,7 @@
                 {% for opt in sort_options %}
                   <li
                     role="option"
+                    tabindex="0"
                     class="px-3 py-1.5 text-xs cursor-pointer rounded hover:bg-[var(--bg-subtle)]"
                     data-sort-value="{{ opt.value }}"
                     {% if opt.selected %}data-selected="true" style="background: var(--bg-subtle)"{% endif %}
@@ -217,14 +218,15 @@
             {% endif %}
           </div>
         </nav>
-        {% else %}
-        <!-- empty state alt (after some courses, hint at end) -->
+        {% elif total_count %}
+        <!-- single-page tail card; hidden when there are 0 results so it
+             can't contradict the 無符合條件 empty state above -->
         <div class="app-card p-5 flex items-center gap-4">
           <div style="color: var(--text-soft)">
             <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="12" cy="12" r="9"/><path d="M9 12l2 2 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </div>
           <div class="flex-1">
-            <p class="text-sm font-semibold">這就是全部不衝堂結果</p>
+            <p class="text-sm font-semibold">{% if request.GET.no_conflict %}這就是全部不衝堂結果{% else %}已顯示全部搜尋結果{% endif %}</p>
             <p class="text-xs" style="color: var(--text-muted)">想看更多？嘗試移除一個篩選條件，或調整可用時段。</p>
           </div>
           <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('search-tsg').scrollIntoView({behavior:'smooth', block:'center'})">調整時段</button>

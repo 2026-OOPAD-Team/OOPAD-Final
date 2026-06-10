@@ -56,6 +56,16 @@ class PetitionAssistant {
 
         if (this.sendBtn) {
             this.sendBtn.addEventListener('click', () => this.sendEmail());
+            // Honest degradation: when the teacher has no usable email
+            // (scraped placeholders are blanked server-side), disable the
+            // primary CTA up front instead of alert()-ing after the click.
+            // The copy flow stays available.
+            if (!this.data.teacherEmail || this.data.teacherEmail.trim() === "") {
+                this.sendBtn.disabled = true;
+                this.sendBtn.textContent = "教師信箱缺漏，請複製內容自行寄送";
+                this.sendBtn.style.opacity = '.55';
+                this.sendBtn.style.cursor = 'not-allowed';
+            }
         }
 
         // Load first template by default
@@ -126,7 +136,11 @@ class PetitionAssistant {
 
     saveCustomTemplate() {
         localStorage.setItem('custom_petition_body', this.editor.value);
-        alert('自定義內容已儲存！');
+        if (this.saveBtn) {
+            const originalText = this.saveBtn.innerText;
+            this.saveBtn.innerText = '已儲存！';
+            setTimeout(() => { this.saveBtn.innerText = originalText; }, 2000);
+        }
     }
 
     copyToClipboard() {
@@ -143,8 +157,9 @@ class PetitionAssistant {
     }
 
     sendEmail() {
+        // Defensive guard only — the button is disabled in init() when
+        // the email is missing, so this path shouldn't be reachable.
         if (!this.data.teacherEmail || this.data.teacherEmail.trim() === "") {
-            alert("教師信箱缺漏，請自行查詢教師信箱。");
             return;
         }
 

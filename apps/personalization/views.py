@@ -107,12 +107,15 @@ class CalendarSyncView(MobileAwareView):
             response["Content-Disposition"] = f'attachment; filename="{filename}"'
             return response
 
-        # Default: console preview.
+        # Default: console preview. The domain SyncReport.message is an
+        # English developer string ("Logged N events for ..."); localize
+        # here so the zh-TW UI never surfaces it.
         adapter = build_console_adapter()
         report = adapter.sync(version)
         request.session["personalization.calendar.last_result"] = {
-            "adapter": report.adapter_name,
-            "message": report.message,
+            "message": (
+                f"已產生 {report.event_count} 筆預覽事件（僅預覽，未對外發送）。"
+            ),
             "event_count": report.event_count,
             "log": adapter.log,
         }

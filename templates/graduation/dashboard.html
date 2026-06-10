@@ -17,7 +17,13 @@
   <div class="flex items-baseline justify-between mb-1">
     <h1 class="text-[24px] font-bold tracking-tight">畢業規劃</h1>
   </div>
-  <p class="text-sm mb-5" style="color: var(--text-muted)">主修、雙主修與學程的畢業進度一覽。重疊抵免以斜線標示。</p>
+  <p class="text-sm mb-5" style="color: var(--text-muted)">主修、雙主修與學程的畢業進度一覽。</p>
+
+  {% if joined_name %}
+    <div class="app-card p-3 mb-4" style="background: var(--success-50, #ecfdf5); border-color: var(--success-500);">
+      <p class="text-[13px]" style="color: var(--success-700)">已加入「{{ joined_name }}」身分別，下方進度已開始追蹤。</p>
+    </div>
+  {% endif %}
 
   <!-- Identity tabs -->
   <div class="tabs mb-6 hot" data-hot="identity-tabs">
@@ -28,7 +34,7 @@
   </div>
 
   <!-- Top summary row: rings + cta -->
-  <div class="grid gap-4 mb-6" style="grid-template-columns: 1fr 1fr 1fr 1.2fr;">
+  <div class="grid gap-4 mb-6" style="grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));">
     {% for item in identity_progress %}
       <div class="app-card p-5 hot" data-hot="ring-{{ item.code }}" data-identity-card data-identity="{{ item.name }}">
         <div class="flex items-center justify-between mb-3">
@@ -54,7 +60,7 @@
       </div>
     {% empty %}
       <div class="app-card p-5">
-        <p class="text-sm" style="color: var(--text-muted)">尚未設定身份別畢業規則。</p>
+        <p class="text-sm" style="color: var(--text-muted)">尚未設定身分別。請在下方選擇主修、雙主修或輔修，學程請至「學程推薦」頁加入。</p>
       </div>
     {% endfor %}
     <!-- CTA -->
@@ -94,6 +100,26 @@
       </div>
     {% endif %}
   </div>
+
+  {% if request.user.is_authenticated and available_identity_requirements %}
+    <div class="app-card p-5 mb-6" data-hot="identity-join">
+      <div class="flex items-baseline justify-between mb-2">
+        <h2 class="text-[15px] font-semibold">設定身分別</h2>
+      </div>
+      <p class="text-xs mb-3" style="color: var(--text-muted)">
+        選擇主修、雙主修或輔修的畢業規則，系統會分別追蹤各身分別的學分完成度。學程請至「<a href="{% url 'graduation:programs' %}" style="color: var(--primary-700)">學程推薦</a>」頁加入。
+      </p>
+      <form method="post" action="{% url 'graduation:identity-join' %}" class="flex items-center gap-2 flex-wrap">
+        {% csrf_token %}
+        <select name="requirement_code" class="btn btn-sm" style="border: 1.5px solid var(--border); background: var(--bg-elevated); min-width: 260px;">
+          {% for req in available_identity_requirements %}
+            <option value="{{ req.code }}">{{ req.get_identity_type_display }}｜{{ req.name }}</option>
+          {% endfor %}
+        </select>
+        <button type="submit" class="btn btn-primary btn-sm">加入身分別</button>
+      </form>
+    </div>
+  {% endif %}
 
   <div class="grid gap-5" style="grid-template-columns: 1.6fr 1fr;">
     <!-- LEFT: category breakdown -->

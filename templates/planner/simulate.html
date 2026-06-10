@@ -35,17 +35,27 @@
   <div class="grid gap-5" style="grid-template-columns: 360px 1fr;">
     <aside>
       <div class="app-card p-4">
-        <div class="flex items-baseline justify-between mb-3">
+        <div class="flex items-baseline justify-between mb-1">
           <p class="text-[14px] font-semibold">
             想登記的課程 (<span id="cand-count">{{ report_count }}</span>)
           </p>
         </div>
+        <p class="text-[11px] mb-3" style="color: var(--text-muted)">
+          預設帶入你的計畫與已選課程，可在此增減。
+        </p>
+        <form id="cand-add" class="flex gap-1.5 mb-3">
+          <input id="cand-input" placeholder="輸入課號（例如 CSIE2110）"
+                 class="flex-1 text-[12.5px] px-2.5 py-1.5 rounded"
+                 style="border: 1.5px solid var(--border); background: var(--bg-elevated); color: var(--text); min-width: 0;">
+          <button type="submit" class="btn btn-secondary btn-sm" style="flex-shrink: 0">加入</button>
+        </form>
         <div class="space-y-2" id="cand"></div>
       </div>
 
       <div class="app-card p-4 mt-3">
         <p class="text-[12px] font-semibold mb-2" style="color: var(--text-muted); letter-spacing: .04em">模擬參數</p>
         <div class="space-y-2.5 text-[12.5px]">
+          <div class="flex justify-between"><span>身分</span><strong>{{ identity_label }}</strong></div>
           <div class="flex justify-between"><span>歷史資料來源</span><strong>歷年選課紀錄</strong></div>
           <div class="flex justify-between"><span>估算方式</span><strong>依歷年中籤比例</strong></div>
         </div>
@@ -87,6 +97,29 @@
     document.getElementById('simulate-payload').textContent || '{}',
   );
   const reports = payload.reports || [];
+  const codes = reports.map((r) => r.course_code);
+
+  // UC-14 spec step 1: the student inputs the list to simulate. The
+  // backend already accepts repeated ?course= overrides; this UI just
+  // rebuilds the query string and reloads. An emptied list navigates to
+  // the bare path, which falls back to the plan-derived default.
+  function go(nextCodes) {
+    const base = window.location.pathname;
+    if (!nextCodes.length) { window.location.href = base; return; }
+    window.location.href = base + '?' +
+      nextCodes.map((c) => 'course=' + encodeURIComponent(c)).join('&');
+  }
+
+  const addForm = document.getElementById('cand-add');
+  if (addForm) {
+    addForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const input = document.getElementById('cand-input');
+      const value = (input.value || '').trim().toUpperCase();
+      if (!value || codes.includes(value)) { input.value = ''; return; }
+      go([...codes, value]);
+    });
+  }
 
   const verdictLabel = {
     safe: '高機率錄取，往年餘額充足。',
@@ -112,7 +145,13 @@
       <div class="flex items-center gap-2 p-2 rounded" style="background: var(--bg-subtle)">
         <span class="text-[10.5px] font-mono" style="color: var(--text-muted); min-width: 80px;">${r.course_code}</span>
         <span class="text-[12.5px] font-medium flex-1">${r.course_name}</span>
+        <button type="button" data-remove-code="${r.course_code}" title="自模擬清單移除"
+          style="border: none; background: none; cursor: pointer; color: var(--text-soft); font-size: 14px; padding: 0 4px;">×</button>
       </div>`).join('');
+    cand.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-remove-code]');
+      if (btn) go(codes.filter((c) => c !== btn.dataset.removeCode));
+    });
   }
 
   const rows = document.getElementById('rows');

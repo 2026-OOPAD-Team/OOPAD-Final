@@ -144,6 +144,12 @@
       var hidden = menu.classList.contains('hidden');
       menu.classList.toggle('hidden');
       toggle.setAttribute('aria-expanded', hidden ? 'true' : 'false');
+      if (hidden) {
+        // Just opened — move focus into the listbox so keyboard users
+        // can Tab/Enter through the options.
+        var first = menu.querySelector('[data-sort-value]');
+        if (first) first.focus();
+      }
     });
 
     menu.querySelectorAll('[data-sort-value]').forEach(function (opt) {
@@ -157,6 +163,12 @@
         url.searchParams.delete('page');
         window.location.href = url.toString();
       });
+      opt.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          opt.click();
+        }
+      });
     });
 
     // Click outside closes the menu.
@@ -166,6 +178,15 @@
           e.target !== toggle) {
         menu.classList.add('hidden');
         toggle.setAttribute('aria-expanded', 'false');
+      }
+    });
+
+    // Escape closes the menu and returns focus to the toggle.
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && !menu.classList.contains('hidden')) {
+        menu.classList.add('hidden');
+        toggle.setAttribute('aria-expanded', 'false');
+        toggle.focus();
       }
     });
   }

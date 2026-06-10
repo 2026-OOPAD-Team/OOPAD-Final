@@ -26,8 +26,7 @@
       <div class="app-card p-5">
         <p class="text-[14px] font-semibold mb-2">本學期修課</p>
         <p class="text-[12.5px]" style="color: var(--text-muted)">
-          以下 {{ course_count }} 門課會被一起匯出。對應 version_id：
-          <code>{{ version.version_id }}</code>
+          以下 {{ course_count }} 門課會被一起匯出。
         </p>
 
         <ul class="mt-3 space-y-1 text-[13px]">
@@ -61,7 +60,7 @@
       <div class="app-card p-5">
         <p class="text-[14px] font-semibold mb-2">怎麼匯入</p>
         <ol class="list-decimal pl-5 text-[12.5px] space-y-1.5" style="color: var(--text-muted)">
-          <li>按右側「下載 .ics」</li>
+          <li>點「下載 .ics」按鈕</li>
           <li>到
             <a class="underline" target="_blank" rel="noopener"
                href="https://calendar.google.com/calendar/u/0/r/settings/export">
@@ -70,7 +69,7 @@
           <li>選你剛剛下載的 .ics → 選要匯到哪個日曆 → 匯入</li>
         </ol>
         <p class="text-[11px] mt-3" style="color: var(--text-soft)">
-          匯入是單向操作；之後 Django 端課表變動時要重新匯出 + 匯入。
+          匯入是單向操作；之後課表有變動時，請重新下載並再次匯入。
           採用 RFC 5545 標準 + 每週 18 週的 <code>RRULE</code> 重複事件。
         </p>
       </div>
@@ -81,7 +80,6 @@
         <div class="flex items-baseline justify-between mb-3">
           <p class="text-[14px] font-semibold">最近一次預覽</p>
           <span class="text-[11px]" style="color: var(--text-muted)">
-            adapter: <code>{{ sync_result.adapter }}</code> ·
             {{ sync_result.event_count }} 個事件
           </span>
         </div>
