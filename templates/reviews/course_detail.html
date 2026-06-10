@@ -71,6 +71,22 @@
     <span id="back-icon"></span>返回課程評價
   </a>
 
+  {% comment %}
+  Result banners for the 加入候選 POST below: CandidateAddView redirects
+  back here with ?candidate_added=<code> on success or ?candidate_error=…
+  on failure (same pattern as batch_add.html's enrolled banner).
+  {% endcomment %}
+  {% if request.GET.candidate_added %}
+    <div class="app-card p-3 mb-3" style="background: var(--success-50, #ecfdf5); border-color: var(--success-500);">
+      <p class="text-[13px]" style="color: var(--success-700)">已將 {{ request.GET.candidate_added }} 加入候選池，可至 <a href="{% url 'planner:planner' %}" style="color: var(--primary-700)">我的課表</a> 查看。</p>
+    </div>
+  {% endif %}
+  {% if request.GET.candidate_error %}
+    <div class="app-card p-3 mb-3" style="background: var(--danger-50, #fef2f2); border-color: var(--danger-500);">
+      <p class="text-[13px]" style="color: var(--danger-700)">{{ request.GET.candidate_error }}</p>
+    </div>
+  {% endif %}
+
   <!-- Header info bar -->
   <div class="app-card p-5 mb-5 hot" data-hot="course-header">
     <div class="detail-head flex items-start justify-between gap-6 flex-wrap">
@@ -105,13 +121,19 @@
         </div>
         <div class="detail-actions flex items-center gap-2">
           {% comment %}
-          加入候選 deep-links into PlannerView with the slot=... query
-          string the view already consumes (see PlannerView.get_context_data
-          slot_request_pairs loop). The course lands in bucket g1 of the
-          candidate pool the next time the student opens /planner/.
+          加入候選 POSTs to planner:candidate-add, which persists the
+          course into the student's CandidatePoolRecord (bucket g1 by
+          default) and 302s back here with ?candidate_added=<code>
+          (or ?candidate_error=…) — rendered as the banners at the top
+          of this page. Same persisted-pool pattern as every other
+          加入候選 entry point (e.g. batch_add.html).
           {% endcomment %}
-          <a href="{% url 'planner:planner' %}?slot=g1:{{ course.code }}"
-             class="btn btn-secondary btn-sm">加入候選</a>
+          <form method="post" action="{% url 'planner:candidate-add' %}" class="inline m-0">
+            {% csrf_token %}
+            <input type="hidden" name="course_code" value="{{ course.code }}">
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <button type="submit" class="btn btn-secondary btn-sm">加入候選</button>
+          </form>
           <button type="button" id="open-petition-btn" class="btn btn-secondary btn-sm">生成加簽信</button>
           <a href="{% url 'reviews:write-for-course' course_code=course.code %}" class="btn btn-primary btn-sm">
             <span id="plus-icon"></span>我要評分

@@ -9,7 +9,12 @@ import json
 import logging
 
 from django.db import transaction
-from django.http import HttpRequest, HttpResponseRedirect, JsonResponse
+from django.http import (
+    HttpRequest,
+    HttpResponse,
+    HttpResponseRedirect,
+    JsonResponse,
+)
 from django.urls import reverse
 from django.utils.http import urlencode
 from django.views import View
@@ -199,29 +204,86 @@ class PlannerView(MobileAwareView):
 
         planner = build_planner_for_student(student_record)
 
-        # Resolve query-string candidate codes against the catalog so we
-        # can register them on the planner. Scoped lookup keeps this from
-        # materializing the full 13K-row catalog.
-        slot_request_codes = []
+        # Candidate pool = persisted entries FIRST, then ?slot= pairs.
+        # The pool used to live ONLY in the query string, so navigating
+        # to any plain /planner/ URL silently dropped it — now the
+        # CandidatePoolRecord written by the candidate-add/-remove
+        # endpoints is the durable source and the query string layers
+        # deep-link extras on top.
+        from apps.planner.models import CandidatePoolRecord
+
+        pool_record = (
+            CandidatePoolRecord.objects.filter(student=student_record).first()
+            if student_record.pk
+            else None
+        )
+        persisted_pairs: list[tuple[str, str]] = [
+            (entry["bucket"], entry["code"])
+            for entry in _normalized_pool_entries(
+                pool_record.entries if pool_record else [],
+            )
+        ]
         slot_request_pairs: list[tuple[str, str]] = []
         for raw in self.request.GET.getlist("slot"):
             if ":" not in raw:
                 continue
             bucket, code = raw.split(":", 1)
             slot_request_pairs.append((bucket, code))
-            slot_request_codes.append(code)
+        merged_pairs: list[tuple[str, str]] = []
+        for pair in (*persisted_pairs, *slot_request_pairs):
+            if pair not in merged_pairs:
+                merged_pairs.append(pair)
+
+        # Resolve the merged candidate codes against the catalog so we
+        # can register them on the planner. Scoped lookup keeps this from
+        # materializing the full 13K-row catalog.
+        slot_request_codes = [code for _bucket, code in merged_pairs]
         slot_course_lookup = {
             r.code: course_record_to_domain(r)
             for r in CourseRecord.objects
             .select_related("teacher")
             .filter(code__in=slot_request_codes)
         } if slot_request_codes else {}
-        for bucket, code in slot_request_pairs:
+        valid_pairs: list[tuple[str, str]] = []
+        for bucket, code in merged_pairs:
             course = slot_course_lookup.get(code)
             if course is None:
                 continue
+            valid_pairs.append((bucket, code))
             with contextlib.suppress(ValueError):
                 planner.add_candidate(bucket, course)
+
+        # Persist the merged pool back. INTENTIONAL GET side effect:
+        # visiting a shared ?slot= deep link folds those pairs into the
+        # viewer's own saved pool, so the combination keeps surviving
+        # navigation afterwards. Codes that no longer resolve in the
+        # catalog are pruned here for the same reason the slot loop
+        # skips them. A plain GET whose merge equals the stored list
+        # (the overwhelmingly common case) skips the write entirely.
+        if student_record.pk:
+            new_entries = [
+                {"bucket": bucket, "code": code}
+                for bucket, code in valid_pairs
+            ]
+            stored_entries = list(pool_record.entries or []) if pool_record else []
+            should_write = (
+                new_entries != stored_entries
+                if pool_record is not None
+                else bool(new_entries)
+            )
+            if should_write:
+                with transaction.atomic():
+                    record, _created = (
+                        CandidatePoolRecord.objects
+                        .select_for_update()
+                        .get_or_create(
+                            student=student_record,
+                            defaults={"entries": new_entries},
+                        )
+                    )
+                    if record.entries != new_entries:
+                        record.entries = new_entries
+                        record.save(update_fields=["entries", "updated_at"])
 
         # The candidate pool only holds what the user explicitly added
         # (批次加入 / 可行性頁 deep links via ?slot=). No auto-filled
@@ -1358,6 +1420,41 @@ class RecordsView(MobileAwareView):
         return back(saved=f"已記錄 {semester} {course.name}")
 
 
+def _validated_next_url(request: HttpRequest, default: str) -> str:
+    """Same-origin ``next`` redirect target for form POST flows.
+
+    Shared by EnrollView and the candidate-pool endpoints so the
+    open-redirect guard lives in exactly one place. Falls back to
+    ``default`` when ``next`` is absent or fails the same-origin check.
+    """
+    from django.utils.http import url_has_allowed_host_and_scheme
+
+    candidate = request.POST.get("next", "")
+    if candidate and url_has_allowed_host_and_scheme(
+        candidate, allowed_hosts={request.get_host()},
+    ):
+        return candidate
+    return default
+
+
+def _merge_query_params(url: str, params: dict[str, str]) -> str:
+    """Merge banner params into ``url``, query-aware.
+
+    The redirect target may already carry a query string (e.g.
+    ``/planner/batch-add/?page=3`` from the paginated list), so the
+    banner params are merged via urllib.parse instead of blindly
+    appending ``?...`` — that used to produce two ``?`` and dump the
+    user back on page 1.
+    """
+    from urllib.parse import parse_qsl, urlsplit, urlunsplit
+    from urllib.parse import urlencode as _urlencode
+
+    parts = urlsplit(url)
+    query = dict(parse_qsl(parts.query, keep_blank_values=True))
+    query.update(params)
+    return urlunsplit(parts._replace(query=_urlencode(query)))
+
+
 class EnrollView(View):
     """POST /planner/enroll/ — 直接選課.
 
@@ -1469,32 +1566,227 @@ class EnrollView(View):
     @staticmethod
     def _next_url(request: HttpRequest) -> str:
         """Same-origin redirect target for the form flow (default: batch-add)."""
-        from django.utils.http import url_has_allowed_host_and_scheme
-
-        candidate = request.POST.get("next", "")
-        if candidate and url_has_allowed_host_and_scheme(
-            candidate, allowed_hosts={request.get_host()},
-        ):
-            return candidate
-        return reverse("planner:batch-add")
+        return _validated_next_url(request, reverse("planner:batch-add"))
 
     @classmethod
     def _next_url_with_params(cls, request: HttpRequest, params: dict[str, str]) -> str:
-        """Merge banner params into the ``next`` URL, query-aware.
+        """Merge banner params into the ``next`` URL, query-aware."""
+        return _merge_query_params(cls._next_url(request), params)
 
-        The redirect target may already carry a query string (e.g.
-        ``/planner/batch-add/?page=3`` from the paginated list), so the
-        banner params are merged via urllib.parse instead of blindly
-        appending ``?...`` — that used to produce two ``?`` and dump the
-        user back on page 1.
-        """
-        from urllib.parse import parse_qsl, urlsplit, urlunsplit
-        from urllib.parse import urlencode as _urlencode
 
-        parts = urlsplit(cls._next_url(request))
-        query = dict(parse_qsl(parts.query, keep_blank_values=True))
-        query.update(params)
-        return urlunsplit(parts._replace(query=_urlencode(query)))
+# ---------------------------------------------------------------------------
+# UC-3 — persisted candidate pool endpoints
+# ---------------------------------------------------------------------------
+
+DEFAULT_CANDIDATE_BUCKET = "g1"
+
+
+def _candidate_wants_json(request: HttpRequest) -> bool:
+    """JSON contract trigger: fetch posts send ``Accept: application/json``."""
+    accept = request.headers.get("Accept") or ""
+    return (
+        "application/json" in accept
+        or "application/json" in (request.content_type or "")
+    )
+
+
+def _candidate_request_fields(request: HttpRequest) -> tuple[str, str]:
+    """Extract ``(course_code, bucket)`` from a form- or JSON-encoded POST."""
+    if "application/json" in (request.content_type or ""):
+        try:
+            body = json.loads(request.body.decode("utf-8") or "{}")
+        except (ValueError, UnicodeDecodeError):
+            body = {}
+        course_code = str(body.get("course_code") or "").strip()
+        bucket = str(body.get("bucket") or "").strip()
+    else:
+        course_code = (request.POST.get("course_code") or "").strip()
+        bucket = (request.POST.get("bucket") or "").strip()
+    return course_code, bucket
+
+
+def _normalized_pool_entries(raw: object) -> list[dict]:
+    """Sanitize a stored ``CandidatePoolRecord.entries`` list.
+
+    Drops malformed rows and deduplicates (bucket, code) pairs while
+    preserving order, so junk that ever lands in the JSON column can't
+    propagate into the planner payload.
+    """
+    entries: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+    for entry in raw if isinstance(raw, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        bucket = str(entry.get("bucket") or "").strip()
+        code = str(entry.get("code") or "").strip()
+        if not bucket or not code or (bucket, code) in seen:
+            continue
+        seen.add((bucket, code))
+        entries.append({"bucket": bucket, "code": code})
+    return entries
+
+
+def _pool_buckets_payload(entries: list[dict]) -> list[dict]:
+    """Pool entries → the ``planner_payload.candidate_buckets`` shape."""
+    by_bucket: dict[str, list[str]] = {}
+    for entry in entries:
+        by_bucket.setdefault(entry["bucket"], []).append(entry["code"])
+    return [
+        {"id": bucket, "label": bucket, "candidates": codes, "picked": None}
+        for bucket, codes in sorted(by_bucket.items())
+    ]
+
+
+class _CandidatePoolEndpointBase(View):
+    """Shared plumbing for the candidate add / remove POST endpoints.
+
+    Contract (mirrored by the React planner and the server-rendered
+    forms):
+
+    - form POST → 302 to the validated same-origin ``next`` (default
+      ``planner:planner``) with a banner param appended query-aware
+    - fetch POST with ``Accept: application/json`` → JSON
+      ``{"ok": true, "buckets": [...]}`` in the
+      ``planner_payload.candidate_buckets`` shape
+    - anonymous → login redirect (form) / 403 ``{"ok": false,
+      "reason": "anonymous"}`` (json)
+    """
+
+    http_method_names = ["post"]
+
+    def post(self, request, *args, **kwargs):
+        wants_json = _candidate_wants_json(request)
+        student_record = _resolve_student_record(request)
+        if student_record is None or not student_record.pk:
+            if wants_json:
+                return JsonResponse(
+                    {"ok": False, "reason": "anonymous"}, status=403,
+                )
+            # Send the user back to the page they clicked 加入候選 on
+            # after logging in, not to a hardcoded planner page — the
+            # POSTed "next" is same-origin-validated before reuse.
+            origin = _validated_next_url(request, reverse("planner:planner"))
+            return HttpResponseRedirect(
+                f"{reverse('core:login')}?{urlencode({'next': origin})}"
+            )
+
+        course_code, bucket = _candidate_request_fields(request)
+        if not course_code:
+            return self._fail(request, wants_json, "缺少課程代碼", 400)
+        return self.handle(
+            request,
+            wants_json=wants_json,
+            student_record=student_record,
+            course_code=course_code,
+            bucket=bucket,
+        )
+
+    def handle(self, request: HttpRequest, **kwargs) -> HttpResponse:  # pragma: no cover — abstract
+        raise NotImplementedError
+
+    @staticmethod
+    def _fail(
+        request: HttpRequest, wants_json: bool, message: str, status: int,
+    ) -> HttpResponse:
+        if wants_json:
+            return JsonResponse(
+                {"ok": False, "error": message}, status=status,
+            )
+        return HttpResponseRedirect(_merge_query_params(
+            _validated_next_url(request, reverse("planner:planner")),
+            {"candidate_error": message},
+        ))
+
+    @staticmethod
+    def _succeed(
+        request: HttpRequest, wants_json: bool, entries: list[dict],
+        banner: dict[str, str],
+    ) -> HttpResponse:
+        if wants_json:
+            return JsonResponse(
+                {"ok": True, "buckets": _pool_buckets_payload(entries)},
+            )
+        return HttpResponseRedirect(_merge_query_params(
+            _validated_next_url(request, reverse("planner:planner")),
+            banner,
+        ))
+
+
+class CandidateAddView(_CandidatePoolEndpointBase):
+    """POST /planner/candidates/add/ — persist a course into the pool.
+
+    Fields: ``course_code`` (required), ``bucket`` (optional, default
+    ``g1``), ``next`` (optional same-origin redirect). Unknown course
+    codes bounce back with ``?candidate_error=…`` (form) or a 400 JSON
+    body — never a 500. (bucket, code) pairs are deduplicated, so the
+    add is idempotent.
+    """
+
+    def handle(self, request, *, wants_json, student_record, course_code,
+               bucket):
+        from apps.planner.models import CandidatePoolRecord
+
+        bucket = bucket or DEFAULT_CANDIDATE_BUCKET
+        if not CourseRecord.objects.filter(code=course_code).exists():
+            return self._fail(
+                request, wants_json, f"未知課程代碼: {course_code}", 400,
+            )
+
+        # Serialize concurrent pool edits (two tabs adding at once) the
+        # same way FuturePlanSaveView does: lock the row inside the
+        # transaction so the JSON list update isn't last-write-wins.
+        with transaction.atomic():
+            record, _created = (
+                CandidatePoolRecord.objects.select_for_update().get_or_create(
+                    student=student_record, defaults={"entries": []},
+                )
+            )
+            entries = _normalized_pool_entries(record.entries)
+            if not any(
+                e["bucket"] == bucket and e["code"] == course_code
+                for e in entries
+            ):
+                entries.append({"bucket": bucket, "code": course_code})
+            record.entries = entries
+            record.save(update_fields=["entries", "updated_at"])
+        return self._succeed(
+            request, wants_json, entries, {"candidate_added": course_code},
+        )
+
+
+class CandidateRemoveView(_CandidatePoolEndpointBase):
+    """POST /planner/candidates/remove/ — drop a course from the pool.
+
+    Fields: ``course_code`` (required), ``bucket`` (optional — when
+    omitted the code is removed from EVERY bucket), ``next`` (optional
+    same-origin redirect). Removing an absent code is an idempotent
+    no-op success, and the code is intentionally NOT validated against
+    the catalog: a course deleted from the catalog must still be
+    removable from the pool.
+    """
+
+    def handle(self, request, *, wants_json, student_record, course_code,
+               bucket):
+        from apps.planner.models import CandidatePoolRecord
+
+        with transaction.atomic():
+            record, _created = (
+                CandidatePoolRecord.objects.select_for_update().get_or_create(
+                    student=student_record, defaults={"entries": []},
+                )
+            )
+            entries = [
+                e for e in _normalized_pool_entries(record.entries)
+                if not (
+                    e["code"] == course_code
+                    and (not bucket or e["bucket"] == bucket)
+                )
+            ]
+            record.entries = entries
+            record.save(update_fields=["entries", "updated_at"])
+        return self._succeed(
+            request, wants_json, entries, {"candidate_removed": course_code},
+        )
 
 
 class VersionSaveView(View):

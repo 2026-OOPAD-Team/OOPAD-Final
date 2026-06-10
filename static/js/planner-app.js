@@ -268,11 +268,16 @@ function ScheduleGrid({
     "\u79FB\u9664"
   ));
 }
-function CandidateChip({ course, status, onToggle, onEnroll, enrollState }) {
+function CandidateChip({ course, status, onToggle, onEnroll, enrollState, onRemove, removeState }) {
   const conflict = status === "conflict";
   const selected = status === "selected";
   const enrolling = enrollState === "saving";
   const enrollError = enrollState && enrollState.startsWith("error:") ? enrollState.slice(6) : "";
+  const removing = removeState === "saving";
+  const removeError = removeState && removeState.startsWith("error:") ? removeState.slice(6) : "";
+  // ~28px square suits mouse pointers; coarse (touch) pointers get a
+  // >= 40px effective target so the X is comfortably tappable.
+  const removeSize = IS_COARSE_POINTER ? 40 : 28;
   return /* @__PURE__ */ React.createElement(
     "div",
     {
@@ -301,7 +306,7 @@ function CandidateChip({ course, status, onToggle, onEnroll, enrollState }) {
         transition: "all .12s"
       }
     },
-    /* @__PURE__ */ React.createElement("div", { className: "flex-1 min-w-0" }, /* @__PURE__ */ React.createElement("p", { style: { fontWeight: 600, fontSize: 13 }, title: course.annotation || void 0 }, course.name), /* @__PURE__ */ React.createElement("p", { style: { fontSize: 11, opacity: 0.75, fontFamily: "var(--font-mono)" } }, course.teacher, " \xB7 ", course.credits, " \u5B78\u5206 \xB7 ", course.code), enrollError && /* @__PURE__ */ React.createElement("p", { style: { fontSize: 10.5, color: selected ? "#fff" : "var(--danger-600)" } }, enrollError)),
+    /* @__PURE__ */ React.createElement("div", { className: "flex-1 min-w-0" }, /* @__PURE__ */ React.createElement("p", { style: { fontWeight: 600, fontSize: 13 }, title: course.annotation || void 0 }, course.name), /* @__PURE__ */ React.createElement("p", { style: { fontSize: 11, opacity: 0.75, fontFamily: "var(--font-mono)" } }, course.teacher, " \xB7 ", course.credits, " \u5B78\u5206 \xB7 ", course.code), enrollError && /* @__PURE__ */ React.createElement("p", { style: { fontSize: 10.5, color: selected ? "#fff" : "var(--danger-600)" } }, enrollError), removeError && /* @__PURE__ */ React.createElement("p", { style: { fontSize: 10.5, color: selected ? "#fff" : "var(--danger-600)" } }, removeError)),
     conflict && /* @__PURE__ */ React.createElement("span", { className: "badge badge-conflict", style: { flexShrink: 0 } }, "\u885D\u5802"),
     !conflict && onEnroll && /* @__PURE__ */ React.createElement(
       "button",
@@ -327,7 +332,39 @@ function CandidateChip({ course, status, onToggle, onEnroll, enrollState }) {
       },
       enrolling ? "\u9078\u8AB2\u4E2D\u2026" : "\u76F4\u63A5\u9078\u8AB2"
     ),
-    selected && /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11, opacity: 0.85 } }, "\u2713")
+    selected && /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11, opacity: 0.85 } }, "\u2713"),
+    onRemove && /* @__PURE__ */ React.createElement(
+      "button",
+      {
+        type: "button",
+        "aria-label": "\u79FB\u9664\u5019\u9078",
+        title: "\u5F9E\u5019\u9078\u6C60\u79FB\u9664",
+        disabled: removing,
+        onClick: (e) => {
+          e.stopPropagation();
+          onRemove(course);
+        },
+        onKeyDown: (e) => e.stopPropagation(),
+        style: {
+          flexShrink: 0,
+          width: removeSize,
+          height: removeSize,
+          padding: 0,
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          border: "1px solid currentColor",
+          borderRadius: "var(--radius)",
+          background: "transparent",
+          color: "inherit",
+          opacity: removing ? 0.45 : 0.75,
+          fontSize: 13,
+          lineHeight: 1,
+          cursor: removing ? "wait" : "pointer"
+        }
+      },
+      "\u2715"
+    )
   );
 }
 // Phone-only replacement for the 5-column ScheduleGrid: one card per weekday
@@ -405,6 +442,9 @@ function PlannerApp() {
   const [poolGroups, setPoolGroups] = useState(payload.candidate_buckets || []);
   const [saveStates, setSaveStates] = useState({});
   const [enrollStates, setEnrollStates] = useState({});
+  // Candidate-pool removal per-chip state, keyed by `${bucketId}:${code}`.
+  // Values: 'saving' | 'error:<message>'.
+  const [removeStates, setRemoveStates] = useState({});
   function enrollCourse(course) {
     if (!payload.enroll_url) return;
     setEnrollStates((s) => ({ ...s, [course.code]: "saving" }));
@@ -431,6 +471,44 @@ function PlannerApp() {
         ...s,
         [course.code]: "error:\u9023\u7DDA\u5931\u6557\uFF0C\u8ACB\u518D\u8A66\u4E00\u6B21"
       }));
+    });
+  }
+  // Drop a candidate from the persisted pool (planner:candidate-remove),
+  // then sync poolGroups from the returned buckets so the chip disappears
+  // without a reload. Picks that survive the removal are preserved; a pick
+  // referencing the removed code resets to null.
+  function removeCandidate(groupId, course) {
+    const stateKey = `${groupId}:${course.code}`;
+    setRemoveStates((s) => ({ ...s, [stateKey]: "saving" }));
+    fetch("/planner/candidates/remove/", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-CSRFToken": _getCookie("csrftoken") || "",
+        Accept: "application/json"
+      },
+      body: new URLSearchParams({ course_code: course.code, bucket: groupId }).toString()
+    }).then((r) => r.json().then((data) => ({ ok: r.ok, data }))).then(({ ok, data }) => {
+      if (ok && data.ok) {
+        setRemoveStates((s) => {
+          const next = { ...s };
+          delete next[stateKey];
+          return next;
+        });
+        setPoolGroups((gs) => (data.buckets || []).map((b) => {
+          const prev = gs.find((g) => g.id === b.id);
+          const keepPick = prev && prev.picked && (b.candidates || []).includes(prev.picked);
+          return { ...b, picked: keepPick ? prev.picked : null };
+        }));
+      } else {
+        setRemoveStates((s) => ({
+          ...s,
+          [stateKey]: "error:" + (data.reason === "anonymous" ? "\u8ACB\u5148\u767B\u5165" : data.error || "\u79FB\u9664\u5931\u6557\uFF0C\u8ACB\u91CD\u8A66")
+        }));
+      }
+    }).catch(() => {
+      setRemoveStates((s) => ({ ...s, [stateKey]: "error:\u9023\u7DDA\u5931\u6557\uFF0C\u8ACB\u518D\u8A66\u4E00\u6B21" }));
     });
   }
   function saveCombo(comboKey, courses, name) {
@@ -503,7 +581,9 @@ function PlannerApp() {
         status,
         onToggle: () => !conflict && toggleCandidate(g.id, cid),
         onEnroll: enrollCourse,
-        enrollState: enrollStates[cid] || ""
+        enrollState: enrollStates[cid] || "",
+        onRemove: (course) => removeCandidate(g.id, course),
+        removeState: removeStates[`${g.id}:${cid}`] || ""
       }
     );
   }))))))), payload.available && combos.length > 0 && /* @__PURE__ */ React.createElement("div", { className: "mt-8" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-baseline justify-between mb-3" }, /* @__PURE__ */ React.createElement("h2", { className: "text-[18px] font-semibold" }, "\u53EF\u884C\u65B9\u6848\u7D44\u5408 \xB7 ", combos.length, " \u500B"), /* @__PURE__ */ React.createElement("a", { href: "/planner/compare/", className: "btn btn-secondary btn-sm" }, "\u4E26\u6392\u6BD4\u8F03 \u2192")), /* @__PURE__ */ React.createElement("div", { className: "grid gap-3", style: { gridTemplateColumns: isNarrow ? "1fr" : "repeat(3, 1fr)" } }, combos.map((combo, i) => {

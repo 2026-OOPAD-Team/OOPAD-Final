@@ -317,12 +317,18 @@ function ScheduleGrid({
 }
 
 // ─── Candidate chip in the pool ───────────────────────────────────────
-function CandidateChip({ course, status, onToggle, onEnroll, enrollState }) {
+function CandidateChip({ course, status, onToggle, onEnroll, enrollState, onRemove, removeState }) {
   const conflict = status === 'conflict';
   const selected = status === 'selected';
   const enrolling = enrollState === 'saving';
   const enrollError = enrollState && enrollState.startsWith('error:')
     ? enrollState.slice(6) : '';
+  const removing = removeState === 'saving';
+  const removeError = removeState && removeState.startsWith('error:')
+    ? removeState.slice(6) : '';
+  // ~28px square suits mouse pointers; coarse (touch) pointers get a
+  // >= 40px effective target so the X is comfortably tappable.
+  const removeSize = IS_COARSE_POINTER ? 40 : 28;
   return (
     <div onClick={() => onToggle?.(course)}
       role="button"
@@ -352,6 +358,9 @@ function CandidateChip({ course, status, onToggle, onEnroll, enrollState }) {
         {enrollError && (
           <p style={{ fontSize: 10.5, color: selected ? '#fff' : 'var(--danger-600)' }}>{enrollError}</p>
         )}
+        {removeError && (
+          <p style={{ fontSize: 10.5, color: selected ? '#fff' : 'var(--danger-600)' }}>{removeError}</p>
+        )}
       </div>
       {conflict && <span className="badge badge-conflict" style={{ flexShrink: 0 }}>衝堂</span>}
       {!conflict && onEnroll && (
@@ -371,6 +380,29 @@ function CandidateChip({ course, status, onToggle, onEnroll, enrollState }) {
         </button>
       )}
       {selected && <span style={{ fontSize: 11, opacity: 0.85 }}>✓</span>}
+      {onRemove && (
+        <button
+          type="button"
+          aria-label="移除候選"
+          title="從候選池移除"
+          disabled={removing}
+          onClick={(e) => { e.stopPropagation(); onRemove(course); }}
+          onKeyDown={(e) => e.stopPropagation()}
+          style={{
+            flexShrink: 0,
+            width: removeSize, height: removeSize, padding: 0,
+            display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+            border: '1px solid currentColor',
+            borderRadius: 'var(--radius)',
+            background: 'transparent', color: 'inherit',
+            opacity: removing ? 0.45 : 0.75,
+            fontSize: 13, lineHeight: 1,
+            cursor: removing ? 'wait' : 'pointer',
+          }}
+        >
+          ✕
+        </button>
+      )}
     </div>
   );
 }
@@ -471,6 +503,9 @@ function PlannerApp() {
   // enroll adds the code to addedCodes, which removes the chip from the
   // pool (the course now lives on the left grid).
   const [enrollStates, setEnrollStates] = useState({});
+  // Candidate-pool removal per-chip state, keyed by `${bucketId}:${code}`.
+  // Values: 'saving' | 'error:<message>'.
+  const [removeStates, setRemoveStates] = useState({});
 
   function enrollCourse(course) {
     if (!payload.enroll_url) return;
@@ -501,6 +536,50 @@ function PlannerApp() {
         setEnrollStates((s) => ({
           ...s, [course.code]: 'error:連線失敗，請再試一次',
         }));
+      });
+  }
+
+  // Drop a candidate from the persisted pool (planner:candidate-remove),
+  // then sync poolGroups from the returned buckets so the chip disappears
+  // without a reload. Picks that survive the removal are preserved; a pick
+  // referencing the removed code resets to null.
+  function removeCandidate(groupId, course) {
+    const stateKey = `${groupId}:${course.code}`;
+    setRemoveStates((s) => ({ ...s, [stateKey]: 'saving' }));
+    fetch('/planner/candidates/remove/', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'X-CSRFToken': _getCookie('csrftoken') || '',
+        Accept: 'application/json',
+      },
+      body: new URLSearchParams({ course_code: course.code, bucket: groupId }).toString(),
+    })
+      .then((r) => r.json().then((data) => ({ ok: r.ok, data })))
+      .then(({ ok, data }) => {
+        if (ok && data.ok) {
+          setRemoveStates((s) => {
+            const next = { ...s };
+            delete next[stateKey];
+            return next;
+          });
+          setPoolGroups((gs) => (data.buckets || []).map((b) => {
+            const prev = gs.find((g) => g.id === b.id);
+            const keepPick = prev && prev.picked && (b.candidates || []).includes(prev.picked);
+            return { ...b, picked: keepPick ? prev.picked : null };
+          }));
+        } else {
+          setRemoveStates((s) => ({
+            ...s,
+            [stateKey]: 'error:' + (
+              data.reason === 'anonymous' ? '請先登入' : (data.error || '移除失敗，請重試')
+            ),
+          }));
+        }
+      })
+      .catch(() => {
+        setRemoveStates((s) => ({ ...s, [stateKey]: 'error:連線失敗，請再試一次' }));
       });
   }
 
@@ -658,6 +737,8 @@ function PlannerApp() {
                               onToggle={() => !conflict && toggleCandidate(g.id, cid)}
                               onEnroll={enrollCourse}
                               enrollState={enrollStates[cid] || ''}
+                              onRemove={(course) => removeCandidate(g.id, course)}
+                              removeState={removeStates[`${g.id}:${cid}`] || ''}
                             />
                           );
                         })}

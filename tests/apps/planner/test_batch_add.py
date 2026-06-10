@@ -7,6 +7,8 @@ header totals (顯示 X 門可加入課程) staying full-set on every page.
 """
 from __future__ import annotations
 
+from urllib.parse import parse_qsl, urlsplit
+
 import pytest
 from django.urls import reverse
 
@@ -16,6 +18,7 @@ from apps.core.models import (
     StudentRecord,
     TeacherRecord,
 )
+from apps.planner.models import CandidatePoolRecord
 
 pytestmark = pytest.mark.django_db
 
@@ -133,22 +136,83 @@ def test_conflicting_row_keeps_candidate_button(client) -> None:
     _seed_catalog()
     response = client.get(_batch_add_url())
     content = response.content.decode("utf-8")
-    # TST0001 clashes with the enrolled AAA0000 slot.
-    assert "?slot=g1:TST0001" in content
-    assert 'name="course_code" value="TST0001"' not in content
-    # A non-conflicting row keeps both actions.
-    assert "?slot=g1:TST0002" in content
-    assert 'name="course_code" value="TST0002"' in content
+    # TST0001 clashes with the enrolled AAA0000 slot: only the
+    # candidate-add form carries its code (the enroll form is hidden).
+    assert content.count('name="course_code" value="TST0001"') == 1
+    # A non-conflicting row keeps both forms (enroll + candidate-add).
+    assert content.count('name="course_code" value="TST0002"') == 2
+
+
+def test_candidate_button_is_post_form_not_deep_link(client) -> None:
+    """加入候選 must POST to planner:candidate-add — the old
+    ?slot=g1:<code> deep link navigated away to /planner/ and the pool
+    was lost when the redirect chain was abandoned."""
+    _seed_catalog()
+    response = client.get(_batch_add_url())
+    content = response.content.decode("utf-8")
+    assert 'action="/planner/candidates/add/"' in content
+    assert "加入候選" in content
+    assert "?slot=g1:" not in content
 
 
 def test_conflicting_candidate_lands_in_pool(client) -> None:
-    """The 加入候選 deep link must actually register a conflicting
-    course as a candidate (add_candidate only rejects on the NFR-3
-    per-slot cap, not on timetable conflicts)."""
+    """POSTing 加入候選 must register even a conflicting course as a
+    candidate (CandidateAddView only validates the code exists, not
+    timetable conflicts)."""
     _seed_catalog()
-    response = client.get(reverse("planner:planner"), {"slot": "g1:TST0001"})
-    assert response.status_code == 200
+    # TST0001 clashes with the enrolled AAA0000 slot.
+    response = client.post(
+        reverse("planner:candidate-add"),
+        {"course_code": "TST0001", "next": _batch_add_url()},
+    )
+    assert response.status_code == 302
+    response = client.get(reverse("planner:planner"))
     bucket = next(
         b for b in response.context["candidate_buckets"] if b["id"] == "g1"
     )
     assert "TST0001" in bucket["candidates"]
+
+
+def test_candidate_form_next_field_carries_current_page(client) -> None:
+    """加入候選 from page N must round-trip back to page N — the form
+    mirrors the 直接選課 next field, so page 2 renders two next inputs
+    per row pointing at ?page=2 (one per form)."""
+    _seed_catalog()
+    response = client.get(_batch_add_url(), {"page": "2"})
+    content = response.content.decode("utf-8")
+    expected = f'name="next" value="{_batch_add_url()}?page=2"'
+    # 30 rows × (enroll + candidate-add) forms.
+    assert content.count(expected) == 60
+
+
+def test_candidate_form_post_adds_and_redirects_back_to_page(client) -> None:
+    """POSTing the form's data adds to the pool and 302s back to the
+    originating page — ?page intact, single ``?``, banner param
+    appended."""
+    student = _seed_catalog()
+    next_url = f"{_batch_add_url()}?page=2"
+    response = client.post(
+        reverse("planner:candidate-add"),
+        {"course_code": "TST0031", "next": next_url},
+    )
+    assert response.status_code == 302
+    location = response["Location"]
+    assert urlsplit(location).path == _batch_add_url()
+    assert location.count("?") == 1
+    query = dict(parse_qsl(urlsplit(location).query))
+    assert query["page"] == "2"
+    assert query["candidate_added"] == "TST0031"
+    record = CandidatePoolRecord.objects.get(student=student)
+    assert {"bucket": "g1", "code": "TST0031"} in record.entries
+
+
+def test_batch_add_renders_candidate_banners(client) -> None:
+    _seed_catalog()
+    response = client.get(_batch_add_url(), {"candidate_added": "TST0002"})
+    content = response.content.decode("utf-8")
+    assert "已將 TST0002 加入候選池" in content
+    assert 'href="/planner/"' in content
+    response = client.get(
+        _batch_add_url(), {"candidate_error": "未知課程代碼: NOSUCH"},
+    )
+    assert "未知課程代碼: NOSUCH" in response.content.decode("utf-8")

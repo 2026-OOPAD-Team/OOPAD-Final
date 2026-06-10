@@ -60,6 +60,16 @@
       <p class="text-[13px]" style="color: var(--danger-700)">{{ request.GET.enroll_error }}</p>
     </div>
   {% endif %}
+  {% if request.GET.candidate_added %}
+    <div class="app-card p-3 mb-3" style="background: var(--success-50, #ecfdf5); border-color: var(--success-500);">
+      <p class="text-[13px]" style="color: var(--success-700)">已將 {{ request.GET.candidate_added }} 加入候選池，可至 <a href="{% url 'planner:planner' %}" style="color: var(--primary-700)">我的課表</a> 查看。</p>
+    </div>
+  {% endif %}
+  {% if request.GET.candidate_error %}
+    <div class="app-card p-3 mb-3" style="background: var(--danger-50, #fef2f2); border-color: var(--danger-500);">
+      <p class="text-[13px]" style="color: var(--danger-700)">{{ request.GET.candidate_error }}</p>
+    </div>
+  {% endif %}
 
   <form method="get" action="{% url 'planner:batch-add' %}" class="mb-3">
     {% include "components/_course_filters.html" %}
@@ -108,7 +118,17 @@
                 <button type="submit" class="btn btn-primary btn-sm">直接選課</button>
               </form>
             {% endif %}
-            <a href="{% url 'planner:planner' %}?slot=g1:{{ row.code }}" class="btn btn-secondary btn-sm" title="加入候選池，用於排列組合比較">加入候選</a>
+            {% comment %}加入候選 persists into CandidatePoolRecord and
+            302s back to this exact page (next carries ?page=N like the
+            直接選課 form above) — the old ?slot=g1: deep link navigated
+            away to /planner/ and the pool was lost if the redirect
+            chain was abandoned.{% endcomment %}
+            <form method="post" action="{% url 'planner:candidate-add' %}" class="inline m-0">
+              {% csrf_token %}
+              <input type="hidden" name="course_code" value="{{ row.code }}">
+              <input type="hidden" name="next" value="{% url 'planner:batch-add' %}{% if next_query %}?{{ next_query }}{% endif %}">
+              <button type="submit" class="btn btn-secondary btn-sm" title="加入候選池，用於排列組合比較">加入候選</button>
+            </form>
           </span>
         </span>
       </div>

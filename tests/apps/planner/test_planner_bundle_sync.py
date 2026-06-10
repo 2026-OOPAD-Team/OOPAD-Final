@@ -26,9 +26,10 @@ BUNDLE_PATHS = (
 )
 
 # Markers covering the mobile work (fbb1758), the admission-cohort
-# annotation titles (#108), and the CompareApp RWD stacking work. A
-# marker missing from either file means one side of the hand-maintained
-# pair has drifted.
+# annotation titles (#108), the CompareApp RWD stacking work, and the
+# candidate-pool chip removal (removeCandidate posts to
+# planner:candidate-remove). A marker missing from either file means
+# one side of the hand-maintained pair has drifted.
 SYNC_MARKERS: list[str] = [
     "useIsNarrow",
     "IS_COARSE_POINTER",
@@ -37,6 +38,8 @@ SYNC_MARKERS: list[str] = [
     "annotation",
     "COMPARE_STACK_QUERY",
     "isStacked",
+    "removeCandidate",
+    "/planner/candidates/remove/",
 ]
 
 

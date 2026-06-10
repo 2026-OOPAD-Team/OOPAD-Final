@@ -169,6 +169,50 @@ def test_grade_distribution_empty_state_when_no_records(client) -> None:
     assert 'id="grade-dist-chart"' not in html
 
 
+def test_candidate_add_form_posts_back_to_detail_path(client) -> None:
+    """加入候選 is a POST form to planner:candidate-add (persisted pool),
+    not the legacy ?slot=g1:<code> deep link into PlannerView. The hidden
+    ``next`` field points back at this detail page so the redirect lands
+    where the student started."""
+    course, _ = _seed_course_and_student()
+    response = client.get(f"/reviews/{course.code}/")
+    html = response.content.decode("utf-8")
+    assert 'action="/planner/candidates/add/"' in html
+    assert (
+        f'<input type="hidden" name="course_code" value="{course.code}">'
+        in html
+    )
+    assert (
+        f'<input type="hidden" name="next" value="/reviews/{course.code}/">'
+        in html
+    )
+    # The old slot deep-link must be gone.
+    assert "?slot=g1:" not in html
+
+
+def test_candidate_added_banner_renders_on_redirect_back(client) -> None:
+    """After CandidateAddView 302s back with ?candidate_added=<code>,
+    the detail page shows the success banner with a planner link."""
+    course, _ = _seed_course_and_student()
+    response = client.get(
+        f"/reviews/{course.code}/", {"candidate_added": "CSC0004"}
+    )
+    assert response.status_code == 200
+    html = response.content.decode("utf-8")
+    assert "已將 CSC0004 加入候選池" in html
+    assert "我的課表" in html
+
+
+def test_candidate_error_banner_renders(client) -> None:
+    course, _ = _seed_course_and_student()
+    response = client.get(
+        f"/reviews/{course.code}/", {"candidate_error": "未知課程代碼: NOPE"}
+    )
+    assert response.status_code == 200
+    html = response.content.decode("utf-8")
+    assert "未知課程代碼: NOPE" in html
+
+
 def test_grade_distribution_chart_renders_when_records_exist(client) -> None:
     course, _ = _seed_course_and_student()
     GradeDistributionRecord.objects.create(

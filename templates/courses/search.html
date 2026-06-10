@@ -132,6 +132,24 @@
 
         {% include "components/_course_filters.html" %}
 
+        {% comment %}
+        Result banners for the per-card 加入候選 POST: CandidateAddView
+        302s back to this exact URL (filters / page / sort intact via the
+        hidden next field) with ?candidate_added=<code> on success or
+        ?candidate_error=… on failure. Same pattern as batch_add.html's
+        enrolled banner.
+        {% endcomment %}
+        {% if request.GET.candidate_added %}
+          <div class="app-card p-3" style="background: var(--success-50, #ecfdf5); border-color: var(--success-500);">
+            <p class="text-[13px]" style="color: var(--success-700)">已將 {{ request.GET.candidate_added }} 加入候選池，可至 <a href="{% url 'planner:planner' %}" style="color: var(--primary-700)">我的課表</a> 查看。</p>
+          </div>
+        {% endif %}
+        {% if request.GET.candidate_error %}
+          <div class="app-card p-3" style="background: var(--danger-50, #fef2f2); border-color: var(--danger-500);">
+            <p class="text-[13px]" style="color: var(--danger-700)">{{ request.GET.candidate_error }}</p>
+          </div>
+        {% endif %}
+
         <!-- results header -->
         <div class="flex items-center justify-between text-sm" id="results-toolbar">
           <span><strong>{{ total_count }}</strong> 門符合條件{% if request.GET.no_conflict %} · <span style="color: var(--text-muted)">已剔除 {{ filtered_out }} 門衝堂</span>{% endif %}</span>
@@ -223,9 +241,18 @@
                 <div class="flex-1"></div>
                 <span class="text-[11px] text-right" style="color:var(--text-muted); min-width:fit-content">{{ course.enrolled|default:"0" }}/{{ course.capacity|default:"0" }}</span>
               </div>
-              <div class="flex items-center justify-between mt-3 pt-2.5" style="border-top: 1px solid var(--border); position: relative; z-index: 1;">
-                <span class="enroll-note text-[11px]" style="color: var(--text-muted);"></span>
-                <button type="button" class="btn btn-primary btn-sm" data-enroll-code="{{ course.code }}">直接選課</button>
+              <div class="flex items-center justify-between gap-2 mt-3 pt-2.5" style="border-top: 1px solid var(--border); position: relative; z-index: 1;">
+                <span class="enroll-note text-[11px] min-w-0" style="color: var(--text-muted);"></span>
+                <div class="flex items-center gap-1.5">
+                  {% comment %}
+                  加入候選 submits the per-card POST form rendered AFTER
+                  the page-wide GET <form> closes (HTML forbids nested
+                  forms — see the candidate-add forms below the layout),
+                  wired up through the HTML5 form="" attribute.
+                  {% endcomment %}
+                  <button type="submit" form="candidate-add-{{ course.code }}" class="btn btn-secondary btn-sm whitespace-nowrap" title="加入候選池，用於排列組合比較">加入候選</button>
+                  <button type="button" class="btn btn-primary btn-sm whitespace-nowrap" data-enroll-code="{{ course.code }}">直接選課</button>
+                </div>
               </div>
             </div>
           {% empty %}
@@ -278,6 +305,23 @@
     </div>
   </div>
 </form>
+
+{% comment %}
+Per-card 加入候選 POST forms. The whole search layout above lives inside
+one page-wide GET <form> (timeslot grid + filters), and HTML drops
+nested <form> tags, so these POST to planner:candidate-add from out
+here; each result card's 加入候選 button targets its form via the HTML5
+form="" attribute. The hidden next field carries the CURRENT url
+including its query string so filters / page / sort survive the 302
+round-trip (CandidateAddView merges the banner param query-aware).
+{% endcomment %}
+{% for course in results_cards %}
+  <form method="post" action="{% url 'planner:candidate-add' %}" id="candidate-add-{{ course.code }}" hidden>
+    {% csrf_token %}
+    <input type="hidden" name="course_code" value="{{ course.code }}">
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+  </form>
+{% endfor %}
 {% endblock %}
 
 {% block extra_scripts %}
