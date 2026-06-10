@@ -56,6 +56,12 @@
       width: 100%;
     }
     .detail-actions .btn { min-height: 44px; }
+    /* Chart canvases must never widen the stacked column. With zero
+       reviews Chart.js skips init and a bare <canvas> keeps the HTML
+       default 300x150 intrinsic size; 300px + card padding forced the
+       single grid track to 342px and overflowed every viewport under
+       ~378px. */
+    canvas { max-width: 100%; }
   }
 </style>
 {% endblock %}
