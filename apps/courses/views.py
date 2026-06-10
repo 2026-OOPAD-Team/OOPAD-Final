@@ -1718,6 +1718,14 @@ _PARSED_FILTER_LABELS: dict[str, str] = {
     "no_conflict": "不衝堂",
     "keywords": "關鍵字",
     "nl_keywords": "關鍵字",  # legacy KeyBERT extras key
+    "category": "類型",
+}
+
+_CATEGORY_VALUE_LABELS: dict[str, str] = {
+    "ge": "通識",
+    "common": "共同科",
+    "required": "必修",
+    "elective": "選修",
 }
 
 
@@ -1740,6 +1748,8 @@ def _format_parsed_filter_value(key: str, value) -> str:
         return f"第 {_period_label(value)} 節"
     if key == "credits":
         return f"{value} 學分"
+    if key == "category":
+        return _CATEGORY_VALUE_LABELS.get(value, str(value))
     if key in ("a_plus_min", "min_a_plus_pct"):
         return f"{value:g}%"
     if isinstance(value, bool):
@@ -1769,6 +1779,52 @@ def _parsed_filters_display(parsed_filters: dict) -> list[dict]:
             "value": _format_parsed_filter_value(key, value),
         })
     return chips
+
+
+def _resolve_nl_departments(
+    departments: tuple[str, ...],
+) -> tuple[list[str], list[str]]:
+    """Map NL-parsed department tokens onto live offering departments.
+
+    The LLM emits fragments like 資工系 while the live catalog spells
+    資工系（學）/ 資工系（碩）, so exact matching zeroed out the result
+    set. A token resolves to every live department containing it (or
+    contained by it). Unresolved tokens are returned separately so the
+    caller demotes them to fuzzy keywords instead of dead-end hard
+    filters.
+    """
+    if not departments:
+        return [], []
+    live = set(
+        CourseOffering.objects.exclude(department="")
+        .values_list("department", flat=True)
+        .distinct()
+    )
+    resolved: list[str] = []
+    unresolved: list[str] = []
+    for token in departments:
+        cleaned = token.strip()
+        if not cleaned:
+            continue
+        hits = [d for d in live if cleaned in d or d in cleaned]
+        if hits:
+            resolved.extend(h for h in hits if h not in resolved)
+        else:
+            unresolved.append(cleaned)
+    return resolved, unresolved
+
+
+def _loosen_dept_token(token: str) -> str:
+    """Strip the organizational suffix off an unresolved dept token.
+
+    ``國際學院`` / ``心理系`` never appear verbatim in course names, but
+    their stems (國際 / 心理) routinely do — fuzzy fallback passes match
+    on the stem so a hallucinated department still narrows usefully.
+    """
+    for suffix in ("學系", "學院", "系", "所", "中心"):
+        if token.endswith(suffix) and len(token) > len(suffix) + 1:
+            return token[: -len(suffix)]
+    return token
 
 
 def _filter_by_departments_or(courses, departments: tuple[str, ...]):
@@ -1927,6 +1983,7 @@ class NLSearchView(BaseCourseView):
             context['nl_throttle_reason'] = nl_source_info.get('reason', '')
             context['nl_throttle_used'] = nl_source_info.get('used', 0)
             context['nl_throttle_limit'] = nl_source_info.get('limit', 0)
+            context['nl_relaxed'] = nl_source_info.get('relaxed', False)
 
         # Paginate so 16 MB responses become 200 KB responses.
         page_number = _safe_int(self.request.GET.get('page'), 1)
@@ -2052,10 +2109,33 @@ class NLSearchView(BaseCourseView):
         # Dept filter lives outside the strategy chain — same reason as
         # the keyword-only SearchView path: live catalog uses CSIE /
         # 通識 / 共同科 strings that the legacy DepartmentFilter doesn't
-        # understand. ``_filter_by_departments_or`` accepts the parsed
-        # canonical list and reuses the offering index.
+        # understand. Parsed tokens first resolve against the live
+        # offering departments (資工系 → 資工系（學）…); tokens that
+        # resolve to nothing become fuzzy keywords for the zero-result
+        # rescue pass instead of dead-end hard filters.
+        unresolved_dept_tokens: list[str] = []
         if parsed.departments:
-            results = _filter_by_departments_or(results, parsed.departments)
+            resolved_depts, unresolved_dept_tokens = _resolve_nl_departments(
+                parsed.departments,
+            )
+            if resolved_depts:
+                results = _filter_by_departments_or(
+                    results, tuple(resolved_depts),
+                )
+            elif unresolved_dept_tokens:
+                # No live department matches the parsed tokens at all —
+                # narrow by fuzzy text (suffix-stripped stems) instead
+                # of either dead-ending or silently showing the whole
+                # catalog under a 系所 chip.
+                results = _keyword_match(
+                    results,
+                    [_loosen_dept_token(t) for t in unresolved_dept_tokens],
+                )
+
+        # Course-type bucket (通識/共同科/必修/選修) — the LLM maps type
+        # intent here instead of pretending 通識 is a department.
+        if parsed.category:
+            results = _filter_by_course_type(results, parsed.category)
 
         # Rating / A+ rate / workload all filter at the view level,
         # sharing the inclusive-on-unknown helpers with
@@ -2086,6 +2166,27 @@ class NLSearchView(BaseCourseView):
         if parsed.is_empty() and parsed.keywords:
             results = _keyword_match(results, parsed.keywords)
 
+        # Zero-result rescue: an over-constrained parse must not
+        # dead-end the page (tester hit 找不到符合 on a perfectly
+        # reasonable fuzzy query). Re-run a fuzzy keyword pass over the
+        # WHOLE catalog with every textual token the parse produced;
+        # the template tells the user the filters were relaxed.
+        relaxed = False
+        if not results and query.strip():
+            fallback_tokens: list[str] = [
+                *parsed.keywords,
+                *parsed.subject_keywords,
+                *[_loosen_dept_token(t) for t in unresolved_dept_tokens],
+            ]
+            if parsed.instructor:
+                fallback_tokens.append(parsed.instructor)
+            if fallback_tokens:
+                relaxed_results = _keyword_match(all_courses, fallback_tokens)
+                if relaxed_results:
+                    results = relaxed_results
+                    relaxed = True
+        source_info["relaxed"] = relaxed
+
         parsed_filters: dict = {
             "days": list(parsed.days),
             "free_days": list(parsed.free_days),
@@ -2102,6 +2203,7 @@ class NLSearchView(BaseCourseView):
             "instructor": parsed.instructor,
             "subject_keywords": list(parsed.subject_keywords),
             "keywords": list(parsed.keywords),
+            "category": parsed.category,
         }
         # Strip empty / default entries so the template doesn't render
         # noise. ``get_context_data`` projects this dict through
