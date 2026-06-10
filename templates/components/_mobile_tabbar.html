@@ -17,16 +17,16 @@
     <a href="{% url 'courses:search' %}" id="t-search" class="mobile-tabbar__tab{% if request.resolver_match.namespace == 'courses' %} is-active{% endif %}">
       <span class="mb-1"></span>搜尋
     </a>
-    <a href="{% url 'planner:planner' %}" id="t-planner" class="mobile-tabbar__tab{% if request.resolver_match.namespace == 'planner' and request.resolver_match.url_name != 'future' %} is-active{% endif %}">
+    <a href="{% url 'planner:planner' %}" id="t-planner" class="mobile-tabbar__tab{% if request.resolver_match.namespace == 'planner' %} is-active{% endif %}">
       <span class="mb-1"></span>我的課表
     </a>
-    <a href="{% url 'planner:future' %}" id="t-future" class="mobile-tabbar__tab{% if request.resolver_match.url_name == 'future' %} is-active{% endif %}">
-      <span class="mb-1"></span>未來預排
+    <a href="{% url 'graduation:dashboard' %}" id="t-grad" class="mobile-tabbar__tab{% if request.resolver_match.namespace == 'graduation' %} is-active{% endif %}">
+      <span class="mb-1"></span>畢業規劃
     </a>
     <a href="{% url 'reviews:feed' %}" id="t-reviews" class="mobile-tabbar__tab{% if request.resolver_match.namespace == 'reviews' %} is-active{% endif %}">
       <span class="mb-1"></span>評價
     </a>
-    <a href="{% url 'personalization:calendar' %}" id="t-set" class="mobile-tabbar__tab{% if request.resolver_match.namespace == 'personalization' %} is-active{% endif %}">
+    <a href="{% url 'core:me' %}" id="t-set" class="mobile-tabbar__tab{% if request.resolver_match.url_name == 'me' or request.resolver_match.namespace == 'personalization' or request.resolver_match.url_name == 'notifications' %} is-active{% endif %}">
       <span class="mb-1"></span>個人
     </a>
   {% endif %}
@@ -38,7 +38,7 @@
     var pairs = [
       ['t-search', 'search'],
       ['t-planner', 'cal'],
-      ['t-future', 'sparkle'],
+      ['t-grad', 'cap'],
       ['t-reviews', 'star'],
       ['t-set', 'user'],
       ['t-dashboard', 'grid'],

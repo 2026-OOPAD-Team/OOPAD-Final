@@ -202,6 +202,7 @@ $pages = @(
     '/graduation/feasibility/',
     '/graduation/programs/',
     '/notifications/',
+    '/me/',
     '/calendar-sync/',
     '/calendar-sync/themes/'
 )

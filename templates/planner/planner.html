@@ -15,6 +15,7 @@ pages lose credit for fully-working features).
 {% endcomment %}
 <div class="max-w-[1280px] mx-auto px-6 pt-4 -mb-2 flex flex-wrap items-center gap-2 text-sm">
   <span class="text-xs font-semibold" style="color: var(--text-muted)">排課工具：</span>
+  <a href="{% url 'planner:future' %}" class="btn btn-secondary btn-sm">未來預排</a>
   <a href="{% url 'planner:my-schedules' %}" class="btn btn-secondary btn-sm">我的方案</a>
   <a href="{% url 'planner:simulate' %}" class="btn btn-secondary btn-sm">選課模擬</a>
   <a href="{% url 'planner:empty-slots' %}" class="btn btn-secondary btn-sm">空堂推薦</a>

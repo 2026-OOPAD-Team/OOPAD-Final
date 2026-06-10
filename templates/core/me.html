@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}個人 · NTNU CourseHub{% endblock %}
+
+{% block extra_head %}
+<style>
+  .me-row { display:flex; align-items:center; justify-content:space-between; min-height:44px; padding:0 16px; border-bottom:1px solid var(--border); color:inherit; font-size:14px; transition:.12s; }
+  .me-row:last-child { border-bottom:none; }
+  .me-row:hover { background: var(--bg-hover); }
+  .me-row-chevron { color: var(--text-soft); font-size:16px; }
+  button.me-row { width:100%; background:none; border:none; cursor:pointer; font:inherit; text-align:left; color: var(--danger-500); }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="max-w-[640px] mx-auto py-6">
+  <h1 class="text-[26px] font-bold tracking-tight mb-3">個人</h1>
+
+  {% if request.user.is_authenticated %}
+    <div class="app-card p-5 mb-4">
+      <p class="text-[18px] font-semibold">
+        {% if request.user.first_name %}{{ request.user.first_name }}{% else %}{{ request.user.username }}{% endif %}
+      </p>
+      <p class="text-[12.5px] mt-1" style="color: var(--text-muted); font-family: var(--font-mono);">
+        {% if is_teacher %}帳號{% else %}學號{% endif %} {{ request.user.username }}
+      </p>
+    </div>
+
+    <div class="app-card overflow-hidden" style="padding:0">
+      <a class="me-row" href="{% url 'core:notifications' %}">
+        <span>通知中心</span><span class="me-row-chevron">›</span>
+      </a>
+      <a class="me-row" href="{% url 'personalization:calendar' %}">
+        <span>行事曆同步</span><span class="me-row-chevron">›</span>
+      </a>
+      <a class="me-row" href="{% url 'personalization:themes' %}">
+        <span>主題設定</span><span class="me-row-chevron">›</span>
+      </a>
+      {% if not is_teacher %}
+        <a class="me-row" href="{% url 'planner:records' %}">
+          <span>修課紀錄</span><span class="me-row-chevron">›</span>
+        </a>
+      {% endif %}
+      <form action="{% url 'core:logout' %}" method="post" class="m-0">
+        {% csrf_token %}
+        <button type="submit" class="me-row">
+          <span>登出</span>
+        </button>
+      </form>
+    </div>
+  {% else %}
+    <div class="app-card p-6 text-center">
+      <p class="text-sm mb-4" style="color: var(--text-muted)">登入後可以管理通知、行事曆與主題設定。</p>
+      <a href="{% url 'core:login' %}?next=/me/" class="btn btn-primary">前往登入</a>
+    </div>
+  {% endif %}
+</div>
+{% endblock %}

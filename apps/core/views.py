@@ -288,6 +288,19 @@ class NotificationsView(MobileAwareView):
         return context
 
 
+class MeView(MobileAwareView):
+    """Personal hub — the mobile tabbar's 個人 destination.
+
+    A simple responsive list of account-level entries (notifications,
+    calendar sync, themes, course records) plus a logout form. The page
+    renders its own anonymous state — a login CTA card — instead of
+    redirecting, so the tabbar tab never bounces guests through a
+    redirect chain. Teachers see the same page minus student-only rows.
+    The layout is a single centered column, so no ``_m`` template.
+    """
+    template_name = "core/me.html"
+
+
 def _notification_time_label(created_at, now) -> str:
     """Render the timestamp the way the notifications card expects.
 
