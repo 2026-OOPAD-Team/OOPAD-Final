@@ -37,6 +37,11 @@ MIDDLEWARE = [
 
 ROOT_URLCONF = "config.urls"
 
+# Friendly zh-TW page instead of the bare 「禁止 (403)」 — the usual
+# trigger is a stale form after an account switch in another tab (see
+# apps.core.views.csrf_failure).
+CSRF_FAILURE_VIEW = "apps.core.views.csrf_failure"
+
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
