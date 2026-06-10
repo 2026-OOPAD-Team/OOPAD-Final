@@ -153,10 +153,14 @@
           </div>
         </div>
 
-        <!-- results -->
-        <div class="grid grid-cols-2 gap-3">
+        <!-- results: the whole card stays clickable through an overlay
+             link; the 直接選課 button sits above it (z-index) so both
+             actions coexist without nesting a button in an anchor. -->
+        <div class="grid grid-cols-2 gap-3" id="search-results" data-enroll-url="{% url 'planner:enroll' %}">
           {% for course in results_cards %}
-            <a href="/reviews/{{ course.code }}/" class="app-card app-card-hover p-4 hot block" data-hot="course-{{ course.code }}">
+            <div class="app-card app-card-hover p-4 hot block" style="position: relative;" data-hot="course-{{ course.code }}">
+              <a href="/reviews/{{ course.code }}/" aria-label="{{ course.name }} 課程詳情"
+                 style="position: absolute; inset: 0; z-index: 0;"></a>
               <div class="flex items-start justify-between mb-1 gap-2">
                 <span class="text-xs font-mono" style="color:var(--text-muted)">{{ course.code }}</span>
                 <div class="flex gap-1 flex-wrap justify-end">
@@ -202,7 +206,11 @@
                 <div class="flex-1"></div>
                 <span class="text-[11px] text-right" style="color:var(--text-muted); min-width:fit-content">{{ course.enrolled|default:"0" }}/{{ course.capacity|default:"0" }}</span>
               </div>
-            </a>
+              <div class="flex items-center justify-between mt-3 pt-2.5" style="border-top: 1px solid var(--border); position: relative; z-index: 1;">
+                <span class="enroll-note text-[11px]" style="color: var(--text-muted);"></span>
+                <button type="button" class="btn btn-primary btn-sm" data-enroll-code="{{ course.code }}">直接選課</button>
+              </div>
+            </div>
           {% empty %}
             <div class="col-span-2 app-card p-5 text-center">
               <p class="text-sm font-semibold">無符合條件的課程</p>
@@ -272,6 +280,65 @@
   } else {
     paintIcons();
   }
+})();
+</script>
+<script>
+// 直接選課 on result cards: POST /planner/enroll/ and report inline.
+// Mirrors the planner candidate-chip flow; conflicts / auth errors land
+// in the per-card note instead of an alert.
+(function () {
+  var container = document.getElementById('search-results');
+  if (!container) return;
+  var enrollUrl = container.dataset.enrollUrl;
+
+  function getCookie(name) {
+    var match = document.cookie.match(new RegExp('(^|; )' + name + '=([^;]+)'));
+    return match ? decodeURIComponent(match[2]) : '';
+  }
+
+  container.addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-enroll-code]');
+    if (!btn) return;
+    e.preventDefault();
+    var note = btn.parentElement.querySelector('.enroll-note');
+    btn.disabled = true;
+    btn.textContent = '選課中…';
+    fetch(enrollUrl, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': getCookie('csrftoken'),
+      },
+      body: JSON.stringify({ course_code: btn.dataset.enrollCode }),
+    })
+      .then(function (r) { return r.json().then(function (data) { return { status: r.status, data: data }; }); })
+      .then(function (res) {
+        if (res.data && res.data.ok) {
+          btn.textContent = res.data.already_enrolled ? '已在課表' : '✓ 已選課';
+          btn.classList.remove('btn-primary');
+          btn.classList.add('btn-secondary');
+          if (note) note.textContent = '已加入本學期課表';
+        } else {
+          btn.disabled = false;
+          btn.textContent = '直接選課';
+          if (note) {
+            note.textContent = res.status === 403
+              ? '請先登入後再選課'
+              : (res.data && res.data.error) || '選課失敗，請再試一次';
+            note.style.color = 'var(--danger-600)';
+          }
+        }
+      })
+      .catch(function () {
+        btn.disabled = false;
+        btn.textContent = '直接選課';
+        if (note) {
+          note.textContent = '連線失敗，請再試一次';
+          note.style.color = 'var(--danger-600)';
+        }
+      });
+  });
 })();
 </script>
 <script>
