@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}課表編輯 · NTNU CourseHub{% endblock %}
+{% block title %}課表版本紀錄 · NTNU CourseHub{% endblock %}
 {% block extra_head %}
 <style>
   .grid-schedule { display: grid; grid-template-columns: 36px repeat(5, 1fr); gap: 0; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--bg-elevated); }
@@ -34,12 +34,12 @@
 <div class="max-w-[1400px] mx-auto px-6 py-5">
   <div class="flex items-baseline justify-between mb-1">
     <div class="flex items-baseline gap-3">
-      <h1 class="text-[22px] font-bold tracking-tight" id="page-title">課表編輯</h1>
-      <span class="badge">草稿</span>
+      <h1 class="text-[22px] font-bold tracking-tight" id="page-title">課表版本紀錄</h1>
+      <span class="badge">唯讀檢視</span>
     </div>
   </div>
   <p class="text-sm mb-4" style="color: var(--text-muted)">
-    右側歷史紀錄記下每一步操作，綠點＝加入、紅點＝移除。
+    這是已儲存版本的唯讀檢視；右側歷史紀錄記下每一步操作，綠點＝加入、紅點＝移除。要新增或移除課程請按右上「回到編輯」。
   </p>
 
   <div class="flex items-center justify-between mb-3">
@@ -176,7 +176,7 @@
     </div>`).join('');
   document.getElementById('legend').innerHTML = legend || `
     <div class="text-[12.5px]" style="color: var(--text-muted); grid-column: span 2;">
-      此版本沒有任何課程。從候選池加入後會出現在這裡。
+      此版本沒有任何課程。
     </div>`;
 
   // Header counters: step / total credits / conflict flag.

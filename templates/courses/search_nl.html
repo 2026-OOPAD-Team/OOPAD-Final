@@ -69,7 +69,7 @@
     </div>
 
     {% for course in results_cards %}
-      <div class="app-card p-5 border border-gray-200 rounded-xl hover:shadow-md transition-shadow bg-white">
+      <a href="{% url 'reviews:detail' course_code=course.code %}" class="block app-card p-5 border border-gray-200 rounded-xl hover:shadow-md transition-shadow bg-white">
         <div class="flex justify-between items-start">
           <div>
             <span class="text-xs font-mono text-gray-400">{{ course.code }}</span>
@@ -94,7 +94,7 @@
             <span class="text-gray-400">A+率: {{ course.a_plus_pct }}%</span>
           {% endif %}
         </div>
-      </div>
+      </a>
     {% empty %}
       {% if query %}
         <div class="text-center py-20 bg-gray-50 rounded-xl border border-dashed border-gray-300">

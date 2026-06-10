@@ -1,7 +1,7 @@
 {% load static %}
 <header class="border-b border-[var(--border)] bg-[var(--bg-elevated)]">
   <div class="container mx-auto px-4 flex items-center justify-between h-14 max-w-7xl">
-    <a href="{% url 'courses:home' %}" class="flex items-center gap-2 font-semibold text-[var(--primary-700)]">
+    <a href="{% if is_teacher %}{% url 'teacher:dashboard' %}{% else %}{% url 'courses:home' %}{% endif %}" class="flex items-center gap-2 font-semibold text-[var(--primary-700)]">
       <span class="inline-flex items-center justify-center w-8 h-8 rounded bg-[var(--primary-700)] text-white text-sm font-bold">排</span>
       <span>NTNU CourseHub</span>
     </a>

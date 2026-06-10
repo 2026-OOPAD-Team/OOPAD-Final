@@ -16,8 +16,7 @@
     <h1 class="text-[22px] font-bold tracking-tight">課表主題商店</h1>
   </div>
   <p class="text-sm mb-4" style="color: var(--text-muted)">
-    每個主題透過 ``TimetableTheme.css_variables()`` 覆寫
-    ``tokens.css`` 的 CSS variables；選定後存進 session，整站立即套用。
+    挑選一個課表配色主題，選定後整個網站會立即換上對應的顏色，下次回來也會記得你的選擇。
   </p>
 
   <div class="grid gap-4" style="grid-template-columns: repeat(3, 1fr);">
@@ -34,13 +33,10 @@
           <p class="text-[12px] mt-1" style="color: var(--text-muted)">
             {{ t.description }}
           </p>
-          <p class="text-[11px] mt-3" style="color: var(--text-soft); font-family: var(--font-mono)">
-            name: <code>{{ t.name }}</code>
-          </p>
 
           {% if t.css_vars %}
             <p class="text-[11px] mt-3" style="color: var(--text-muted)">
-              覆寫 {{ t.css_vars|length }} 個 CSS variables：
+              配色預覽
             </p>
             <div class="swatch-row mt-2">
               {% for k, v in t.css_vars.items %}
@@ -51,7 +47,7 @@
             </div>
           {% else %}
             <p class="text-[11px] mt-3" style="color: var(--text-soft)">
-              無覆寫 — 完全沿用預設 tokens。
+              使用網站預設配色。
             </p>
           {% endif %}
 
@@ -70,7 +66,7 @@
   </div>
 
   <p class="text-[11.5px] mt-6" style="color: var(--text-soft)">
-    儲存位置：<code>request.session["personalization.theme"]</code>。登出會清除。
+    你選的主題會記住，登出後會回到預設配色。
   </p>
 </div>
 {% endblock %}
