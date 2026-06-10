@@ -21,8 +21,12 @@ class TestFuturePlannerView:
             department="CSIE",
             title="Professor"
         )
+        # Suggestions now come from identity-required gaps + the
+        # student's own department, so the fixture course must carry a
+        # same-department teacher to qualify.
         self.course = CourseRecord.objects.create(
-            code="CS101", name="Intro to CS", credits=3, category="required"
+            code="CS101", name="Intro to CS", credits=3,
+            category="required", teacher=self.teacher,
         )
         self.student = StudentRecord.objects.create(
             name="Test Student",
@@ -88,9 +92,9 @@ class TestFuturePlannerView:
 
     def test_recommendations_carry_reason_string(self, client):
         """Every prediction chip exposes a non-empty ``reason`` so the
-        front-end can render the "why" subtitle (Bug 2). The reason
-        falls into one of three buckets — graduation-required gap,
-        same-department affinity, or generic peer-popularity."""
+        front-end can render the "why" subtitle. The reason falls into
+        one of three buckets — identity-required gap, same-department
+        required, or same-department elective."""
         response = client.get(self.url)
         payload = json.loads(response.context["planner_payload"])
         predictions = payload["predictions"]
@@ -100,5 +104,58 @@ class TestFuturePlannerView:
                 f"recommendation {chip.get('code')} missing reason"
             )
             assert chip["reason"] in {
-                "補主修必修缺口", "你的本系課程", "歷年同屆熱門",
+                "補畢業必修缺額", "本系必修", "本系選修",
             }
+
+    def test_unrelated_departments_are_not_recommended(self, client):
+        """Tester feedback: the old pipeline topped suggestions up with
+        order_by("?") random catalog rows, so a CSIE student saw 華語 /
+        體育 noise. Other-department courses must stay out now."""
+        other_teacher = TeacherRecord.objects.create(
+            name="Other", email="o@test.com",
+            department="MATH", title="Professor",
+        )
+        CourseRecord.objects.create(
+            code="MATH1001", name="微積分", credits=3,
+            category="required", teacher=other_teacher,
+        )
+        response = client.get(self.url)
+        payload = json.loads(response.context["planner_payload"])
+        codes = [p["code"] for p in payload["predictions"]]
+        assert "MATH1001" not in codes
+        assert "CS101" in codes
+
+    def test_identity_required_gap_ranks_first(self, client):
+        """A required course from a JOINED identity's rules outranks
+        plain same-department picks and carries the gap reason."""
+        from apps.graduation.models import (
+            GraduationRequirementRecord,
+            RequirementCourseRecord,
+            RequirementRuleRecord,
+            StudentIdentityRecord,
+        )
+        gap_course = CourseRecord.objects.create(
+            code="CSIE9999", name="畢業必修", credits=3,
+            category="required", teacher=self.teacher,
+        )
+        requirement = GraduationRequirementRecord.objects.create(
+            identity_type=GraduationRequirementRecord.IdentityType.MAJOR,
+            code="CSIE-MAJOR", name="資工主修", academic_year=113,
+            total_required_credits=3,
+        )
+        rule = RequirementRuleRecord.objects.create(
+            requirement=requirement, name="系必修",
+            code_prefix="CSIE", min_credits=3,
+        )
+        RequirementCourseRecord.objects.create(
+            rule=rule, course=gap_course, is_required=True,
+        )
+        StudentIdentityRecord.objects.create(
+            student=self.student, requirement=requirement,
+        )
+        response = client.get(self.url)
+        payload = json.loads(response.context["planner_payload"])
+        predictions = payload["predictions"]
+        assert predictions[0]["code"] == "CSIE9999"
+        assert predictions[0]["reason"] == "補畢業必修缺額"
+        assert predictions[0]["is_required"] is True

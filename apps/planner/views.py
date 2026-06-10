@@ -819,20 +819,19 @@ class FuturePlannerView(MobileAwareView):
         # 1. 準備 8 個學期的標籤
         semesters = list(SEMESTER_LABELS)
 
-        # 2. 智慧推薦演算法：整合畢業需求與個人化過濾
-        from django.db.models import Count
+        # 2. 推薦預排課程 — sourced from what the student actually has to
+        #    take: required-course gaps of their JOINED identities first,
+        #    then their own department's required / elective courses.
+        #    The previous pipeline asked the 學程 recommender (suggesting
+        #    courses for programs the student never joined) and topped up
+        #    with order_by("?") random catalog rows labelled 歷年同屆熱門 —
+        #    on the real 4475-course catalog that read as pure noise.
+        from django.db.models import Count, Q
 
         from apps.core.models import CourseOffering, CourseRecord
-        from apps.graduation.services import recommend_programs_for_student
+        from apps.graduation.services import required_course_codes_for_student
 
-        # A. 獲取畢業缺額課程 (最優先推薦)
-        recommendations = recommend_programs_for_student(student_record, max_missing_courses=10)
-        missing_required_codes = set()
-        for rec in recommendations:
-            for mc in rec.missing_courses:
-                missing_required_codes.add(mc.code)
-
-        # B. 獲取開課統計 (用於預測學期)
+        # A. 開課統計 (用於預測學期)
         offering_stats = (
             CourseOffering.objects.values("course_code", "term")
             .annotate(count=Count("id"))
@@ -844,7 +843,7 @@ class FuturePlannerView(MobileAwareView):
             if c not in term_lookup or item["count"] > term_lookup[c]["count"]:
                 term_lookup[c] = {"term": t, "count": item["count"]}
 
-        # C. 組合建議清單
+        # B. 已修 / 已排課程不再推薦
         from apps.core.models import StudentCourseEnrollmentRecord
         if student_record.pk:
             taken_codes = set(
@@ -857,31 +856,45 @@ class FuturePlannerView(MobileAwareView):
         else:
             taken_codes = set()
 
-        # 優先抓取符合畢業需求的課程
-        suggested_records = []
+        # C. 最優先：學生已加入身分別（主修/雙主修/輔系/學程）規則裡
+        #    還沒修的必修課。
+        missing_required_codes = (
+            required_course_codes_for_student(student_record) - taken_codes
+        )
+        suggested_records: list[CourseRecord] = []
         if missing_required_codes:
             suggested_records = list(
                 CourseRecord.objects.select_related("teacher")
                 .filter(code__in=missing_required_codes)
-                .exclude(code__in=taken_codes)[:8]
+                .order_by("code")[:8]
             )
 
-        # 如果必修建議不足 8 門，則補充熱門課程 (暫時移除 department 過濾以避免 FieldError)
-        if len(suggested_records) < 8:
-            fill_count = 8 - len(suggested_records)
-            existing_ids = [r.id for r in suggested_records]
-            extra_records = (
-                CourseRecord.objects.select_related("teacher")
-                .exclude(code__in=taken_codes)
-                .exclude(id__in=existing_ids)
-                .order_by("?")[:fill_count] # 暫時用隨機保底
-            )
-            suggested_records.extend(list(extra_records))
-
-        # Department label for the viewer (used to flag "same department"
-        # picks). Falls back to empty string for the anonymous demo stub
-        # so the comparison silently never matches.
+        # D. 補本系課程（教師系所或課號前綴符合）：必修優先、再選修。
+        #    不足 8 門就少列幾門 — 不再用全目錄隨機課湊數。
         student_dept = (student_record.department or "").strip()
+
+        def _fill_suggestions(queryset, cap: int = 8) -> None:
+            existing = {record.code for record in suggested_records}
+            for record in queryset:
+                if len(suggested_records) >= cap:
+                    return
+                if record.code in existing:
+                    continue
+                suggested_records.append(record)
+                existing.add(record.code)
+
+        if student_dept and len(suggested_records) < 8:
+            dept_pool = (
+                CourseRecord.objects.select_related("teacher")
+                .filter(
+                    Q(teacher__department=student_dept)
+                    | Q(code__startswith=student_dept),
+                )
+                .exclude(code__in=taken_codes)
+                .order_by("code")
+            )
+            _fill_suggestions(dept_pool.filter(category="required"))
+            _fill_suggestions(dept_pool.exclude(category="required"))
 
         predictions = []
         for r in suggested_records:
@@ -889,21 +902,16 @@ class FuturePlannerView(MobileAwareView):
             if not predicted:
                 predicted = "1" if r.id % 2 == 0 else "2"
 
-            teacher_dept = (
-                (r.teacher.department or "").strip() if r.teacher else ""
-            )
             is_required_gap = r.code in missing_required_codes
-            # Reason precedence: graduation-required gap > same-department
-            # affinity > generic "popular among peers" fallback. The
-            # string is rendered as a one-line subtitle under the chip in
-            # future-planner.js so the student can tell why the system
-            # picked, e.g., "刑罰思想史" alongside CSIE-core titles.
+            # Reason precedence mirrors the selection order; the string
+            # renders as the chip subtitle in future-planner.js so the
+            # student can tell why each course was picked.
             if is_required_gap:
-                reason = "補主修必修缺口"
-            elif student_dept and teacher_dept == student_dept:
-                reason = "你的本系課程"
+                reason = "補畢業必修缺額"
+            elif r.category == "required":
+                reason = "本系必修"
             else:
-                reason = "歷年同屆熱門"
+                reason = "本系選修"
 
             predictions.append({
                 "code": r.code,
