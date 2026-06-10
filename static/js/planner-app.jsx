@@ -153,9 +153,12 @@ function ScheduleGrid({
 }
 
 // ─── Candidate chip in the pool ───────────────────────────────────────
-function CandidateChip({ course, status, onToggle }) {
+function CandidateChip({ course, status, onToggle, onEnroll, enrollState }) {
   const conflict = status === 'conflict';
   const selected = status === 'selected';
+  const enrolling = enrollState === 'saving';
+  const enrollError = enrollState && enrollState.startsWith('error:')
+    ? enrollState.slice(6) : '';
   return (
     <div onClick={() => onToggle?.(course)}
       role="button"
@@ -182,8 +185,27 @@ function CandidateChip({ course, status, onToggle }) {
         <p style={{ fontSize: 11, opacity: 0.75, fontFamily: 'var(--font-mono)' }}>
           {course.teacher} · {course.credits} 學分 · {course.code}
         </p>
+        {enrollError && (
+          <p style={{ fontSize: 10.5, color: selected ? '#fff' : 'var(--danger-600)' }}>{enrollError}</p>
+        )}
       </div>
       {conflict && <span className="badge badge-conflict" style={{ flexShrink: 0 }}>衝堂</span>}
+      {!conflict && onEnroll && (
+        <button
+          type="button"
+          disabled={enrolling}
+          title="直接加入本學期已選課程"
+          onClick={(e) => { e.stopPropagation(); onEnroll(course); }}
+          style={{
+            flexShrink: 0, fontSize: 11, padding: '4px 8px',
+            borderRadius: 'var(--radius)', cursor: enrolling ? 'wait' : 'pointer',
+            border: '1px solid currentColor', background: 'transparent',
+            color: 'inherit', opacity: 0.9,
+          }}
+        >
+          {enrolling ? '選課中…' : '直接選課'}
+        </button>
+      )}
       {selected && <span style={{ fontSize: 11, opacity: 0.85 }}>✓</span>}
     </div>
   );
@@ -199,6 +221,42 @@ function PlannerApp() {
   // UC-3 step 4 — combo save state, keyed by the combo's code list.
   // Values: 'saving' | 'saved:<version_id>' | 'error:<message>'.
   const [saveStates, setSaveStates] = useState({});
+  // 直接選課 per-chip state: 'saving' | 'error:<message>'. A successful
+  // enroll adds the code to addedCodes, which removes the chip from the
+  // pool (the course now lives on the left grid).
+  const [enrollStates, setEnrollStates] = useState({});
+
+  function enrollCourse(course) {
+    if (!payload.enroll_url) return;
+    setEnrollStates((s) => ({ ...s, [course.code]: 'saving' }));
+    fetch(payload.enroll_url, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': _getCookie('csrftoken') || '',
+      },
+      body: JSON.stringify({ course_code: course.code }),
+    })
+      .then((r) => r.json().then((data) => ({ ok: r.ok, data })))
+      .then(({ ok, data }) => {
+        if (ok && data.ok) {
+          setEnrollStates((s) => ({ ...s, [course.code]: '' }));
+          setAddedCodes((codes) => (
+            codes.includes(course.code) ? codes : [...codes, course.code]
+          ));
+        } else {
+          setEnrollStates((s) => ({
+            ...s, [course.code]: 'error:' + (data.error || '選課失敗'),
+          }));
+        }
+      })
+      .catch(() => {
+        setEnrollStates((s) => ({
+          ...s, [course.code]: 'error:連線失敗，請再試一次',
+        }));
+      });
+  }
 
   function saveCombo(comboKey, courses, name) {
     if (!payload.save_version_url) return;
@@ -331,7 +389,10 @@ function PlannerApp() {
                       <div className="space-y-2">
                         {(g.candidates || []).map((cid) => {
                           const c = lookup[cid];
-                          if (!c) return null;
+                          // A candidate already on the schedule (e.g.
+                          // just direct-enrolled) is no longer a
+                          // candidate — it lives on the left grid now.
+                          if (!c || addedCodes.includes(cid)) return null;
                           const conflict = added.some((a) => _isConflict(a, c));
                           const status = g.picked === cid
                             ? 'selected' : conflict ? 'conflict' : 'default';
@@ -341,6 +402,8 @@ function PlannerApp() {
                               course={c}
                               status={status}
                               onToggle={() => !conflict && toggleCandidate(g.id, cid)}
+                              onEnroll={enrollCourse}
+                              enrollState={enrollStates[cid] || ''}
                             />
                           );
                         })}

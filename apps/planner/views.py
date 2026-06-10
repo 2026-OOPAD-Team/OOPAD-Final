@@ -9,8 +9,9 @@ import json
 import logging
 
 from django.db import transaction
-from django.http import JsonResponse
+from django.http import HttpResponseRedirect, JsonResponse
 from django.urls import reverse
+from django.utils.http import urlencode
 from django.views import View
 
 # ``resolve_authenticated_student`` is aliased to the old local name so the
@@ -283,6 +284,9 @@ class PlannerView(MobileAwareView):
                 # a combination as a TimetableVersionRecord.
                 "save_version_url": reverse("planner:version-save"),
                 "my_schedules_url": reverse("planner:my-schedules"),
+                # 直接選課 — candidate chips POST here to enroll a course
+                # onto this term's schedule without the compare flow.
+                "enroll_url": reverse("planner:enroll"),
             },
             ensure_ascii=False,
         )
@@ -1189,6 +1193,124 @@ class FuturePlanSaveView(View):
             "saved_at": record.updated_at.isoformat(),
             "plan": plan_payload,
         })
+
+
+class EnrollView(View):
+    """POST /planner/enroll/ — 直接選課.
+
+    Adds a course straight onto this term's 已選課程清單 as an ENROLLED
+    ``StudentCourseEnrollmentRecord``; 加入候補 (the candidate pool)
+    remains the separate compare-then-pick flow. Accepts a JSON body
+    ``{"course_code": "..."}`` from the React planner or a form-encoded
+    ``course_code`` (+ optional ``next``) from server-rendered pages.
+    Timeslot conflicts with the current schedule are rejected with the
+    conflicting course named, mirroring UC-2.
+    """
+
+    http_method_names = ["post"]
+
+    def post(self, request, *args, **kwargs):
+        from apps.core.models import StudentCourseEnrollmentRecord
+
+        wants_json = "application/json" in (request.content_type or "")
+        student_record = _resolve_student_record(request)
+        if student_record is None or not student_record.pk:
+            if wants_json:
+                return JsonResponse(
+                    {"ok": False, "error": "authentication required"},
+                    status=403,
+                )
+            return HttpResponseRedirect(
+                f"{reverse('core:login')}?next={reverse('planner:batch-add')}"
+            )
+
+        if wants_json:
+            try:
+                body = json.loads(request.body.decode("utf-8") or "{}")
+            except (ValueError, UnicodeDecodeError):
+                return JsonResponse(
+                    {"ok": False, "error": "invalid JSON body"}, status=400,
+                )
+            course_code = (body.get("course_code") or "").strip()
+        else:
+            course_code = (request.POST.get("course_code") or "").strip()
+
+        def fail(message: str, status: int):
+            if wants_json:
+                return JsonResponse(
+                    {"ok": False, "error": message}, status=status,
+                )
+            params = urlencode({"enroll_error": message})
+            return HttpResponseRedirect(f"{self._next_url(request)}?{params}")
+
+        record = (
+            CourseRecord.objects.select_related("teacher")
+            .filter(code=course_code)
+            .first()
+        )
+        if record is None:
+            return fail(f"未知課程代碼: {course_code or '(空白)'}", 400)
+
+        active_statuses = [
+            StudentCourseEnrollmentRecord.Status.PLANNED,
+            StudentCourseEnrollmentRecord.Status.ENROLLED,
+        ]
+        active = (
+            StudentCourseEnrollmentRecord.objects
+            .filter(student=student_record, status__in=active_statuses)
+            .select_related("course")
+        )
+        if any(e.course.code == record.code for e in active):
+            # Idempotent: re-enrolling something already on the schedule
+            # is a no-op success, not an error.
+            if wants_json:
+                return JsonResponse({
+                    "ok": True, "course_code": record.code,
+                    "already_enrolled": True,
+                })
+            params = urlencode({"enrolled": record.code})
+            return HttpResponseRedirect(f"{self._next_url(request)}?{params}")
+
+        # UC-2 conflict gate: a course that overlaps the current schedule
+        # can't be enrolled directly — the candidate-pool compare flow is
+        # the place to resolve that.
+        occupied: dict[tuple, str] = {}
+        for e in active:
+            for slot in (e.course.timeslots or []):
+                occupied[(slot.get("day"), slot.get("period"))] = e.course.name
+        for slot in (record.timeslots or []):
+            clash = occupied.get((slot.get("day"), slot.get("period")))
+            if clash:
+                return fail(f"與「{clash}」衝堂，無法直接選課", 409)
+
+        StudentCourseEnrollmentRecord.objects.get_or_create(
+            student=student_record,
+            course=record,
+            semester=current_semester.CODE,
+            defaults={
+                "status": StudentCourseEnrollmentRecord.Status.ENROLLED,
+            },
+        )
+        if wants_json:
+            return JsonResponse({
+                "ok": True,
+                "course_code": record.code,
+                "semester": current_semester.CODE,
+            })
+        params = urlencode({"enrolled": record.code})
+        return HttpResponseRedirect(f"{self._next_url(request)}?{params}")
+
+    @staticmethod
+    def _next_url(request) -> str:
+        """Same-origin redirect target for the form flow (default: batch-add)."""
+        from django.utils.http import url_has_allowed_host_and_scheme
+
+        candidate = request.POST.get("next", "")
+        if candidate and url_has_allowed_host_and_scheme(
+            candidate, allowed_hosts={request.get_host()},
+        ):
+            return candidate
+        return reverse("planner:batch-add")
 
 
 class VersionSaveView(View):

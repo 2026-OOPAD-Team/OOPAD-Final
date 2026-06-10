@@ -123,9 +123,11 @@ function ScheduleGrid({
     );
   }))));
 }
-function CandidateChip({ course, status, onToggle }) {
+function CandidateChip({ course, status, onToggle, onEnroll, enrollState }) {
   const conflict = status === "conflict";
   const selected = status === "selected";
+  const enrolling = enrollState === "saving";
+  const enrollError = enrollState && enrollState.startsWith("error:") ? enrollState.slice(6) : "";
   return /* @__PURE__ */ React.createElement(
     "div",
     {
@@ -154,8 +156,32 @@ function CandidateChip({ course, status, onToggle }) {
         transition: "all .12s"
       }
     },
-    /* @__PURE__ */ React.createElement("div", { className: "flex-1 min-w-0" }, /* @__PURE__ */ React.createElement("p", { style: { fontWeight: 600, fontSize: 13 } }, course.name), /* @__PURE__ */ React.createElement("p", { style: { fontSize: 11, opacity: 0.75, fontFamily: "var(--font-mono)" } }, course.teacher, " \xB7 ", course.credits, " \u5B78\u5206 \xB7 ", course.code)),
+    /* @__PURE__ */ React.createElement("div", { className: "flex-1 min-w-0" }, /* @__PURE__ */ React.createElement("p", { style: { fontWeight: 600, fontSize: 13 } }, course.name), /* @__PURE__ */ React.createElement("p", { style: { fontSize: 11, opacity: 0.75, fontFamily: "var(--font-mono)" } }, course.teacher, " \xB7 ", course.credits, " \u5B78\u5206 \xB7 ", course.code), enrollError && /* @__PURE__ */ React.createElement("p", { style: { fontSize: 10.5, color: selected ? "#fff" : "var(--danger-600)" } }, enrollError)),
     conflict && /* @__PURE__ */ React.createElement("span", { className: "badge badge-conflict", style: { flexShrink: 0 } }, "\u885D\u5802"),
+    !conflict && onEnroll && /* @__PURE__ */ React.createElement(
+      "button",
+      {
+        type: "button",
+        disabled: enrolling,
+        title: "\u76F4\u63A5\u52A0\u5165\u672C\u5B78\u671F\u5DF2\u9078\u8AB2\u7A0B",
+        onClick: (e) => {
+          e.stopPropagation();
+          onEnroll(course);
+        },
+        style: {
+          flexShrink: 0,
+          fontSize: 11,
+          padding: "4px 8px",
+          borderRadius: "var(--radius)",
+          cursor: enrolling ? "wait" : "pointer",
+          border: "1px solid currentColor",
+          background: "transparent",
+          color: "inherit",
+          opacity: 0.9
+        }
+      },
+      enrolling ? "\u9078\u8AB2\u4E2D\u2026" : "\u76F4\u63A5\u9078\u8AB2"
+    ),
     selected && /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11, opacity: 0.85 } }, "\u2713")
   );
 }
@@ -165,6 +191,35 @@ function PlannerApp() {
   const [addedCodes, setAddedCodes] = useState(payload.enrolled_codes || []);
   const [poolGroups, setPoolGroups] = useState(payload.candidate_buckets || []);
   const [saveStates, setSaveStates] = useState({});
+  const [enrollStates, setEnrollStates] = useState({});
+  function enrollCourse(course) {
+    if (!payload.enroll_url) return;
+    setEnrollStates((s) => ({ ...s, [course.code]: "saving" }));
+    fetch(payload.enroll_url, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": _getCookie("csrftoken") || ""
+      },
+      body: JSON.stringify({ course_code: course.code })
+    }).then((r) => r.json().then((data) => ({ ok: r.ok, data }))).then(({ ok, data }) => {
+      if (ok && data.ok) {
+        setEnrollStates((s) => ({ ...s, [course.code]: "" }));
+        setAddedCodes((codes) => codes.includes(course.code) ? codes : [...codes, course.code]);
+      } else {
+        setEnrollStates((s) => ({
+          ...s,
+          [course.code]: "error:" + (data.error || "\u9078\u8AB2\u5931\u6557")
+        }));
+      }
+    }).catch(() => {
+      setEnrollStates((s) => ({
+        ...s,
+        [course.code]: "error:\u9023\u7DDA\u5931\u6557\uFF0C\u8ACB\u518D\u8A66\u4E00\u6B21"
+      }));
+    });
+  }
   function saveCombo(comboKey, courses, name) {
     if (!payload.save_version_url) return;
     setSaveStates((s) => ({ ...s, [comboKey]: "saving" }));
@@ -224,7 +279,7 @@ function PlannerApp() {
   const totalCredits = added.reduce((s, c) => s + (c.credits || 0), 0);
   return /* @__PURE__ */ React.createElement("div", { style: { minHeight: "100%", background: "var(--bg)" } }, /* @__PURE__ */ React.createElement("div", { style: { maxWidth: 1280, margin: "0 auto", padding: "24px" } }, /* @__PURE__ */ React.createElement("div", { className: "flex items-baseline justify-between mb-1" }, /* @__PURE__ */ React.createElement("h1", { className: "text-[24px] font-bold tracking-tight" }, "\u8AB2\u8868\u7DE8\u8F2F"), payload.student?.name && /* @__PURE__ */ React.createElement("span", { className: "text-xs", style: { color: "var(--text-muted)" } }, payload.student.name)), /* @__PURE__ */ React.createElement("p", { className: "text-sm mb-5", style: { color: "var(--text-muted)" } }, "\u5DE6\u5074\u662F\u5DF2\u52A0\u5165\u7684\u8AB2\u7A0B\uFF0C\u53F3\u5074\u662F\u5019\u9078\u6C60\u3002\u6BCF\u500B\u6642\u6BB5\u6311\u4E00\u9580\u5019\u9078\uFF0C\u81EA\u52D5\u6392\u5217\u7D44\u5408\u4E0D\u885D\u5802\u65B9\u6848\u3002"), !payload.available && /* @__PURE__ */ React.createElement("div", { className: "app-card p-5 text-[13.5px]", style: { color: "var(--text-muted)" } }, "\u5C1A\u672A\u767B\u5165\u5B78\u751F\u5E33\u865F \u2014 \u8ACB\u5F9E ", /* @__PURE__ */ React.createElement("a", { className: "underline", href: "/login/", style: { color: "var(--primary-700)" } }, "\u767B\u5165\u9801"), "\u767B\u5165\u5F8C\u518D\u56DE\u5230\u9019\u500B\u9801\u9762\u3002"), payload.available && /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gap: 20, gridTemplateColumns: "1.2fr 1fr" } }, /* @__PURE__ */ React.createElement("div", { className: "space-y-3" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("p", { className: "text-sm font-semibold" }, "\u6211\u7684\u8AB2\u8868"), /* @__PURE__ */ React.createElement("p", { className: "text-xs", style: { color: "var(--text-muted)" } }, "\u5DF2\u52A0\u5165 ", added.length, " \u9580 \xB7 ", totalCredits, " \u5B78\u5206"))), /* @__PURE__ */ React.createElement(ScheduleGrid, { courses: added, onRemove: removeFromAdded }), /* @__PURE__ */ React.createElement("p", { className: "text-[11px]", style: { color: "var(--text-soft)" } }, "\u53F3\u9375\uFF08\u6216\u9078\u53D6\u5F8C\u6309 Delete\uFF09\u53EF\u79FB\u9664\u8AB2\u7A0B\u65B9\u584A")), /* @__PURE__ */ React.createElement("div", { className: "space-y-3" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between" }, /* @__PURE__ */ React.createElement("p", { className: "text-sm font-semibold" }, "\u5019\u9078\u6C60")), poolGroups.length === 0 ? /* @__PURE__ */ React.createElement("div", { className: "app-card p-4 text-[12.5px]", style: { color: "var(--text-muted)" } }, "\u5019\u9078\u6C60\u662F\u7A7A\u7684 \u2014 \u7528\u4E0A\u65B9\u6392\u8AB2\u5DE5\u5177\u7684 \u300C", /* @__PURE__ */ React.createElement("a", { className: "underline", href: "/planner/batch-add/", style: { color: "var(--primary-700)" } }, "\u6279\u6B21\u52A0\u5165"), "\u300D\u6311\u8AB2\u52A0\u5165\uFF0C \u6216\u5230\u300C", /* @__PURE__ */ React.createElement("a", { className: "underline", href: "/planner/empty-slots/", style: { color: "var(--primary-700)" } }, "\u7A7A\u5802\u63A8\u85A6"), "\u300D\u770B\u54EA\u4E9B\u8AB2\u585E\u5F97\u9032\u4F60\u7684\u7A7A\u5802\u3002") : /* @__PURE__ */ React.createElement("div", { className: "space-y-3" }, poolGroups.map((g) => /* @__PURE__ */ React.createElement("div", { key: g.id, className: "app-card p-3" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between mb-2" }, /* @__PURE__ */ React.createElement("p", { className: "text-xs font-semibold", style: { color: "var(--text-muted)" } }, g.label), /* @__PURE__ */ React.createElement("span", { className: "text-[11px]", style: { color: "var(--text-soft)" } }, "\u9078 1 / ", (g.candidates || []).length)), /* @__PURE__ */ React.createElement("div", { className: "space-y-2" }, (g.candidates || []).map((cid) => {
     const c = lookup[cid];
-    if (!c) return null;
+    if (!c || addedCodes.includes(cid)) return null;
     const conflict = added.some((a) => _isConflict(a, c));
     const status = g.picked === cid ? "selected" : conflict ? "conflict" : "default";
     return /* @__PURE__ */ React.createElement(
@@ -233,7 +288,9 @@ function PlannerApp() {
         key: cid,
         course: c,
         status,
-        onToggle: () => !conflict && toggleCandidate(g.id, cid)
+        onToggle: () => !conflict && toggleCandidate(g.id, cid),
+        onEnroll: enrollCourse,
+        enrollState: enrollStates[cid] || ""
       }
     );
   }))))))), payload.available && combos.length > 0 && /* @__PURE__ */ React.createElement("div", { className: "mt-8" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-baseline justify-between mb-3" }, /* @__PURE__ */ React.createElement("h2", { className: "text-[18px] font-semibold" }, "\u53EF\u884C\u65B9\u6848\u7D44\u5408 \xB7 ", combos.length, " \u500B"), /* @__PURE__ */ React.createElement("a", { href: "/planner/compare/", className: "btn btn-secondary btn-sm" }, "\u4E26\u6392\u6BD4\u8F03 \u2192")), /* @__PURE__ */ React.createElement("div", { className: "grid gap-3", style: { gridTemplateColumns: "repeat(3, 1fr)" } }, combos.map((combo, i) => {
