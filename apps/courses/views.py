@@ -853,6 +853,25 @@ _SCHOOL_LABELS = {
     "ntust": "台科大",
 }
 
+# NTNU's catalog carries 台大系統 cross-registration entries as 校際
+# departments on otherwise school="ntnu" rows (e.g. 校際臺大（學）,
+# 校際臺科大（碩）). The 學校 dropdown surfaces them as virtual options
+# so a student doesn't have to know the 校際 naming convention.
+_CROSS_SCHOOL_OPTIONS = (
+    ("cross-ntu", "台大（跨校）", "校際臺大"),
+    ("cross-ntust", "台科大（跨校）", "校際臺科大"),
+)
+
+
+def _cross_school_departments(prefix: str) -> frozenset[str]:
+    """All offering departments under one 校際 prefix (e.g. 校際臺大（學/碩/博）)."""
+    return frozenset(
+        CourseOffering.objects
+        .filter(department__startswith=prefix)
+        .values_list("department", flat=True)
+        .distinct()
+    )
+
 
 def _department_options(selected: str | None) -> list[dict]:
     """All distinct offering departments, busiest first, for the 系所 select.
@@ -904,14 +923,20 @@ def _credit_options(selected: str | None) -> list[dict]:
 
 
 def _school_options(selected: str | None) -> list[dict]:
-    """Distinct schools present in the catalog, mapped to display names."""
+    """Schools available for filtering.
+
+    Real ``CourseRecord.school`` partitions come first; the 校際 virtual
+    options follow whenever cross-registration departments exist in the
+    offering table, so 台大/台科大 are selectable even though their rows
+    sit under school="ntnu".
+    """
     values = (
         CourseRecord.objects
         .order_by("school")
         .values_list("school", flat=True)
         .distinct()
     )
-    return [
+    options = [
         {
             "value": v,
             "label": _SCHOOL_LABELS.get(v, v),
@@ -919,6 +944,14 @@ def _school_options(selected: str | None) -> list[dict]:
         }
         for v in values
     ]
+    for value, label, prefix in _CROSS_SCHOOL_OPTIONS:
+        if _cross_school_departments(prefix):
+            options.append({
+                "value": value,
+                "label": label,
+                "selected": selected == value,
+            })
+    return options
 
 
 def _filter_by_course_type(courses, value: str):
@@ -934,14 +967,36 @@ def _filter_by_course_type(courses, value: str):
 
 
 def _filter_by_school(courses, school: str):
-    """學校 filter via the ``CourseRecord.school`` partition column.
+    """學校 filter.
 
-    Domain course objects don't carry school, so resolve through a
-    code → school lookup. Codes are unique per school in practice for
-    the data we serve on one page.
+    ``cross-ntu`` / ``cross-ntust`` match the 校際 offering departments;
+    a real partition value (e.g. ``ntnu``) matches the
+    ``CourseRecord.school`` column AND excludes 校際 rows so 台師大 means
+    NTNU's own courses, not the cross-registration mirror entries.
+    Domain course objects don't carry school, so partitions resolve
+    through a code → school lookup.
     """
+    cross_prefix = {
+        value: prefix for value, _label, prefix in _CROSS_SCHOOL_OPTIONS
+    }.get(school)
+    offering_index = _offering_departments_index()
+
+    if cross_prefix is not None:
+        wanted = _cross_school_departments(cross_prefix)
+        return [
+            c for c in courses
+            if offering_index.get(c.code, frozenset()) & wanted
+        ]
+
+    all_cross: set[str] = set()
+    for _value, _label, prefix in _CROSS_SCHOOL_OPTIONS:
+        all_cross |= _cross_school_departments(prefix)
     index = dict(CourseRecord.objects.values_list("code", "school"))
-    return [c for c in courses if index.get(c.code, "ntnu") == school]
+    return [
+        c for c in courses
+        if index.get(c.code, "ntnu") == school
+        and not (offering_index.get(c.code, frozenset()) & all_cross)
+    ]
 
 
 def _offering_departments_index() -> dict[str, frozenset[str]]:
