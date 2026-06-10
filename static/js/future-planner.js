@@ -41,6 +41,7 @@
     recommendations: (payload.predictions || []).map(p => ({
       code: p.code,
       name: p.name,
+      annotation: p.annotation || '',
       credits: p.credits || 0,
       category: p.category || '',
       reason: p.reason || '',
@@ -127,7 +128,7 @@
           data-source="plan"
           data-source-idx="${i}">
           ${closeBtn}
-          <span class="font-medium hover:underline cursor-pointer" data-act="open" data-code="${escapeHtml(c.code)}">${escapeHtml(c.name)}</span>
+          <span class="font-medium hover:underline cursor-pointer" data-act="open" data-code="${escapeHtml(c.code)}" title="${escapeHtml(c.annotation || '')}">${escapeHtml(c.name)}</span>
           <span class="meta">${escapeHtml(c.code)}${!editable ? ' · 🔒' : ''}</span>
         </div>`;
       }).join('');
@@ -175,7 +176,7 @@
         data-anchor="${escapeHtml(c.code)}"
         data-code="${escapeHtml(c.code)}"
         data-source="tray">
-        <span class="font-medium hover:underline cursor-pointer" data-act="open" data-code="${escapeHtml(c.code)}">${escapeHtml(c.name)}</span>
+        <span class="font-medium hover:underline cursor-pointer" data-act="open" data-code="${escapeHtml(c.code)}" title="${escapeHtml(c.annotation || '')}">${escapeHtml(c.name)}</span>
         <span class="meta">${escapeHtml(c.code)} ${c.is_required ? '· 必修' : ''}</span>
         ${reasonLine}
       </div>`;

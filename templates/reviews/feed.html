@@ -40,7 +40,7 @@
         <div class="flex items-start justify-between gap-2 mb-2">
           <div class="min-w-0">
             <p class="text-[11px] font-mono" style="color:var(--text-muted)">{{ card.code }}</p>
-            <p class="text-[16px] font-semibold leading-tight">{{ card.name }}</p>
+            <p class="text-[16px] font-semibold leading-tight"{% if card.annotation %} title="{{ card.annotation }}"{% endif %}>{{ card.name }}</p>
             <p class="text-[12px] mt-0.5" style="color:var(--text-muted)">
               {{ card.teacher }} · {{ card.credits }} 學分 · {{ card.category }}
             </p>

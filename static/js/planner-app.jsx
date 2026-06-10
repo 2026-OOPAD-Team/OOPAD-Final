@@ -107,6 +107,7 @@ function ScheduleGrid({
               <div key={di} className={`tsg-cell course-c${cell.ci}`} data-state="filled"
                 onClick={() => onCourseClick?.(cell.c)}
                 onContextMenu={(e) => { e.preventDefault(); onRemove?.(cell.c); }}
+                title={cell.c.annotation || undefined}
                 {...(interactive ? {
                   role: 'button',
                   tabIndex: 0,
@@ -181,7 +182,7 @@ function CandidateChip({ course, status, onToggle, onEnroll, enrollState }) {
       transition: 'all .12s',
     }}>
       <div className="flex-1 min-w-0">
-        <p style={{ fontWeight: 600, fontSize: 13 }}>{course.name}</p>
+        <p style={{ fontWeight: 600, fontSize: 13 }} title={course.annotation || undefined}>{course.name}</p>
         <p style={{ fontSize: 11, opacity: 0.75, fontFamily: 'var(--font-mono)' }}>
           {course.teacher} · {course.credits} 學分 · {course.code}
         </p>

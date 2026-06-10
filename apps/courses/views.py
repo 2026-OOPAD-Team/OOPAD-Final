@@ -143,6 +143,7 @@ def course_to_card_dict(
     *,
     capacity: int = 0,
     enrolled: int = 0,
+    annotation: str = "",
     a_plus_pct: float | None = None,
     avg_workload: float | None = None,
     avg_rating: float | None = None,
@@ -195,6 +196,9 @@ def course_to_card_dict(
     return {
         'code': course.code,
         'name': course.name,
+        # Hover info: the 通識 admission-cohort note stripped from the
+        # display name (empty for most courses).
+        'annotation': annotation,
         'teacher_name': course.teacher.name,
         'credits': course.credits,
         'category': course.category_label(),
@@ -287,6 +291,9 @@ def _annotated_courses_with_stats():
         r.code: {
             "capacity": r.capacity,
             "enrolled": r.live_enrolled,
+            # 通識 admission-cohort note (empty for most courses); cards
+            # surface it as hover info while the name stays clean.
+            "annotation": r.name_annotation,
             "a_plus_pct": aplus_by_id.get(r.id),
             "avg_workload": (review_aggs.get(r.id) or {}).get("avg_workload"),
             # Real review aggregates — the domain ``get_avg_rating()`` is a

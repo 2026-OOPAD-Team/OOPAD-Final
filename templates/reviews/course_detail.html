@@ -29,7 +29,7 @@
           <span class="badge badge-aplus">A+ {{ latest_grade.a_plus_pct }}%</span>
           {% endif %}
         </div>
-        <h1 class="text-[26px] font-bold tracking-tight">{{ course.name }}</h1>
+        <h1 class="text-[26px] font-bold tracking-tight"{% if course_annotation %} title="{{ course_annotation }}"{% endif %}>{{ course.name }}</h1>
         <p class="text-sm mt-1" style="color: var(--text-muted)">{{ course.teacher.name }} {{ course.teacher.title }} · {{ course.credits }} 學分 · {{ course_record.classroom|default:"教室未定" }}</p>
         <div class="flex items-center gap-4 mt-3 text-sm">
           <span class="inline-flex items-center gap-1.5"><span style="color: var(--accent-500)" id="cal-icon"></span>{{ timeslots_display|default:"時段未定" }}</span>

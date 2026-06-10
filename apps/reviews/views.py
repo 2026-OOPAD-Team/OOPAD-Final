@@ -140,7 +140,8 @@ class ReviewsFeedView(MobileAwareView):
         for r in page_obj.object_list:
             cards.append({
                 "code": r.code,
-                "name": r.name,
+                "name": r.display_name,
+                "annotation": r.name_annotation,
                 "teacher": teacher_full_label(r),
                 "credits": r.credits,
                 "category": r.get_category_display(),
@@ -202,7 +203,8 @@ class WantedBoardView(MobileAwareView):
         for record in candidates:
             rows.append({
                 "code": record.code,
-                "name": record.name,
+                "name": record.display_name,
+                "annotation": record.name_annotation,
                 "teacher": record.teacher.name if record.teacher else "—",
                 "credits": record.credits,
                 "category": _wanted_category_label(record.category),
@@ -267,6 +269,9 @@ class WriteReviewView(LoginRequiredMixin, MobileAwareView):
                 and course_record.teacher.email == self.request.user.username
             ):
                 self_review_blocked = True
+        context["course_annotation"] = (
+            course_record.name_annotation if course_record else ""
+        )
 
         form_values = context.get("form_values") or {}
         # Pre-shape so the template can iterate without custom filters.
@@ -454,6 +459,9 @@ class CourseDetailView(MobileAwareView):
             code=kwargs["course_code"],
         )
         course = course_record_to_domain(course_record)
+        # 通識 admission-cohort note (empty for most courses) — the page
+        # header shows the clean name and hovers this.
+        context["course_annotation"] = course_record.name_annotation
 
         enrolled_count = course_record.enrollments.filter(
             status__in=[

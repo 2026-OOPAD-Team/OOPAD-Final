@@ -211,10 +211,11 @@
                   {% endif %}
                 </div>
               </div>
-              <!-- u-clamp-2 (defined in mobile.css inside its <768px
+<!-- u-clamp-2 (defined in mobile.css inside its <768px
                    media query) caps long gen-ed names at two lines on
-                   phones; title keeps the full name on long-press. -->
-              <p class="font-semibold text-[15px] u-clamp-2" title="{{ course.name }}">{{ course.name }}</p>
+                   phones; the title hovers the 通識 admission note when
+                   present, else the full name for clamped lines. -->
+              <p class="font-semibold text-[15px] u-clamp-2" title="{% if course.annotation %}{{ course.annotation }}{% else %}{{ course.name }}{% endif %}">{{ course.name }}</p>
               <p class="text-xs mt-0.5" style="color:var(--text-muted)">{{ course.teacher_name }} · {{ course.credits }} 學分 · {{ course.category }}</p>
               <p class="text-xs mt-2" style="color: var(--text-muted)">{{ course.timeslots_display }}</p>
               <div class="flex items-center gap-3 mt-3">
