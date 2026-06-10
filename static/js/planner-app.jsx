@@ -102,10 +102,25 @@ function ScheduleGrid({
             const overrideBorder = isRemoved
               ? 'var(--danger-400)'
               : isAdded ? 'var(--success-500)' : null;
+            const interactive = Boolean(onCourseClick || onRemove);
             return (
               <div key={di} className={`tsg-cell course-c${cell.ci}`} data-state="filled"
                 onClick={() => onCourseClick?.(cell.c)}
                 onContextMenu={(e) => { e.preventDefault(); onRemove?.(cell.c); }}
+                {...(interactive ? {
+                  role: 'button',
+                  tabIndex: 0,
+                  'aria-label': cell.c.name,
+                  onKeyDown: (e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onCourseClick?.(cell.c);
+                    } else if (e.key === 'Delete' || e.key === 'Backspace') {
+                      e.preventDefault();
+                      onRemove?.(cell.c);
+                    }
+                  },
+                } : {})}
                 style={{
                   margin: '-0.5px',
                   cursor: onCourseClick ? 'pointer' : 'default',
@@ -142,7 +157,18 @@ function CandidateChip({ course, status, onToggle }) {
   const conflict = status === 'conflict';
   const selected = status === 'selected';
   return (
-    <div onClick={() => onToggle?.(course)} style={{
+    <div onClick={() => onToggle?.(course)}
+      role="button"
+      tabIndex={0}
+      aria-pressed={selected}
+      aria-disabled={conflict}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onToggle?.(course);
+        }
+      }}
+      style={{
       background: selected ? 'var(--primary-700)' : conflict ? 'var(--danger-50)' : 'var(--bg-elevated)',
       color: selected ? '#fff' : conflict ? 'var(--danger-700)' : 'var(--text)',
       border: `1px solid ${selected ? 'var(--primary-700)' : conflict ? 'var(--danger-400)' : 'var(--border)'}`,
@@ -278,7 +304,7 @@ function PlannerApp() {
                 </div>
               </div>
               <ScheduleGrid courses={added} onRemove={removeFromAdded} />
-              <p className="text-[11px]" style={{ color: 'var(--text-soft)' }}>右鍵點選課程方塊可移除</p>
+              <p className="text-[11px]" style={{ color: 'var(--text-soft)' }}>右鍵（或選取後按 Delete）可移除課程方塊</p>
             </div>
 
             {/* RIGHT — candidate pool */}
@@ -460,6 +486,10 @@ function CompareApp() {
                             <span className="badge"
                               style={{ background: 'var(--primary-100)', color: 'var(--primary-700)' }}>基準</span>
                           )}
+                          {p.summary?.delay_risk && (
+                            <span className="badge"
+                              style={{ background: 'var(--danger-100)', color: 'var(--danger-600)' }}>可能延畢</span>
+                          )}
                         </div>
                         <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
                           {p.summary?.credits ?? 0} 學分 · {p.summary?.empty ?? 0} 空堂節
@@ -477,6 +507,42 @@ function CompareApp() {
                     <Metric label="衝堂"
                       value={(p.summary?.conflicts ?? 0) === 0 ? '無' : p.summary.conflicts}
                       good={(p.summary?.conflicts ?? 0) === 0} />
+                  </div>
+
+                  <div className="app-card p-3 mt-3">
+                    <p className="text-xs font-semibold mb-2" style={{ color: 'var(--text-muted)' }}>各身分別畢業缺額影響</p>
+                    {!p.summary?.grad_available ? (
+                      <p className="text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
+                        尚未設定身分別，無法計算畢業缺額 — 可至
+                        <a className="underline" href="/graduation/"
+                          style={{ color: 'var(--primary-700)' }}>畢業規劃頁</a>設定。
+                      </p>
+                    ) : (
+                      <ul className="space-y-1.5 text-[13px]">
+                        {Object.entries(p.summary.deficits || {}).map(([name, deficit]) => {
+                          const delta = (p.summary.deficit_delta || {})[name] || 0;
+                          return (
+                            <li key={name} className="flex items-baseline justify-between gap-2">
+                              <span className="min-w-0 truncate">{name}</span>
+                              <span style={{ fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>
+                                {deficit === 0 ? '已達標' : `尚缺 ${deficit} 學分`}
+                                {delta !== 0 && (
+                                  <span style={{
+                                    marginLeft: 4, fontSize: 11,
+                                    color: delta < 0 ? 'var(--success-500)' : 'var(--danger-500)',
+                                  }}>
+                                    （較基準 {delta < 0 ? delta : `+${delta}`}）
+                                  </span>
+                                )}
+                              </span>
+                            </li>
+                          );
+                        })}
+                        {Object.keys(p.summary.deficits || {}).length === 0 && (
+                          <li style={{ color: 'var(--text-muted)' }}>（無身分別資料）</li>
+                        )}
+                      </ul>
+                    )}
                   </div>
 
                   <div className="app-card p-3 mt-3">

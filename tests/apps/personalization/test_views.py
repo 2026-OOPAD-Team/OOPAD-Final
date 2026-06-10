@@ -161,8 +161,10 @@ def test_calendar_post_console_stashes_log_in_session(client, student_user) -> N
     follow_up = client.get(reverse("personalization:calendar"))
     result = follow_up.context["sync_result"]
     assert result is not None
-    assert result["adapter"] == "console"
     assert result["event_count"] == 3  # 2 slots for 資料結構 + 1 for 藝術與生活
+    # User-facing copy is localized in the view — the domain layer's
+    # English "Logged N events..." string must not leak to the page.
+    assert "已產生 3 筆預覽事件" in result["message"]
 
 
 def test_calendar_post_ics_returns_calendar_attachment(client, student_user) -> None:

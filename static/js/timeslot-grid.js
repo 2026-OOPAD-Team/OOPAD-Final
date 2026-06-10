@@ -121,6 +121,17 @@
           } else {
             c.dataset.state = 'empty';
           }
+          if (!state.readonly && c.dataset.state !== 'existing') {
+            // Keyboard path: Tab to a cell, Enter/Space toggles it.
+            // Drag-range selection stays mouse-only.
+            c.tabIndex = 0;
+            c.setAttribute('role', 'button');
+            c.setAttribute(
+              'aria-label',
+              '週' + DAYS[di] + ' 第 ' + p + ' 節' +
+                (c.dataset.state === 'selected' ? '（已選）' : ''),
+            );
+          }
           grid.appendChild(c);
         });
       });
@@ -234,6 +245,27 @@
           setFromSet(selectedSet);
           render();
         }
+      });
+
+      // keyboard toggle: Enter / Space flips a single cell, mirroring
+      // the single-cell mousedown→mouseup path.
+      grid.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        const cell = e.target.closest('.tsg-cell');
+        if (!cell || !cell.dataset.d) return;
+        if (cell.dataset.state === 'existing') return;
+        e.preventDefault();
+        const k = key(+cell.dataset.d, cell.dataset.p);
+        if (selectedSet.has(k)) selectedSet.delete(k);
+        else selectedSet.add(k);
+        setFromSet(selectedSet);
+        render();
+        // Re-focus the same cell after the re-render so Tab position
+        // isn't lost.
+        const again = mount.querySelector(
+          `.tsg-cell[data-d="${cell.dataset.d}"][data-p="${cell.dataset.p}"]`,
+        );
+        if (again) again.focus();
       });
 
       // tooltips on hover for existing/conflict

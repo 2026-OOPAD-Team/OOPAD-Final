@@ -318,6 +318,19 @@ if (distChartEl && yearSelect && Object.keys(distData).length > 0) {
     btn.style.opacity = '.55';
     btn.style.cursor = 'default';
   }
+  // Inline note next to the button — same feedback channel as the rest
+  // of the page (no native alert()).
+  function flashNote(btn, text) {
+    let note = btn.parentElement.querySelector('.helpful-note');
+    if (!note) {
+      note = document.createElement('span');
+      note.className = 'helpful-note';
+      note.style.cssText = 'margin-left:6px;font-size:12px;color:var(--text-muted)';
+      btn.parentElement.appendChild(note);
+    }
+    note.textContent = text;
+    setTimeout(() => { note.textContent = ''; }, 2500);
+  }
   document.querySelectorAll('.helpful-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       btn.disabled = true; // no double-submit while in flight
@@ -327,7 +340,7 @@ if (distChartEl && yearSelect && Object.keys(distData).length > 0) {
       }).then(async (resp) => {
         if (resp.status === 403) {
           btn.disabled = false;
-          alert('請先登入後再標記有幫助。');
+          flashNote(btn, '請先登入後再標記');
           return;
         }
         if (!resp.ok) throw new Error('HTTP ' + resp.status);
@@ -337,7 +350,7 @@ if (distChartEl && yearSelect && Object.keys(distData).length > 0) {
         markVoted(btn);
       }).catch(() => {
         btn.disabled = false;
-        alert('標記失敗，請稍後再試。');
+        flashNote(btn, '標記失敗，請稍後再試');
       });
     });
   });

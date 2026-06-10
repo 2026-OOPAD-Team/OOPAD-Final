@@ -17,7 +17,7 @@
     <a href="{% url 'courses:search' %}" id="t-search" class="flex flex-col items-center justify-center gap-1 text-[10px]" style="color: {% if request.resolver_match.namespace == 'courses' %}var(--primary-700); font-weight:600;{% else %}var(--text-muted){% endif %}">
       <span class="mb-1"></span>搜尋
     </a>
-    <a href="{% url 'planner:planner' %}" id="t-planner" class="flex flex-col items-center justify-center gap-1 text-[10px]" style="color: {% if request.resolver_match.url_name == 'planner' %}var(--primary-700); font-weight:600;{% else %}var(--text-muted){% endif %}">
+    <a href="{% url 'planner:planner' %}" id="t-planner" class="flex flex-col items-center justify-center gap-1 text-[10px]" style="color: {% if request.resolver_match.namespace == 'planner' and request.resolver_match.url_name != 'future' %}var(--primary-700); font-weight:600;{% else %}var(--text-muted){% endif %}">
       <span class="mb-1"></span>我的課表
     </a>
     <a href="{% url 'planner:future' %}" id="t-future" class="flex flex-col items-center justify-center gap-1 text-[10px]" style="color: {% if request.resolver_match.url_name == 'future' %}var(--primary-700); font-weight:600;{% else %}var(--text-muted){% endif %}">

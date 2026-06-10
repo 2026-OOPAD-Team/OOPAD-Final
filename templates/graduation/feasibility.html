@@ -63,7 +63,11 @@
         {% if not feasibility_summary.feasible %}
           {% if feasibility_summary.suggested_semester != target_semester %}<a class="btn btn-secondary btn-sm" href="?target={{ feasibility_summary.suggested_semester }}">改選 {{ feasibility_summary.suggested_semester }}</a>{% endif %}
         {% endif %}
-        <a class="btn btn-primary btn-sm" href="{% url 'planner:planner' %}">套用建議排課</a>
+        {% if risks %}
+          <a class="btn btn-primary btn-sm" href="{{ apply_plan_url }}">套用建議排課</a>
+        {% else %}
+          <a class="btn btn-primary btn-sm" href="{{ apply_plan_url }}">前往排課模擬</a>
+        {% endif %}
       </div>
     </div>
   {% else %}

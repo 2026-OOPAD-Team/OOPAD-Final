@@ -39,23 +39,22 @@
     </div>
   </div>
   <p class="text-sm mb-4" style="color: var(--text-muted)">
-    這是已儲存版本的唯讀檢視；右側歷史紀錄記下每一步操作，綠點＝加入、紅點＝移除。要新增或移除課程請按右上「回到編輯」。
+    這是已儲存版本的檢視；右側歷史紀錄記下每一步操作，綠點＝加入、紅點＝移除。可用 Undo / Redo（或點任一步驟）在歷史之間切換檢視。要新增或移除課程請按右上「回到編輯」。
   </p>
 
   <div class="flex items-center justify-between mb-3">
     <div class="flex items-center gap-1">
       {% comment %}
-      UC-5 memento undo / redo is stored on the server via
-      ``TimetableVersionRecord`` (see ``apps.planner.services.load_planner_versions``);
-      in-browser shortcuts to mutate the stack are not part of the
-      demo MVP. Buttons stay visually present so the page header
-      matches the spec mock, but are disabled and labelled so they
-      can't be mistaken for working controls.
+      UC-5 memento undo / redo: the server rebuilds the memento stack
+      from ``TimetableVersionRecord`` rows (see EditView) and ships
+      every step's course snapshot in ``edit_payload``; the buttons
+      below step through that history client-side. Saved data is never
+      mutated — this page stays a read-only viewer.
       {% endcomment %}
-      <button type="button" class="btn btn-secondary btn-sm" id="undo-btn" disabled aria-disabled="true" title="尚未開放：UC-5 在介面層的 Undo 仍規劃中">
+      <button type="button" class="btn btn-secondary btn-sm" id="undo-btn" disabled aria-disabled="true" title="回到上一個歷史步驟">
         Undo
       </button>
-      <button type="button" class="btn btn-secondary btn-sm" id="redo-btn" disabled aria-disabled="true" title="尚未開放：UC-5 在介面層的 Redo 仍規劃中">
+      <button type="button" class="btn btn-secondary btn-sm" id="redo-btn" disabled aria-disabled="true" title="前往下一個歷史步驟">
         Redo
       </button>
     </div>
@@ -106,12 +105,11 @@
 </script>
 <script>
 (function () {
-  // UC-5: render schedule grid + history sidebar entirely from the
-  // server-emitted ``edit_payload``. The pre-rewire version had 35
-  // hand-written ``<div class="gs-cell">…</div>`` rows showing fixed
-  // course names; that's been replaced with a 5×15 grid drawn from
-  // ``active_courses`` so the page now reflects whatever version the
-  // EditView resolves for the current student.
+  // UC-5: schedule grid + history sidebar render entirely from the
+  // server-emitted ``edit_payload``. Undo / Redo step a cursor through
+  // ``payload.history`` (each entry carries its full course snapshot)
+  // and re-render the grid for that step — a client-side viewer over
+  // the server-rebuilt memento stack, with no DB mutation.
   const payload = JSON.parse(
     document.getElementById('edit-payload').textContent || '{}',
   );
@@ -123,117 +121,144 @@
     return;
   }
 
-  const courses = payload.active_courses || [];
   const periods = ['1','2','3','4','5','6','7','8','9','10','A','B','C','D','E'];
   const dayLabels = ['週一', '週二', '週三', '週四', '週五'];
-
-  // Map (d:p) -> {course, colorIdx}
-  const cellMap = {};
-  courses.forEach((c, idx) => {
-    (c.slots || []).forEach((s) => {
-      (s.p || []).forEach((p) => {
-        cellMap[`${s.d}:${p}`] = { course: c, ci: idx % 7 };
-      });
-    });
-  });
-
-  // Build the schedule grid: header row + 15 period rows × 5 day columns.
-  let html = '<div class="grid-schedule">';
-  html += '<div class="gs-cell gs-head"></div>';
-  dayLabels.forEach((d) => {
-    html += `<div class="gs-cell gs-head">${d}</div>`;
-  });
-  periods.forEach((pLabel, pIdx) => {
-    const periodNum = pIdx + 1;
-    html += `<div class="gs-cell gs-head">${pLabel}</div>`;
-    for (let day = 0; day < 5; day++) {
-      const cell = cellMap[`${day}:${periodNum}`];
-      if (cell) {
-        const teacherSuffix = cell.course.teacher
-          ? `<br><span style="font-weight:400; opacity:.7">${cell.course.teacher}</span>`
-          : '';
-        html += `
-          <div class="gs-cell">
-            <div class="gs-block course-c${cell.ci}">${cell.course.name}${teacherSuffix}</div>
-          </div>`;
-      } else {
-        html += '<div class="gs-cell"></div>';
-      }
-    }
-  });
-  html += '</div>';
-  document.getElementById('schedule-grid').innerHTML = html;
-
-  // Legend chips, one per distinct course (matches the course-cN color).
-  const legend = courses.map((c, idx) => `
-    <div class="flex items-center gap-2 text-[12.5px] p-2 rounded" style="background: var(--bg-subtle)">
-      <span class="course-c${idx % 7}"
-        style="display:inline-block; width:10px; height:10px; border-radius:2px;"></span>
-      <span class="font-medium">${c.name}</span>
-      <span style="color: var(--text-muted)">${c.credits} 學分</span>
-    </div>`).join('');
-  document.getElementById('legend').innerHTML = legend || `
-    <div class="text-[12.5px]" style="color: var(--text-muted); grid-column: span 2;">
-      此版本沒有任何課程。
-    </div>`;
-
-  // Header counters: step / total credits / conflict flag.
+  const coursesByCode = payload.courses_by_code || {};
   const history = payload.history || [];
-  const currentStep = history.findIndex((h) => h.is_current);
-  document.getElementById('step-current').textContent =
-    currentStep >= 0 ? String(currentStep + 1) : (history.length ? String(history.length) : '0');
-  document.getElementById('step-total').textContent = String(history.length);
-  document.getElementById('credit-total').textContent = `${payload.total_credits ?? 0} 學分`;
-
-  // Quick conflict check: any overlapping (d,p) across courses?
-  const occupied = new Set();
-  let hasConflict = false;
-  courses.forEach((c) => (c.slots || []).forEach((s) => (s.p || []).forEach((p) => {
-    const key = `${s.d}:${p}`;
-    if (occupied.has(key)) hasConflict = true;
-    occupied.add(key);
-  })));
-  const flag = document.getElementById('conflict-flag');
-  if (hasConflict) {
-    flag.textContent = '有衝堂';
-    flag.style.color = 'var(--danger-500)';
-  }
-
-  // Undo / Redo button state from payload.
-  // Keep the native disabled property in lockstep with aria-disabled so
-  // assistive tech and the visual state can never contradict each other.
   const undoBtn = document.getElementById('undo-btn');
   const redoBtn = document.getElementById('redo-btn');
-  undoBtn.disabled = !payload.can_undo;
-  undoBtn.toggleAttribute('aria-disabled', !payload.can_undo);
-  redoBtn.disabled = !payload.can_redo;
-  redoBtn.toggleAttribute('aria-disabled', !payload.can_redo);
+
+  function coursesFor(step) {
+    return ((step && step.course_codes) || [])
+      .map((code) => coursesByCode[code])
+      .filter(Boolean);
+  }
+
+  function renderSchedule(courses) {
+    // Map (d:p) -> {course, colorIdx}
+    const cellMap = {};
+    courses.forEach((c, idx) => {
+      (c.slots || []).forEach((s) => {
+        (s.p || []).forEach((p) => {
+          cellMap[`${s.d}:${p}`] = { course: c, ci: idx % 7 };
+        });
+      });
+    });
+
+    // Build the schedule grid: header row + 15 period rows × 5 day columns.
+    let html = '<div class="grid-schedule">';
+    html += '<div class="gs-cell gs-head"></div>';
+    dayLabels.forEach((d) => {
+      html += `<div class="gs-cell gs-head">${d}</div>`;
+    });
+    periods.forEach((pLabel, pIdx) => {
+      const periodNum = pIdx + 1;
+      html += `<div class="gs-cell gs-head">${pLabel}</div>`;
+      for (let day = 0; day < 5; day++) {
+        const cell = cellMap[`${day}:${periodNum}`];
+        if (cell) {
+          const teacherSuffix = cell.course.teacher
+            ? `<br><span style="font-weight:400; opacity:.7">${cell.course.teacher}</span>`
+            : '';
+          html += `
+            <div class="gs-cell">
+              <div class="gs-block course-c${cell.ci}">${cell.course.name}${teacherSuffix}</div>
+            </div>`;
+        } else {
+          html += '<div class="gs-cell"></div>';
+        }
+      }
+    });
+    html += '</div>';
+    document.getElementById('schedule-grid').innerHTML = html;
+
+    // Legend chips, one per distinct course (matches the course-cN color).
+    const legend = courses.map((c, idx) => `
+      <div class="flex items-center gap-2 text-[12.5px] p-2 rounded" style="background: var(--bg-subtle)">
+        <span class="course-c${idx % 7}"
+          style="display:inline-block; width:10px; height:10px; border-radius:2px;"></span>
+        <span class="font-medium">${c.name}</span>
+        <span style="color: var(--text-muted)">${c.credits} 學分</span>
+      </div>`).join('');
+    document.getElementById('legend').innerHTML = legend || `
+      <div class="text-[12.5px]" style="color: var(--text-muted); grid-column: span 2;">
+        此步驟沒有任何課程。
+      </div>`;
+
+    const credits = courses.reduce((sum, c) => sum + (c.credits || 0), 0);
+    document.getElementById('credit-total').textContent = `${credits} 學分`;
+
+    // Quick conflict check: any overlapping (d,p) across courses?
+    const occupied = new Set();
+    let hasConflict = false;
+    courses.forEach((c) => (c.slots || []).forEach((s) => (s.p || []).forEach((p) => {
+      const key = `${s.d}:${p}`;
+      if (occupied.has(key)) hasConflict = true;
+      occupied.add(key);
+    })));
+    const flag = document.getElementById('conflict-flag');
+    flag.textContent = hasConflict ? '有衝堂' : '無衝堂';
+    flag.style.color = hasConflict ? 'var(--danger-500)' : 'var(--success-600)';
+  }
+
+  // History timeline — green/red dot per delta computed server-side.
+  // Rows past the cursor dim via data-future (matches the stylesheet).
+  function renderHist(cursor) {
+    const histHtml = history.map((h, i) => `
+      <div class="hist-row" data-current="${i === cursor}" data-future="${i > cursor}" data-action="${h.action}" data-step="${i}">
+        <div class="hist-marker">
+          <div class="hist-dot"></div>
+          <div class="hist-line"></div>
+        </div>
+        <div class="flex-1 min-w-0">
+          <div class="flex items-baseline gap-2">
+            <p class="text-[13px] font-medium">${h.summary || `步驟 ${h.step}`}</p>
+            ${i === cursor ? '<span class="badge" style="background:var(--primary-700); color:#fff">目前</span>' : ''}
+          </div>
+          <p class="text-[11px]" style="color: var(--text-muted)">
+            版本：<span style="font-family: var(--font-mono)">${h.active_version_id || '—'}</span>
+          </p>
+        </div>
+      </div>`).join('');
+    document.getElementById('hist').innerHTML = histHtml || `
+      <p class="text-[12px] py-4 text-center" style="color: var(--text-muted)">
+        尚無歷史記錄。
+      </p>`;
+  }
+
+  let cursor = history.findIndex((h) => h.is_current);
+  if (cursor < 0) cursor = history.length - 1;
+
+  function renderStep(nextCursor) {
+    cursor = Math.max(0, Math.min(nextCursor, history.length - 1));
+    const step = history[cursor];
+    renderSchedule(step ? coursesFor(step) : (payload.active_courses || []));
+    document.getElementById('step-current').textContent =
+      history.length ? String(cursor + 1) : '0';
+    document.getElementById('step-total').textContent = String(history.length);
+    renderHist(cursor);
+    // Keep the native disabled property in lockstep with aria-disabled
+    // so assistive tech and the visual state can never contradict.
+    const noUndo = cursor <= 0;
+    const noRedo = cursor >= history.length - 1;
+    undoBtn.disabled = noUndo;
+    undoBtn.toggleAttribute('aria-disabled', noUndo);
+    redoBtn.disabled = noRedo;
+    redoBtn.toggleAttribute('aria-disabled', noRedo);
+  }
+
+  undoBtn.addEventListener('click', () => renderStep(cursor - 1));
+  redoBtn.addEventListener('click', () => renderStep(cursor + 1));
+  document.getElementById('hist').addEventListener('click', (e) => {
+    const row = e.target.closest('.hist-row');
+    if (row && row.dataset.step !== undefined) renderStep(Number(row.dataset.step));
+  });
+
   if (payload.version_id) {
     document.getElementById('page-title').textContent =
       `課表編輯：${payload.version_id}`;
   }
-
-  // History timeline — green/red dot per delta computed server-side.
-  const histHtml = history.map((h) => `
-    <div class="hist-row" data-current="${!!h.is_current}" data-action="${h.action}">
-      <div class="hist-marker">
-        <div class="hist-dot"></div>
-        <div class="hist-line"></div>
-      </div>
-      <div class="flex-1 min-w-0">
-        <div class="flex items-baseline gap-2">
-          <p class="text-[13px] font-medium">${h.summary || `步驟 ${h.step}`}</p>
-          ${h.is_current ? '<span class="badge" style="background:var(--primary-700); color:#fff">目前</span>' : ''}
-        </div>
-        <p class="text-[11px]" style="color: var(--text-muted)">
-          version_id: <span style="font-family: var(--font-mono)">${h.active_version_id}</span>
-        </p>
-      </div>
-    </div>`).join('');
-  document.getElementById('hist').innerHTML = histHtml || `
-    <p class="text-[12px] py-4 text-center" style="color: var(--text-muted)">
-      尚無歷史記錄。
-    </p>`;
+  renderStep(cursor);
 })();
 </script>
 {% endblock %}

@@ -71,12 +71,12 @@ def test_edit_course_view_contains_uc18_fields(client, course_record: CourseReco
     assert "教室" in html
     assert "修課上限" in html
     assert "加簽規則" in html
-    # Save bar contains both "儲存草稿" and "儲存"; the previous "儲存並通知學生 (95 人)"
-    # label was UX-misleading (saving a course doesn't actually notify students — only
-    # SyllabusView's "發布並推播" path does that), so the publish button now reads
-    # plain "儲存". Keep the assertion on the standalone token so the test still
-    # guards the existence of a real save action.
+    # The save bar has exactly one real save action. 儲存草稿 was removed:
+    # no draft model exists, so that button committed the live record (and
+    # EditCourseView.post notifies enrolled students on change via
+    # _notify_course_updated) — a draft label over a publish action.
     assert "儲存" in html
+    assert "儲存草稿" not in html
 
 
 @pytest.mark.django_db

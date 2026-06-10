@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 
 from django.db import transaction
 from django.http import JsonResponse
@@ -29,6 +30,8 @@ from apps.planner.services import (
     enrollment_simulator,
     slot_recommender_for_student,
 )
+
+logger = logging.getLogger(__name__)
 
 # Short-form label for the active term, surfaced on planner pages where
 # the long ``CURRENT_SEMESTER_LABEL`` ("114 學年度 · 春季學期") in
@@ -534,6 +537,47 @@ class CompareView(MobileAwareView):  # UC-4
                 course_lookup=course_lookup,
             )
 
+        # Spec dimensions (d) + step 3 for UC-4: per-identity graduation
+        # deficit impact and a 延畢 risk marker. A missing graduation
+        # config must degrade to grad_available=False, never 500 the page.
+        try:
+            from apps.graduation.services import (
+                default_target_semester,
+                semesters_until,
+            )
+            from apps.planner.services import graduation_impact_for_codes
+
+            base_report = graduation_impact_for_codes(student_record, ref_codes)
+            semesters_left = semesters_until(
+                default_target_semester(student_record.grade),
+            )
+            for plan in plans:
+                report = graduation_impact_for_codes(
+                    student_record, plan["course_codes"],
+                )
+                deficits = report["per_identity"]
+                base_deficits = base_report["per_identity"]
+                plan["summary"]["grad_available"] = report["available"]
+                plan["summary"]["deficits"] = deficits
+                plan["summary"]["deficit_delta"] = {
+                    name: deficit - base_deficits.get(name, 0)
+                    for name, deficit in deficits.items()
+                }
+                # Honest heuristic for the spec's 延畢標示: can the total
+                # remaining deficit still fit before the default target
+                # semester at the planner's 25-credit/term ceiling?
+                total_deficit = sum(deficits.values())
+                plan["summary"]["delay_risk"] = (
+                    report["available"] and total_deficit > semesters_left * 25
+                )
+        except Exception:
+            logger.exception("UC-4 graduation impact computation failed")
+            for plan in plans:
+                plan["summary"]["grad_available"] = False
+                plan["summary"]["deficits"] = {}
+                plan["summary"]["deficit_delta"] = {}
+                plan["summary"]["delay_risk"] = False
+
         context["plans"] = plans
         context["compare_payload"] = json.dumps(
             {
@@ -636,6 +680,10 @@ class EditView(MobileAwareView):
                 "summary": summary,
                 "added": added,
                 "removed": removed,
+                # Full snapshot so the client-side stepper can re-render
+                # the schedule grid for any history step, not just the
+                # latest one.
+                "course_codes": sorted(current_codes),
                 "is_current": idx == len(planner._undo_stack) - 1,
             })
             prev_codes = current_codes
@@ -652,10 +700,27 @@ class EditView(MobileAwareView):
         ]
         total_credits = sum(c["credits"] for c in active_courses)
 
+        # Catalog slice covering every code referenced by ANY history
+        # step, so the Undo/Redo stepper can rebuild past grids without
+        # shipping the full catalog to the page.
+        all_history_codes: set[str] = set(active_codes)
+        for entry in history:
+            all_history_codes.update(entry["course_codes"])
+        courses_by_code = {
+            code: catalog_lookup[code]
+            for code in sorted(all_history_codes)
+            if code in catalog_lookup
+        }
+
+        # A 1-step history has nothing meaningful to undo to (the bottom
+        # memento is the pre-save snapshot), so gate on > 1 instead of
+        # the stack merely being non-empty.
+        can_undo = len(history) > 1
+
         context["version_id"] = version_id
         context["history"] = history
-        context["can_undo"] = bool(planner._undo_stack)
-        context["can_redo"] = bool(planner._redo_stack)
+        context["can_undo"] = can_undo
+        context["can_redo"] = False
         context["active_version_id"] = planner._active_version_id
         context["total_credits"] = total_credits
         context["course_count"] = len(active_courses)
@@ -666,9 +731,10 @@ class EditView(MobileAwareView):
                 "history": history,
                 "active_version_id": planner._active_version_id,
                 "active_courses": active_courses,
+                "courses_by_code": courses_by_code,
                 "total_credits": total_credits,
-                "can_undo": bool(planner._undo_stack),
-                "can_redo": bool(planner._redo_stack),
+                "can_undo": can_undo,
+                "can_redo": False,
             },
             ensure_ascii=False,
         )
@@ -1523,6 +1589,12 @@ class SimulateView(MobileAwareView):
 
         context["report_rows"] = report_rows
         context["report_count"] = len(report_rows)
+        # Spec step 1 inputs 課程清單 + 自己的身分; the identity half is
+        # auto-resolved from the login, so surface it read-only for
+        # transparency.
+        context["identity_label"] = (
+            f"{student_record.department} {student_record.grade} 年級"
+        )
         context["simulate_payload"] = json.dumps(
             {"available": True, "reports": report_rows},
             ensure_ascii=False,

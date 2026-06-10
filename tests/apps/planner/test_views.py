@@ -161,6 +161,53 @@ def test_compare_view_synthesizes_demo_plans_when_no_saved_versions(client) -> N
     assert len(bases) == 1
 
 
+def test_compare_view_attaches_graduation_impact(client) -> None:
+    """UC-4 spec dimension (d): each compared plan carries 各身分別畢業缺額
+    plus a 延畢 risk flag, computed through SimpleGraduationTracker."""
+    from apps.graduation.models import (
+        GraduationRequirementRecord,
+        RequirementRuleRecord,
+        StudentCreditBucketRecord,
+        StudentIdentityRecord,
+    )
+    student = _seed_student_with_courses()
+    requirement = GraduationRequirementRecord.objects.create(
+        identity_type=GraduationRequirementRecord.IdentityType.MAJOR,
+        code="CSIE-MAJOR", name="資工主修", academic_year=113,
+        total_required_credits=9,
+    )
+    RequirementRuleRecord.objects.create(
+        requirement=requirement, name="系必修", code_prefix="CSIE", min_credits=9,
+    )
+    StudentIdentityRecord.objects.create(student=student, requirement=requirement)
+    StudentCreditBucketRecord.objects.create(
+        student=student, code_prefix="CSIE", earned_credits=3,
+    )
+
+    response = client.get("/planner/compare/")
+    payload = json.loads(response.context["compare_payload"])
+    assert payload["plans"]
+    for plan in payload["plans"]:
+        summary = plan["summary"]
+        assert summary["grad_available"] is True
+        assert "資工主修" in summary["deficits"]
+        assert "資工主修" in summary["deficit_delta"]
+        assert isinstance(summary["delay_risk"], bool)
+
+
+def test_compare_view_grad_impact_unavailable_without_identities(client) -> None:
+    """A student with no joined identities must degrade gracefully:
+    grad_available False, page still 200."""
+    _seed_student_with_courses()
+    response = client.get("/planner/compare/")
+    assert response.status_code == 200
+    payload = json.loads(response.context["compare_payload"])
+    assert payload["plans"]
+    for plan in payload["plans"]:
+        assert plan["summary"]["grad_available"] is False
+        assert plan["summary"]["deficits"] == {}
+
+
 # ---------------------------------------------------------------------------
 # UC-5 — EditView
 # ---------------------------------------------------------------------------
@@ -181,7 +228,9 @@ def test_edit_view_shows_current_draft_when_no_persisted_versions(client) -> Non
     assert len(payload["history"]) == 1
     # The URL-supplied version_id stamps the snapshot.
     assert payload["active_version_id"] == "v2-current"
-    assert response.context["can_undo"] is True
+    # A 1-step history has nothing to undo to — the stepper needs at
+    # least two snapshots before Undo becomes meaningful.
+    assert response.context["can_undo"] is False
     assert response.context["can_redo"] is False
 
 
@@ -207,6 +256,10 @@ def test_edit_view_replays_persisted_versions(client, django_user_model) -> None
     assert payload["available"] is True
     assert len(payload["history"]) == 2
     assert response.context["can_undo"] is True
+    # Stepper contract: every history entry carries its full snapshot and
+    # the payload ships a catalog slice covering all referenced codes.
+    assert all("course_codes" in h for h in payload["history"])
+    assert "CSIE2110" in payload["courses_by_code"]
 
 
 def test_edit_view_with_no_student_returns_unavailable_payload(client) -> None:

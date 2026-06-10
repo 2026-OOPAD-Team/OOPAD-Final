@@ -271,6 +271,21 @@ def test_empty_query_returns_all(teacher: TeacherRecord) -> None:
     assert response.context["total_count"] == 1
 
 
+def test_unparseable_query_shows_honest_notice(teacher: TeacherRecord) -> None:
+    """A query the parser can't turn into ANY condition (no structured
+    filter, no surviving keyword) returns the whole catalog — the page
+    must say so instead of pretending a keyword search ran."""
+    _make_course(
+        teacher, "U1", "Uniq", timeslots=[{"day": 1, "period": 3}],
+    )
+    response = Client().get("/search/nl/?q=我想找好課")
+    content = response.content.decode()
+    assert response.status_code == 200
+    assert response.context["total_count"] == 1
+    assert "無法從" in content
+    assert "全詞庫關鍵字搜尋" not in content
+
+
 # ---------------------------------------------------------------------------
 # Source-path tracking — the UI shows "規則引擎" / "Claude Haiku 模型"
 # based on which path actually produced the parse.

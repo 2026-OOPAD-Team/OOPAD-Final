@@ -57,8 +57,14 @@
       </div>
     </div>
   {% else %}
-    <div class="mb-6 px-1">
-      <p class="text-xs text-gray-400 italic">正在針對「{{ query }}」進行全詞庫關鍵字搜尋...</p>
+    {% comment %}
+    No structured filters AND no keyword chip → nothing was filtered at
+    all, the full catalog came back. Say so instead of pretending a
+    keyword search ran.
+    {% endcomment %}
+    <div class="mb-6 p-4 bg-amber-50 rounded-lg border border-amber-200">
+      <p class="text-sm text-amber-800 font-medium">無法從「{{ query }}」解析出任何搜尋條件</p>
+      <p class="text-xs text-amber-700 mt-1">以下顯示全部課程。請試著加入時間、系所、學分或評價等描述，例如「週五下午資工系 3 學分的課」。</p>
     </div>
   {% endif %}
 {% endif %}

@@ -1,3 +1,4 @@
+from apps.core import semester as current_semester
 from apps.core.models import StudentCourseEnrollmentRecord, StudentRecord
 from apps.graduation.models import (
     CourseOfferingRecord,
@@ -300,3 +301,70 @@ def recommend_programs_for_student(
         completed_course_codes=completed_course_codes,
         planned_course_codes=planned_course_codes,
     )
+
+
+# ---------------------------------------------------------------------------
+# Target-semester math shared by UC-7 feasibility and UC-4 compare
+# ---------------------------------------------------------------------------
+
+# Tab definitions for a "typical" 4-year track. Each entry is
+# (grade_year, term, label_prefix) where label_prefix is the Chinese
+# academic-class label. Grade 5 means the term sits one year past the
+# senior year, i.e. delayed graduation.
+FEASIBILITY_TAB_DEFS: tuple[tuple[int, int, str], ...] = (
+    (3, 2, "大三下"),
+    (4, 1, "大四上"),
+    (4, 2, "大四下"),
+    (5, 1, "延畢一學期"),
+)
+
+
+def _format_semester(year: int, term: int) -> str:
+    return f"{year}-{term}"
+
+
+def compute_feasibility_tabs(
+    grade: int,
+    current_semester: tuple[int, int] = current_semester.TUPLE,
+) -> list[dict]:
+    """Derive target-semester tabs from student grade + current term.
+
+    Given the student is currently in grade ``G`` during academic year
+    ``Y`` term ``T``, term ``(g, t)`` of a 4-year track corresponds to
+    semester ``(Y - G + g, t)``.
+    """
+    current_year, current_term = current_semester
+    safe_grade = max(1, grade)
+    tabs: list[dict] = []
+    for tab_grade, term, label_prefix in FEASIBILITY_TAB_DEFS:
+        year = current_year - safe_grade + tab_grade
+        semester = _format_semester(year, term)
+        is_past = (year, term) < (current_year, current_term)
+        is_current = (year, term) == (current_year, current_term)
+        tabs.append({
+            "semester": semester,
+            "label": f"{label_prefix} ({semester})",
+            "label_short": label_prefix,
+            "is_past": is_past,
+            "is_current": is_current,
+        })
+    return tabs
+
+
+def default_target_semester(grade: int) -> str:
+    """Pick the first non-past tab as the default graduation target."""
+    tabs = compute_feasibility_tabs(grade)
+    for tab in tabs:
+        if not tab["is_past"]:
+            return tab["semester"]
+    return tabs[-1]["semester"]
+
+
+def semesters_until(
+    target_semester: str,
+    current: tuple[int, int] = current_semester.TUPLE,
+) -> int:
+    """Regular semesters from the current term to ``target_semester``."""
+    ty, tt = semester_key(target_semester)
+    cy, ct = current
+    return max(0, (ty - cy) * 2 + (tt - ct))
