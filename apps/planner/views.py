@@ -29,7 +29,6 @@ from apps.planner.services import (
     build_planner_for_student,
     empty_slots_for_student,
     enrollment_simulator,
-    slot_recommender_for_student,
 )
 
 logger = logging.getLogger(__name__)
@@ -1633,18 +1632,93 @@ class EmptySlotsView(MobileAwareView):
 
         planner = build_planner_for_student(student_record)
         empty_slots = empty_slots_for_student(planner.student)
-        recommender = slot_recommender_for_student(planner.student)
-        all_recommendations = recommender.recommend(planner.student, empty_slots)
 
-        # Cap the recommendation list. A student with ~3 enrolled courses
-        # has ~72 empty slots, and SlotRecommender returns every catalog
-        # course whose slots overlap any of them — hundreds of cards
-        # rendered on one page, which is both visually unhelpful and
-        # pushed the payload over 3 MB on production. The recommender
-        # already sorts by rating descending, so the top 30 are the
-        # best-rated candidates.
+        # Candidate pools, most relevant first, replacing the old
+        # full-catalog scan (any catalog course touching any free period
+        # passed — half-conflicting ones included — "ranked" by the
+        # domain rating stub, i.e. effectively unranked):
+        #   1. required-course gaps from the joined identities' real
+        #      課程架構 links
+        #   2. the structures' elective links (本系/學程 electives)
+        #   3. 通識 filler
+        # SlotRecommender now keeps only courses whose EVERY meeting
+        # fits the free slots, so every card is a conflict-free add.
+        from apps.core.models import StudentCourseEnrollmentRecord
+        from apps.graduation.models import RequirementCourseRecord
+        from domain.tools.slot_recommender import SlotRecommender
+
+        taken_codes = set(
+            StudentCourseEnrollmentRecord.objects
+            .filter(student=student_record)
+            .exclude(status=StudentCourseEnrollmentRecord.Status.DROPPED)
+            .values_list("course__code", flat=True)
+        )
+        links = (
+            RequirementCourseRecord.objects
+            .filter(rule__requirement__student_identities__student=student_record)
+            .values_list("course__code", "is_required")
+        )
+        required_gap_codes = {c for c, req in links if req} - taken_codes
+        elective_link_codes = (
+            {c for c, req in links if not req} - taken_codes - required_gap_codes
+        )
+
+        def _fitting(queryset) -> list:
+            courses = [
+                course_record_to_domain(r)
+                for r in queryset.select_related("teacher")
+            ]
+            recommender = SlotRecommender(course_catalog=courses)
+            return recommender.recommend(planner.student, empty_slots)
+
+        tier_required = _fitting(
+            CourseRecord.objects.filter(code__in=required_gap_codes),
+        )
+        tier_elective = _fitting(
+            CourseRecord.objects.filter(code__in=elective_link_codes),
+        )
+        picked_codes = (
+            taken_codes
+            | {c.code for c in tier_required}
+            | {c.code for c in tier_elective}
+        )
+        tier_ge = _fitting(
+            CourseRecord.objects
+            .filter(category="ge")
+            .exclude(code__in=picked_codes),
+        )
+
+        # Rank each tier by REAL review averages (the domain
+        # ``get_avg_rating`` is a 0.0 stub), ties broken by code for a
+        # stable page.
+        from django.db.models import Avg, Q
+
+        from apps.reviews.models import ReviewRecord
+
+        candidate_codes = [
+            c.code for tier in (tier_required, tier_elective, tier_ge)
+            for c in tier
+        ]
+        rating_by_code = {
+            row["course__code"]: row["avg"]
+            for row in (
+                ReviewRecord.objects
+                .filter(course__code__in=candidate_codes)
+                .values("course__code")
+                .annotate(avg=Avg("rating", filter=Q(rating__gt=0)))
+            )
+        }
+
+        def _rank(tier: list) -> list:
+            return sorted(
+                tier,
+                key=lambda c: (-(rating_by_code.get(c.code) or 0.0), c.code),
+            )
+
         _RECOMMENDATION_CAP = 30
-        recommendations = all_recommendations[:_RECOMMENDATION_CAP]
+        recommendations = (
+            _rank(tier_required) + _rank(tier_elective) + _rank(tier_ge)
+        )[:_RECOMMENDATION_CAP]
 
         # Build a {course_code: bucket_name} lookup so each card can
         # show "補 <bucket> 缺口" when the catalog course is what the

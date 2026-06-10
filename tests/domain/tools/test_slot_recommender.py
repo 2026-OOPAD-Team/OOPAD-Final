@@ -87,12 +87,23 @@ def test_recommend_no_empty_slots_returns_nothing(
     assert result == []
 
 
-def test_recommend_course_matching_any_empty_slot_is_included(
+def test_recommend_requires_every_slot_to_fit(
     teacher: Teacher, slot_mon_3: TimeSlot, slot_mon_4: TimeSlot, slot_tue_3: TimeSlot
 ) -> None:
-    # Course spans two slots; one matches empty_slots -> should be included
+    """A course with one meeting outside the free slots would conflict
+    with the existing schedule, so it must NOT be recommended."""
     multi_slot_course = _course("MULTI", (slot_mon_3, slot_tue_3), teacher)
     r = SlotRecommender(course_catalog=[multi_slot_course])
-    result = r.recommend(student=None, empty_slots=[slot_tue_3])
-    assert len(result) == 1
-    assert result[0].code == "MULTI"
+    # Only one of its two meetings is free → excluded.
+    assert r.recommend(student=None, empty_slots=[slot_tue_3]) == []
+    # Both meetings free → included.
+    result = r.recommend(student=None, empty_slots=[slot_mon_3, slot_tue_3])
+    assert [c.code for c in result] == ["MULTI"]
+
+
+def test_recommend_skips_courses_without_timeslots(
+    teacher: Teacher, slot_mon_3: TimeSlot
+) -> None:
+    no_slots = _course("NOSLOT", (), teacher)
+    r = SlotRecommender(course_catalog=[no_slots])
+    assert r.recommend(student=None, empty_slots=[slot_mon_3]) == []
