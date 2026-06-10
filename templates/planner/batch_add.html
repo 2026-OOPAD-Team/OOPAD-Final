@@ -95,17 +95,21 @@
         <span class="course-cat text-right text-xs"><span class="badge">{{ row.category }}</span></span>
         <span class="course-enrolled text-right text-xs" style="color: var(--text-soft); font-variant-numeric: tabular-nums">{{ row.enrolled }}/{{ row.capacity }}</span>
         <span class="course-actions text-right">
-          {% if not row.is_conflict %}
-            <span class="course-actions-inner inline-flex items-center gap-1.5">
+          <span class="course-actions-inner inline-flex items-center gap-1.5">
+            {% comment %}直接選課 stays hidden on a conflict (the enroll
+            endpoint would 409 anyway), but 加入候選 is always available —
+            the candidate pool exists to compare arrangements, including
+            ones that swap out the conflicting enrolled course.{% endcomment %}
+            {% if not row.is_conflict %}
               <form method="post" action="{% url 'planner:enroll' %}" class="inline m-0">
                 {% csrf_token %}
                 <input type="hidden" name="course_code" value="{{ row.code }}">
                 <input type="hidden" name="next" value="{% url 'planner:batch-add' %}{% if next_query %}?{{ next_query }}{% endif %}">
                 <button type="submit" class="btn btn-primary btn-sm">直接選課</button>
               </form>
-              <a href="{% url 'planner:planner' %}?slot=g1:{{ row.code }}" class="btn btn-secondary btn-sm" title="加入候選池，用於排列組合比較">加入候選</a>
-            </span>
-          {% endif %}
+            {% endif %}
+            <a href="{% url 'planner:planner' %}?slot=g1:{{ row.code }}" class="btn btn-secondary btn-sm" title="加入候選池，用於排列組合比較">加入候選</a>
+          </span>
         </span>
       </div>
     {% empty %}
