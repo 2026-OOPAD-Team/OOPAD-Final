@@ -92,47 +92,9 @@
     }
   }
 
-  function reloadWithParam(key, value) {
-    var url = new URL(window.location.href);
-    var current = url.searchParams.get(key);
-    if (value === null) {
-      url.searchParams.delete(key);
-    } else if (current === String(value)) {
-      url.searchParams.delete(key);
-    } else {
-      url.searchParams.set(key, value);
-    }
-    applyLiveFormState(url);
-    // Always reset the paginator when filters change so the user lands
-    // on page 1 of the new result set, not an empty out-of-range page.
-    url.searchParams.delete('page');
-    window.location.href = url.toString();
-  }
-
-  function wireChipClicks() {
-    document.querySelectorAll('.chip[data-filter-type]').forEach(function (chip) {
-      chip.style.cursor = 'pointer';
-      chip.addEventListener('click', function () {
-        var type = chip.dataset.filterType;
-        var value = chip.dataset.filterValue;
-        if (!type) return;
-        // 'rating' / 'aplus' / 'workload' all map to a single hidden
-        // input each — toggle ?<type>=<value> as the contract.
-        var paramKey = ({
-          rating: 'min_rating',
-          aplus: 'min_a_plus_pct',
-          workload: 'max_workload',
-        })[type] || type;
-        reloadWithParam(paramKey, value);
-      });
-      chip.addEventListener('keydown', function (e) {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          chip.click();
-        }
-      });
-    });
-  }
+  // The old chip-row wiring (wireChipClicks / reloadWithParam) is gone:
+  // the filter row is now real <select name=...> elements that submit
+  // the GET form natively on change.
 
   function wireSortDropdown() {
     var toggle = document.getElementById('sort-toggle');
@@ -213,7 +175,6 @@
     if (initial && initial.value) {
       updateSlotCount(initial.value.split(',').filter(Boolean).length);
     }
-    wireChipClicks();
     wireSortDropdown();
     wireClearGrid(opts.grid);
   }
