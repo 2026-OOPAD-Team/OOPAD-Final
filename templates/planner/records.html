@@ -81,7 +81,7 @@
       <div class="rec-row">
         <span class="font-mono text-xs" style="color: var(--text-muted)">{{ row.semester }}</span>
         <span class="font-mono text-xs" style="color: var(--text-muted)">{{ row.course.code }}</span>
-        <span class="font-medium u-clamp-2" title="{{ row.course.name }}">{{ row.course.name }}</span>
+<span class="font-medium u-clamp-2" title="{% if row.course.name_annotation %}{{ row.course.name_annotation }}{% else %}{{ row.course.display_name }}{% endif %}">{{ row.course.display_name }}</span>
         <span class="text-right" style="font-variant-numeric: tabular-nums">{{ row.course.credits }}</span>
         <span><span class="badge">{{ row.get_status_display }}</span></span>
         <span class="text-right">

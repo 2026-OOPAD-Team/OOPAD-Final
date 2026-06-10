@@ -80,9 +80,9 @@
     </div>
     {% for row in page_obj %}
       <div class="course-row" data-conflict="{{ row.is_conflict|yesno:'true,false' }}">
-        <span class="course-code text-xs font-mono" style="color: var(--text-muted)">{{ row.code }}</span>
+<span class="course-code text-xs font-mono" style="color: var(--text-muted)">{{ row.code }}</span>
         <div class="course-main">
-          <a href="{% url 'reviews:detail' course_code=row.code %}" class="u-clamp-2 font-medium hover:underline">{{ row.name }}</a>
+          <a href="{% url 'reviews:detail' course_code=row.code %}" class="u-clamp-2 font-medium hover:underline" title="{% if row.annotation %}{{ row.annotation }}{% else %}{{ row.name }}{% endif %}">{{ row.name }}</a>
           <span style="color: var(--text-soft); margin-left: 6px;">{{ row.teacher }}</span>
           {% if row.is_conflict %}<span class="badge badge-conflict ml-2">衝堂</span>{% endif %}
         </div>

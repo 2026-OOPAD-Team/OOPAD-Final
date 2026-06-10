@@ -75,7 +75,7 @@
                 <tr style="border-top: 1px solid var(--border); {% if row.is_conflict %}background: var(--danger-50);{% endif %}">
                   <td class="px-3 py-2.5 text-xs font-mono" style="color: {% if row.is_conflict %}var(--danger-700){% else %}var(--text-muted){% endif %};">{{ row.code }}</td>
                   <td class="px-3 py-2.5">
-                    <a href="{% url 'reviews:detail' course_code=row.code %}" class="font-medium hover:underline u-clamp-2" title="{{ row.name }}">{{ row.name }}</a>
+<a href="{% url 'reviews:detail' course_code=row.code %}" class="font-medium hover:underline u-clamp-2" title="{% if row.annotation %}{{ row.annotation }}{% else %}{{ row.name }}{% endif %}">{{ row.name }}</a>
                     <span style="color: var(--text-soft); margin-left: 6px;">{{ row.teacher }}</span>
                     {% if row.is_conflict %}<span class="badge badge-conflict ml-2">衝堂</span>{% endif %}
                   </td>

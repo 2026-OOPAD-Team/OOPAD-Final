@@ -100,7 +100,11 @@ def _catalog_react_shape() -> list[dict]:
     catalog (the EditView active-course resolver still uses it).
     """
     return [
-        _course_react_shape(course_record_to_domain(r))
+        {
+            **_course_react_shape(course_record_to_domain(r)),
+            # Hover info for chips/cells; the display name is clean.
+            "annotation": r.name_annotation,
+        }
         for r in CourseRecord.objects.select_related("teacher").all()
     ]
 
@@ -118,7 +122,10 @@ def _catalog_react_shape_for_codes(codes) -> list[dict]:
     if not code_set:
         return []
     return [
-        _course_react_shape(course_record_to_domain(r))
+        {
+            **_course_react_shape(course_record_to_domain(r)),
+            "annotation": r.name_annotation,
+        }
         for r in CourseRecord.objects.select_related("teacher").filter(
             code__in=code_set,
         )
@@ -919,7 +926,8 @@ class FuturePlannerView(MobileAwareView):
 
             predictions.append({
                 "code": r.code,
-                "name": r.name,
+                "name": r.display_name,
+                "annotation": r.name_annotation,
                 "credits": r.credits,
                 "category": r.get_category_display(),
                 "semester": predicted,
@@ -978,7 +986,7 @@ class FuturePlannerView(MobileAwareView):
                 continue
             bucket.append({
                 "code": e.course.code,
-                "name": e.course.name,
+                "name": e.course.display_name,
                 "credits": e.course.credits,
                 "prereqs": e.course.prereq_codes,
             })
@@ -1011,7 +1019,7 @@ class FuturePlannerView(MobileAwareView):
                         continue
                     placed.append({
                         "code": record.code,
-                        "name": record.name,
+                        "name": record.display_name,
                         "credits": record.credits,
                         "prereqs": record.prereq_codes,
                     })
@@ -1733,7 +1741,8 @@ class SimulateView(MobileAwareView):
             record = course_lookup.get(r.course_code)
             report_rows.append({
                 "course_code": r.course_code,
-                "course_name": record.name if record else r.course_code,
+                "course_name": record.display_name if record else r.course_code,
+                "annotation": record.name_annotation if record else "",
                 # Credits column on simulate.html used to render "—" because
                 # the row dict literally lacked the key. Surface the real
                 # value from CourseRecord so the table matches the rest of
@@ -1967,7 +1976,8 @@ class MySchedulesView(MobileAwareView):  # supporting
             avg_rating = 0.0  # placeholder until reviews-driven rating lands
             enrolled_rows.append({
                 "code": course.code,
-                "name": course.name,
+                "name": course.display_name,
+                "annotation": course.name_annotation,
                 "teacher": course.teacher.name if course.teacher else "—",
                 "category": _category_label(course.category),
                 "credits": course.credits,
@@ -2145,7 +2155,8 @@ class BatchAddView(MobileAwareView):  # supporting
             )
             rows.append({
                 "code": record.code,
-                "name": record.name,
+                "name": record.display_name,
+                "annotation": record.name_annotation,
                 "teacher": record.teacher.name if record.teacher else "—",
                 "credits": record.credits,
                 "category": _category_label(record.category),

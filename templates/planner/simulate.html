@@ -144,7 +144,7 @@
     cand.innerHTML = reports.map((r) => `
       <div class="flex items-center gap-2 p-2 rounded" style="background: var(--bg-subtle)">
         <span class="text-[10.5px] font-mono" style="color: var(--text-muted); min-width: 80px;">${r.course_code}</span>
-        <span class="text-[12.5px] font-medium flex-1">${r.course_name}</span>
+        <span class="text-[12.5px] font-medium flex-1" title="${r.annotation || ''}">${r.course_name}</span>
         <button type="button" data-remove-code="${r.course_code}" title="自模擬清單移除"
           style="border: none; background: none; cursor: pointer; color: var(--text-soft); font-size: 14px; padding: 0 4px;">×</button>
       </div>`).join('');
@@ -170,7 +170,7 @@
           <span style="color: var(--text-soft); font-size: 11px;">${i + 1}</span>
           <span class="font-mono text-[11.5px]" style="color: var(--text-muted)">${r.course_code}</span>
           <div>
-            <p class="font-medium">${r.course_name}</p>
+            <p class="font-medium" title="${r.annotation || ''}">${r.course_name}</p>
           </div>
           <span class="text-right" style="font-variant-numeric: tabular-nums">${r.credits != null ? r.credits : '—'}</span>
           <div>

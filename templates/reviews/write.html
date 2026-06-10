@@ -52,7 +52,7 @@
           <span class="font-mono text-[11px]" style="color: var(--text-muted)">{{ course.code }}</span>
           <span class="badge">{{ course.get_category_display }}</span>
         </div>
-        <p class="text-[16px] font-semibold mt-0.5">{{ course.name }} · {{ course.teacher.name }}</p>
+        <p class="text-[16px] font-semibold mt-0.5"{% if course_annotation %} title="{{ course_annotation }}"{% endif %}>{{ course.name }} · {{ course.teacher.name }}</p>
       </div>
     </div>
   {% else %}
