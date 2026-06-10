@@ -347,54 +347,25 @@ REVIEWS: list[dict] = [
 
 
 # ---------------------------------------------------------------------------
-# Graduation requirements: 1 CSIE major + 2 programs.
+# Graduation requirements.
 #
-# Drives UC-6 (multi-identity progress), UC-7 (feasibility check), UC-8
-# (similar-program recommendation), UC-9 (four-year-planner header credit
-# summary). RequirementCourseRecord rows are for UI display; CreditRule
-# accumulates by ``code_prefix`` regardless of which specific course was
-# linked, so the rules below intentionally over-specify which courses
-# count toward each rule so the dashboard can list them.
+# The MAJOR identity is no longer hand-written: ``_seed_graduation_
+# requirements`` imports the real 資訊工程學系課程架構(115) from the
+# committed JSON dump (scraped from the courseap2 系所課架查詢 service),
+# so the demo's 畢業地圖 is real data. Only the two PROGRAMS below stay
+# seed-defined — NTNU publishes no machine-readable program rules.
 # ---------------------------------------------------------------------------
+
+# The real imported major every demo student attaches to.
+REAL_MAJOR_CODE = "SU47-U1-115"
+
+# JSON dump produced by ``import_course_structure --scrape-all``.
+STRUCTURES_JSON = "data/course_structures_115.json"
+
+# Pre-v2 hand-written major; cleaned up like the fake course catalog.
+LEGACY_MAJOR_CODE = "CSIE-MAJOR-113"
+
 GRADUATION_REQUIREMENTS: list[dict] = [
-    {
-        "type": "major",
-        "code": "CSIE-MAJOR-113",
-        "name": "資工學系主修",
-        "academic_year": 113,
-        "total_credits": 128,
-        "rules": [
-            {
-                "name": "資工系必修課程",
-                "code_prefix": "CSU",
-                "min_credits": 45,
-                "courses": [
-                    ("CSU0001", True), ("CSU0002", True), ("CSU0013", True),
-                    ("CSU0018", True), ("CSU0029", True),
-                    # Electives that ALSO count toward the CSU bucket.
-                    ("CSU0011", False), ("CSU0033", False), ("CSU0019", False),
-                ],
-            },
-            {
-                "name": "資工系選修課程",
-                "code_prefix": "CSC",
-                "min_credits": 12,
-                "courses": [
-                    ("CSC0005", False), ("CSC9016", False), ("CSC0023", False),
-                    ("CSC0032", False), ("CSC0037", False), ("CSC0020", False),
-                ],
-            },
-            {
-                "name": "通識教育",
-                "code_prefix": "01UG",
-                "min_credits": 8,
-                "courses": [
-                    ("01UG003", False), ("01UG004", False),
-                    ("01UG006", False), ("01UG011", False),
-                ],
-            },
-        ],
-    },
     {
         "type": "program",
         "code": "AI-PROGRAM-113",
@@ -439,12 +410,12 @@ GRADUATION_REQUIREMENTS: list[dict] = [
 # immediately sees the 跨身分學生 (cross-identity student) feature on the
 # graduation dashboard instead of single-identity behaviour.
 STUDENT_IDENTITIES: dict[str, list[str]] = {
-    "41143203s": ["CSIE-MAJOR-113", "AI-PROGRAM-113"],
-    "41143204s": ["CSIE-MAJOR-113", "AI-PROGRAM-113"],
-    "41143205s": ["CSIE-MAJOR-113"],
-    "41143206s": ["CSIE-MAJOR-113", "DATA-PROGRAM-113"],
-    "41143207s": ["CSIE-MAJOR-113"],
-    "41143999s": ["CSIE-MAJOR-113"],
+    "41143203s": [REAL_MAJOR_CODE, "AI-PROGRAM-113"],
+    "41143204s": [REAL_MAJOR_CODE, "AI-PROGRAM-113"],
+    "41143205s": [REAL_MAJOR_CODE],
+    "41143206s": [REAL_MAJOR_CODE, "DATA-PROGRAM-113"],
+    "41143207s": [REAL_MAJOR_CODE],
+    "41143999s": [REAL_MAJOR_CODE],
 }
 
 
@@ -793,17 +764,54 @@ class Command(BaseCommand):
             f"(default password = {_DEMO_PASSWORD!r}; admin superuser = 'admin')"
         )
 
+    def _import_real_major(
+        self,
+    ) -> GraduationRequirementRecord:
+        """Import the real CSIE 課程架構 from the committed JSON dump.
+
+        The demo students' MAJOR identity is the real
+        資訊工程學系課程架構(115) (scraped from courseap2), not a
+        hand-written rule tree. Reading from the parsed JSON keeps this
+        path offline and free of PDF dependencies wherever seed runs.
+        """
+        import json
+        from pathlib import Path
+
+        from django.conf import settings
+
+        from apps.graduation.services import import_structure_entry
+
+        json_path = Path(settings.BASE_DIR) / STRUCTURES_JSON
+        entries = json.loads(json_path.read_text(encoding="utf-8"))
+        entry = next(
+            e for e in entries
+            if f"{e['dept_code']}-{e['sst']}-{e['year']}" == REAL_MAJOR_CODE
+        )
+        summary = import_structure_entry(
+            entry["parsed"],
+            dept_code=entry["dept_code"], sst=entry["sst"], year=entry["year"],
+        )
+        self.stdout.write(
+            f"  real major: {summary['code']} 「{summary['name']}」 "
+            f"({summary['linked']} course links, "
+            f"{len(summary['missing'])} codes not in this catalog)"
+        )
+        return GraduationRequirementRecord.objects.get(code=REAL_MAJOR_CODE)
+
     def _seed_graduation_requirements(
         self, course_lookup: dict[str, CourseRecord],
     ) -> dict[str, GraduationRequirementRecord]:
-        """Seed Major + Programs and their rules / course links."""
+        """Import the real major + seed the demo programs."""
+        lookup_real: dict[str, GraduationRequirementRecord] = {
+            REAL_MAJOR_CODE: self._import_real_major(),
+        }
         type_map = {
             "major": GraduationRequirementRecord.IdentityType.MAJOR,
             "double_major": GraduationRequirementRecord.IdentityType.DOUBLE_MAJOR,
             "minor": GraduationRequirementRecord.IdentityType.MINOR,
             "program": GraduationRequirementRecord.IdentityType.PROGRAM,
         }
-        lookup: dict[str, GraduationRequirementRecord] = {}
+        lookup: dict[str, GraduationRequirementRecord] = dict(lookup_real)
         rule_count = 0
         link_count = 0
         for data in GRADUATION_REQUIREMENTS:
@@ -908,6 +916,21 @@ class Command(BaseCommand):
         codes is a no-op. PROTECT FKs (enrollments, requirement links)
         are removed before the course rows.
         """
+        # The hand-written CSIE major rule tree is superseded by the real
+        # imported 課程架構; drop it (identities first — PROTECT FK).
+        legacy_major = GraduationRequirementRecord.objects.filter(
+            code=LEGACY_MAJOR_CODE,
+        )
+        if legacy_major.exists():
+            StudentIdentityRecord.objects.filter(
+                requirement__code=LEGACY_MAJOR_CODE,
+            ).delete()
+            legacy_major.delete()
+            self.stdout.write(self.style.WARNING(
+                f"  legacy cleanup: removed the hand-written "
+                f"{LEGACY_MAJOR_CODE} rule tree"
+            ))
+
         legacy_courses = CourseRecord.objects.filter(code__in=LEGACY_DEMO_CODES)
         if not legacy_courses.exists():
             return
