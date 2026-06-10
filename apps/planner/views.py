@@ -779,6 +779,7 @@ class FuturePlannerView(MobileAwareView):
                 "current_plan": {str(i): [] for i in range(8)},
                 "editable_keys": [],
                 "save_url": reverse("planner:future-save"),
+                "search_url": reverse("planner:future-search"),
                 "credit_summary": context["credit_summary"],
             }, ensure_ascii=False)
             return context
@@ -824,10 +825,23 @@ class FuturePlannerView(MobileAwareView):
         else:
             taken_codes = set()
 
+        # B2. Codes the student already dragged into the saved draft.
+        #     Selection must exclude these UP FRONT: the previous order
+        #     capped the pool at 8 first and only filtered placed chips
+        #     at the end, so once the student placed all 8 the tray
+        #     stayed empty forever even though the 課程架構 still held
+        #     dozens of candidates (tester report).
+        saved_plan = _resolve_saved_plan(student_record)
+        saved_codes: set[str] = set()
+        for codes in saved_plan.values():
+            saved_codes.update(codes)
+        already_planned = taken_codes | saved_codes
+
         # C. 最優先：學生已加入身分別（主修/雙主修/輔系/學程）規則裡
-        #    還沒修的必修課。
+        #    還沒修也還沒排的必修課。
         missing_required_codes = (
-            required_course_codes_for_student(student_record) - taken_codes
+            required_course_codes_for_student(student_record)
+            - already_planned
         )
         suggested_records: list[CourseRecord] = []
         if missing_required_codes:
@@ -836,10 +850,6 @@ class FuturePlannerView(MobileAwareView):
                 .filter(code__in=missing_required_codes)
                 .order_by("code")[:8]
             )
-
-        # D. 補本系課程（教師系所或課號前綴符合）：必修優先、再選修。
-        #    不足 8 門就少列幾門 — 不再用全目錄隨機課湊數。
-        student_dept = (student_record.department or "").strip()
 
         def _fill_suggestions(queryset, cap: int = 8) -> None:
             existing = {record.code for record in suggested_records}
@@ -851,6 +861,39 @@ class FuturePlannerView(MobileAwareView):
                 suggested_records.append(record)
                 existing.add(record.code)
 
+        # C2. 課程架構上連結的選修課 — the same source UC-10's 空堂推薦
+        #     draws from, so the tray keeps offering curriculum-linked
+        #     courses after the required gaps are all placed.
+        from apps.graduation.models import (
+            RequirementCourseRecord,
+            StudentIdentityRecord,
+        )
+        identity_ids = list(
+            StudentIdentityRecord.objects
+            .filter(student=student_record)
+            .values_list("requirement_id", flat=True)
+        )
+        elective_link_codes: set[str] = set()
+        if identity_ids:
+            elective_link_codes = set(
+                RequirementCourseRecord.objects
+                .filter(
+                    rule__requirement_id__in=identity_ids,
+                    is_required=False,
+                )
+                .values_list("course__code", flat=True)
+            ) - already_planned
+        if elective_link_codes and len(suggested_records) < 8:
+            _fill_suggestions(
+                CourseRecord.objects.select_related("teacher")
+                .filter(code__in=elective_link_codes)
+                .order_by("code")
+            )
+
+        # D. 補本系課程（教師系所或課號前綴符合）：必修優先、再選修。
+        #    不足 8 門就少列幾門 — 不再用全目錄隨機課湊數。
+        student_dept = (student_record.department or "").strip()
+
         if student_dept and len(suggested_records) < 8:
             dept_pool = (
                 CourseRecord.objects.select_related("teacher")
@@ -858,7 +901,7 @@ class FuturePlannerView(MobileAwareView):
                     Q(teacher__department=student_dept)
                     | Q(code__startswith=student_dept),
                 )
-                .exclude(code__in=taken_codes)
+                .exclude(code__in=already_planned)
                 .order_by("code")
             )
             _fill_suggestions(dept_pool.filter(category="required"))
@@ -876,6 +919,8 @@ class FuturePlannerView(MobileAwareView):
             # student can tell why each course was picked.
             if is_required_gap:
                 reason = "補畢業必修缺額"
+            elif r.code in elective_link_codes:
+                reason = "課程架構選修"
             elif r.category == "required":
                 reason = "本系必修"
             else:
@@ -953,7 +998,8 @@ class FuturePlannerView(MobileAwareView):
         #    columns must always reflect real enrollment data so we
         #    don't paper over the truth with a stale draft.
         editable_keys = _editable_semester_keys(student_record.grade)
-        saved_plan = _resolve_saved_plan(student_record)
+        # ``saved_plan`` was resolved up front (B2) so the suggestion
+        # pool could exclude already-placed codes before capping.
         if saved_plan:
             saved_codes: set[str] = set()
             for codes in saved_plan.values():
@@ -1003,6 +1049,7 @@ class FuturePlannerView(MobileAwareView):
             "current_plan": current_plan,
             "editable_keys": editable_keys,
             "save_url": reverse("planner:future-save"),
+            "search_url": reverse("planner:future-search"),
             "credit_summary": context["credit_summary"],
         }, ensure_ascii=False)
         return context
@@ -1158,6 +1205,58 @@ class FuturePlanSaveView(View):
             "saved_at": record.updated_at.isoformat(),
             "plan": plan_payload,
         })
+
+
+class FutureCourseSearchView(View):  # supporting UC-9
+    """GET JSON catalog search feeding the future-planner tray.
+
+    The recommendation tray only ever offers up to 8 curriculum-derived
+    chips, so the page needs a way to pull arbitrary catalog courses
+    into the plan (tester report: no search box to drag courses from).
+    Matches on course code, course name, or teacher name; the response
+    rows carry the same fields a tray chip needs so the front-end can
+    append them to ``state.recommendations`` directly.
+    """
+
+    http_method_names = ["get"]
+
+    MAX_RESULTS = 12
+
+    def get(self, request, *args, **kwargs):
+        student_record = _resolve_student_record(request)
+        if student_record is None:
+            return JsonResponse(
+                {"results": [], "error": "authentication required"},
+                status=403,
+            )
+        query = (request.GET.get("q") or "").strip()
+        if not query:
+            return JsonResponse({"results": []})
+
+        from django.db.models import Q
+
+        matches = (
+            CourseRecord.objects.select_related("teacher")
+            .filter(
+                Q(code__icontains=query)
+                | Q(name__icontains=query)
+                | Q(teacher__name__icontains=query)
+            )
+            .order_by("code")[: self.MAX_RESULTS]
+        )
+        results = [
+            {
+                "code": record.code,
+                "name": record.display_name,
+                "annotation": record.name_annotation,
+                "credits": record.credits,
+                "category": record.get_category_display(),
+                "prereqs": record.prereq_codes,
+                "teacher": record.teacher.name if record.teacher else "",
+            }
+            for record in matches
+        ]
+        return JsonResponse({"results": results})
 
 
 class RecordsView(MobileAwareView):
