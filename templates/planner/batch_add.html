@@ -3,7 +3,7 @@
 {% block title %}批次加入候選池 · NTNU CourseHub{% endblock %}
 {% block extra_head %}
 <style>
-  .course-row { display: grid; grid-template-columns: 100px 1fr 200px 70px 90px 80px 88px; gap: 12px; align-items: center; padding: 12px; border-top: 1px solid var(--border); font-size: 13.5px; }
+  .course-row { display: grid; grid-template-columns: 100px 1fr 200px 70px 90px 80px 184px; gap: 12px; align-items: center; padding: 12px; border-top: 1px solid var(--border); font-size: 13.5px; }
   .course-row:hover { background: var(--bg-hover); }
   .course-row[data-conflict="true"] { background: var(--danger-50); }
   [data-theme="dark"] .course-row[data-conflict="true"] { background: rgba(194,65,12,.12); }
@@ -24,6 +24,17 @@
     </div>
   {% else %}
 
+  {% if request.GET.enrolled %}
+    <div class="app-card p-3 mb-3" style="background: var(--success-50, #ecfdf5); border-color: var(--success-500);">
+      <p class="text-[13px]" style="color: var(--success-700)">已將 {{ request.GET.enrolled }} 加入本學期已選課程，可至「我的課表」查看。</p>
+    </div>
+  {% endif %}
+  {% if request.GET.enroll_error %}
+    <div class="app-card p-3 mb-3" style="background: var(--danger-50, #fef2f2); border-color: var(--danger-500);">
+      <p class="text-[13px]" style="color: var(--danger-700)">{{ request.GET.enroll_error }}</p>
+    </div>
+  {% endif %}
+
   <div class="flex items-center gap-2 mb-3 px-1">
     <span class="text-xs" style="color: var(--text-muted)">
       顯示 {{ total_count }} 門可加入課程
@@ -32,7 +43,7 @@
   </div>
 
   <div class="app-card overflow-hidden" style="padding: 0;">
-    <div style="display: grid; grid-template-columns: 100px 1fr 200px 70px 90px 80px 88px; gap: 12px; padding: 10px 12px; background: var(--bg-subtle); font-size: 11px; color: var(--text-muted); letter-spacing: .04em; font-weight: 600;">
+    <div style="display: grid; grid-template-columns: 100px 1fr 200px 70px 90px 80px 184px; gap: 12px; padding: 10px 12px; background: var(--bg-subtle); font-size: 11px; color: var(--text-muted); letter-spacing: .04em; font-weight: 600;">
       <div>課號</div>
       <div>課名 · 教師</div>
       <div>時段</div>
@@ -53,7 +64,19 @@
         <span class="text-right font-medium" style="font-variant-numeric: tabular-nums">{{ row.credits }}</span>
         <span class="text-right text-xs"><span class="badge">{{ row.category }}</span></span>
         <span class="text-right text-xs" style="color: var(--text-soft); font-variant-numeric: tabular-nums">{{ row.enrolled }}/{{ row.capacity }}</span>
-        <span class="text-right">{% if not row.is_conflict %}<a href="{% url 'planner:planner' %}?slot=g1:{{ row.code }}" class="btn btn-secondary btn-sm">加入候選</a>{% endif %}</span>
+        <span class="text-right">
+          {% if not row.is_conflict %}
+            <span class="inline-flex items-center gap-1.5">
+              <form method="post" action="{% url 'planner:enroll' %}" class="inline m-0">
+                {% csrf_token %}
+                <input type="hidden" name="course_code" value="{{ row.code }}">
+                <input type="hidden" name="next" value="{% url 'planner:batch-add' %}">
+                <button type="submit" class="btn btn-primary btn-sm">直接選課</button>
+              </form>
+              <a href="{% url 'planner:planner' %}?slot=g1:{{ row.code }}" class="btn btn-secondary btn-sm" title="加入候選池，用於排列組合比較">加入候選</a>
+            </span>
+          {% endif %}
+        </span>
       </div>
     {% empty %}
       <div class="p-6 text-center">

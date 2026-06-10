@@ -24,5 +24,6 @@ urlpatterns = [
     path("<str:version_id>/email/", views.EmailView.as_view(), name="email"),
     path("my/", views.MySchedulesView.as_view(), name="my-schedules"),
     path("batch-add/", views.BatchAddView.as_view(), name="batch-add"),
+    path("enroll/", views.EnrollView.as_view(), name="enroll"),
     path("conflict/", views.ConflictResolverView.as_view(), name="conflict"),
 ]
