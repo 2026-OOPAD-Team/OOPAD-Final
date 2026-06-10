@@ -67,6 +67,12 @@
       <p class="text-xs text-amber-700 mt-1">以下顯示全部課程。請試著加入時間、系所、學分或評價等描述，例如「週五下午資工系 3 學分的課」。</p>
     </div>
   {% endif %}
+  {% if nl_relaxed %}
+    <div class="mb-6 p-4 bg-amber-50 rounded-lg border border-amber-200">
+      <p class="text-sm text-amber-800 font-medium">沒有完全符合所有條件的課程，已放寬為關鍵字比對</p>
+      <p class="text-xs text-amber-700 mt-1">以下是與解析出的關鍵字相近的課程；想縮小範圍可以再加上時間、系所或學分等描述。</p>
+    </div>
+  {% endif %}
 {% endif %}
 
   <div class="space-y-4">
