@@ -3,10 +3,36 @@
 {% block title %}批次加入候選池 · NTNU CourseHub{% endblock %}
 {% block extra_head %}
 <style>
+  .batch-head { display: grid; grid-template-columns: 100px 1fr 200px 70px 90px 80px 184px; gap: 12px; padding: 10px 12px; background: var(--bg-subtle); font-size: 11px; color: var(--text-muted); letter-spacing: .04em; font-weight: 600; }
   .course-row { display: grid; grid-template-columns: 100px 1fr 200px 70px 90px 80px 184px; gap: 12px; align-items: center; padding: 12px; border-top: 1px solid var(--border); font-size: 13.5px; }
   .course-row:hover { background: var(--bg-hover); }
   .course-row[data-conflict="true"] { background: var(--danger-50); }
   [data-theme="dark"] .course-row[data-conflict="true"] { background: rgba(194,65,12,.12); }
+  @media (max-width: 767px) {
+    /* Card-ish two-row layout on phones: the 7-column grid needs
+       1000px+ of width and forced horizontal panning. Line 1 = name +
+       teacher, line 2 = slot / credits / category / enrolled meta,
+       line 3 = full-width touch-friendly action buttons. */
+    .batch-head { display: none; }
+    /* min-width: 0 overrides mobile.css's generic wide-row rule
+       (.course-row { min-width: 720px }) that would otherwise force
+       horizontal panning; same specificity, but this sheet loads later. */
+    .course-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 12px 14px; min-width: 0; }
+    .course-row .course-code { display: none; }
+    .course-row .course-main { flex: 1 1 100%; }
+    .course-row .course-slot,
+    .course-row .course-credits,
+    .course-row .course-cat,
+    .course-row .course-enrolled { flex: 0 0 auto; text-align: left; }
+    /* The desktop column header gives the bare number its meaning;
+       on the phone meta line we suffix the unit instead. */
+    .course-row .course-credits::after { content: " 學分"; font-weight: 400; color: var(--text-muted); }
+    .course-row .course-actions { flex: 1 1 100%; text-align: left; margin-top: 4px; }
+    .course-row .course-actions .course-actions-inner { display: flex; width: 100%; gap: 8px; }
+    .course-row .course-actions form,
+    .course-row .course-actions .btn { flex: 1 1 0; }
+    .course-row .course-actions .btn { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; }
+  }
 </style>
 {% endblock %}
 {% block content %}
@@ -43,7 +69,7 @@
   </div>
 
   <div class="app-card overflow-hidden" style="padding: 0;">
-    <div style="display: grid; grid-template-columns: 100px 1fr 200px 70px 90px 80px 184px; gap: 12px; padding: 10px 12px; background: var(--bg-subtle); font-size: 11px; color: var(--text-muted); letter-spacing: .04em; font-weight: 600;">
+    <div class="batch-head">
       <div>課號</div>
       <div>課名 · 教師</div>
       <div>時段</div>
@@ -52,21 +78,21 @@
       <div class="text-right">人數</div>
       <div class="text-right">加入</div>
     </div>
-    {% for row in rows %}
+    {% for row in page_obj %}
       <div class="course-row" data-conflict="{{ row.is_conflict|yesno:'true,false' }}">
-        <span class="text-xs font-mono" style="color: var(--text-muted)">{{ row.code }}</span>
-        <div>
-          <a href="{% url 'reviews:detail' course_code=row.code %}" class="font-medium hover:underline">{{ row.name }}</a>
+        <span class="course-code text-xs font-mono" style="color: var(--text-muted)">{{ row.code }}</span>
+        <div class="course-main">
+          <a href="{% url 'reviews:detail' course_code=row.code %}" class="u-clamp-2 font-medium hover:underline">{{ row.name }}</a>
           <span style="color: var(--text-soft); margin-left: 6px;">{{ row.teacher }}</span>
           {% if row.is_conflict %}<span class="badge badge-conflict ml-2">衝堂</span>{% endif %}
         </div>
-        <span class="text-xs" style="color: var(--text-muted)">{{ row.slot_label }}</span>
-        <span class="text-right font-medium" style="font-variant-numeric: tabular-nums">{{ row.credits }}</span>
-        <span class="text-right text-xs"><span class="badge">{{ row.category }}</span></span>
-        <span class="text-right text-xs" style="color: var(--text-soft); font-variant-numeric: tabular-nums">{{ row.enrolled }}/{{ row.capacity }}</span>
-        <span class="text-right">
+        <span class="course-slot text-xs" style="color: var(--text-muted)">{{ row.slot_label }}</span>
+        <span class="course-credits text-right font-medium" style="font-variant-numeric: tabular-nums">{{ row.credits }}</span>
+        <span class="course-cat text-right text-xs"><span class="badge">{{ row.category }}</span></span>
+        <span class="course-enrolled text-right text-xs" style="color: var(--text-soft); font-variant-numeric: tabular-nums">{{ row.enrolled }}/{{ row.capacity }}</span>
+        <span class="course-actions text-right">
           {% if not row.is_conflict %}
-            <span class="inline-flex items-center gap-1.5">
+            <span class="course-actions-inner inline-flex items-center gap-1.5">
               <form method="post" action="{% url 'planner:enroll' %}" class="inline m-0">
                 {% csrf_token %}
                 <input type="hidden" name="course_code" value="{{ row.code }}">
@@ -84,6 +110,18 @@
       </div>
     {% endfor %}
   </div>
+
+  {% if page_obj.paginator.num_pages > 1 %}
+    <div class="flex items-center justify-center gap-3 mt-4">
+      {% if page_obj.has_previous %}
+        <a href="?page={{ page_obj.previous_page_number }}{% if request.GET.enrolled %}&amp;enrolled={{ request.GET.enrolled|urlencode }}{% endif %}{% if request.GET.enroll_error %}&amp;enroll_error={{ request.GET.enroll_error|urlencode }}{% endif %}" class="btn btn-secondary btn-sm">上一頁</a>
+      {% endif %}
+      <span class="text-xs" style="color: var(--text-muted); font-variant-numeric: tabular-nums">第 {{ page_obj.number }} / {{ page_obj.paginator.num_pages }} 頁</span>
+      {% if page_obj.has_next %}
+        <a href="?page={{ page_obj.next_page_number }}{% if request.GET.enrolled %}&amp;enrolled={{ request.GET.enrolled|urlencode }}{% endif %}{% if request.GET.enroll_error %}&amp;enroll_error={{ request.GET.enroll_error|urlencode }}{% endif %}" class="btn btn-secondary btn-sm">下一頁</a>
+      {% endif %}
+    </div>
+  {% endif %}
 
   {% endif %}
 </div>

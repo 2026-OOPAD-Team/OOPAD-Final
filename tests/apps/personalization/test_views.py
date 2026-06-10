@@ -150,6 +150,21 @@ def test_calendar_view_authenticated_lists_courses(client, student_user) -> None
     assert "GETW1101" in codes
 
 
+def test_calendar_view_shows_course_names_next_to_codes(client, student_user) -> None:
+    """The export list pairs each code with its course name, so the
+    page renders human-readable rows instead of bare codes."""
+    _, user = student_user
+    client.force_login(user)
+    response = client.get(reverse("personalization:calendar"))
+    assert response.status_code == 200
+    rows = response.context["course_rows"]
+    assert {"code": "CSIE2030", "name": "資料結構"} in rows
+    assert {"code": "GETW1101", "name": "藝術與生活"} in rows
+    html = response.content.decode()
+    assert "資料結構" in html
+    assert "藝術與生活" in html
+
+
 def test_calendar_post_console_stashes_log_in_session(client, student_user) -> None:
     _, user = student_user
     client.force_login(user)

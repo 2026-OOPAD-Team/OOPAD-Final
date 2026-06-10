@@ -246,7 +246,10 @@ def test_teacher_dashboard_view_loads(client) -> None:
     assert response.status_code == 200
     html = response.content.decode()
 
-    assert "返回評價總覽" in html
+    # This is the teacher's OWN dashboard, not a public profile reached
+    # from the review feed: no back-link, and the title says 教師儀表板.
+    assert "返回評價總覽" not in html
+    assert "教師儀表板" in html
     assert "綜合評分" in html
     assert "評分分佈" in html
     assert "最新評語" in html

@@ -7,7 +7,11 @@ from django.http import HttpResponse, HttpResponseRedirect
 from django.urls import reverse
 
 from apps.core import semester as current_semester
-from apps.core.models import StudentCourseEnrollmentRecord, StudentRecord
+from apps.core.models import (
+    CourseRecord,
+    StudentCourseEnrollmentRecord,
+    StudentRecord,
+)
 from apps.core.views import MobileAwareView
 from apps.personalization.services import (
     build_console_adapter,
@@ -49,6 +53,25 @@ def _student_version(request) -> TimetableVersion | None:
     )
 
 
+def _course_rows(version: TimetableVersion | None) -> list[dict[str, str | None]]:
+    """Pair each exported course code with its display name.
+
+    Codes without a matching CourseRecord fall back to ``name=None``
+    so the template renders the bare code instead of crashing.
+    """
+    if version is None:
+        return []
+    names = dict(
+        CourseRecord.objects
+        .filter(code__in=version.course_codes)
+        .values_list("code", "name")
+    )
+    return [
+        {"code": code, "name": names.get(code)}
+        for code in version.course_codes
+    ]
+
+
 class CalendarSyncView(MobileAwareView):
     """UC-16 — show sync options for the current student's timetable.
 
@@ -74,6 +97,7 @@ class CalendarSyncView(MobileAwareView):
         context["available"] = version is not None
         context["version"] = version
         context["course_count"] = len(version.course_codes) if version else 0
+        context["course_rows"] = _course_rows(version)
         context["sync_result"] = self.request.session.pop(
             "personalization.calendar.last_result", None
         )

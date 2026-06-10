@@ -2079,10 +2079,19 @@ class BatchAddView(MobileAwareView):  # supporting
     Replaces the hardcoded mock toolbar with the real catalog
     (filtered to courses not yet on the student's schedule) and a
     live conflict flag per row.
+
+    Rows are paginated (30 per page) — the unpaginated list rendered
+    every addable course in one page (~34000px tall on production),
+    which was unusable on phones. ``total_count`` /
+    ``non_conflict_count`` stay computed over the FULL set so the
+    header keeps showing real totals regardless of the current page.
     """
     template_name = "planner/batch_add.html"
 
+    PAGE_SIZE = 30
+
     def get_context_data(self, **kwargs):
+        from django.core.paginator import Paginator
         from django.db.models import Count, Q
 
         from apps.core.models import StudentCourseEnrollmentRecord
@@ -2094,6 +2103,7 @@ class BatchAddView(MobileAwareView):  # supporting
             context["available"] = False
             context["rows"] = []
             context["total_count"] = 0
+            context["page_obj"] = None
             return context
 
         already_codes = set(
@@ -2145,8 +2155,17 @@ class BatchAddView(MobileAwareView):  # supporting
                 "is_conflict": is_conflict,
             })
 
+        # Paginate AFTER computing the totals: the header text
+        # (顯示 X 門可加入課程 · 不衝堂 Y 門) must reflect the whole
+        # addable set, not just the slice on screen. ``get_page``
+        # clamps junk / out-of-range page numbers to a valid page
+        # instead of raising.
+        paginator = Paginator(rows, self.PAGE_SIZE)
+        page_obj = paginator.get_page(self.request.GET.get("page"))
+
         context["available"] = True
         context["rows"] = rows
+        context["page_obj"] = page_obj
         context["total_count"] = len(rows)
         context["non_conflict_count"] = sum(
             1 for r in rows if not r["is_conflict"]

@@ -22,6 +22,35 @@
     .hint-mouse { display: none; }
     .hint-touch { display: inline; }
   }
+  /* ---- phone layout (<768px); inert on desktop ---- */
+  @media (max-width: 767px) {
+    /* The form and its inner wrapper both carry px-6 (48px per side in
+       total) on top of main's own phone padding; drop the duplicates so
+       the timeslot grid and result cards get the full width back. */
+    #search-form,
+    #search-form > div { padding-left: 0; padding-right: 0; }
+    /* Neutralize mobile.css's generic main padding on the nested
+       results <main> so both columns align with the page gutter. */
+    #search-form main { padding-left: 0; padding-right: 0; }
+
+    /* Timeslot grid: day cells are ~60px wide here, so enrolled-course
+       labels (absolutely positioned, inset 0) spill into neighbouring
+       cells. Clip at the cell boundary and shrink the label font; the
+       selected/existing background colors are untouched and cells stay
+       tappable at their full size. */
+    #search-tsg .tsg-cell { overflow: hidden; }
+    #search-tsg .tsg-cell-label { font-size: 9px; padding: 1px; }
+
+    /* Results: two columns are far too narrow on a 390px screen. */
+    #search-results { grid-template-columns: 1fr; }
+    /* col-span-2 would force an implicit 2nd column in the 1-column
+       grid; pin the empty-state card to the single column instead. */
+    #search-results > .col-span-2 { grid-column: 1 / -1; }
+
+    /* Results toolbar (count · sort · 搜尋) overflows 390px when the
+       no-conflict note is shown; let it wrap. */
+    #results-toolbar { flex-wrap: wrap; row-gap: 6px; }
+  }
 </style>
 {% endblock %}
 
@@ -133,7 +162,7 @@
         </div>
 
         <!-- results header -->
-        <div class="flex items-center justify-between text-sm">
+        <div class="flex items-center justify-between text-sm" id="results-toolbar">
           <span><strong>{{ total_count }}</strong> 門符合條件{% if request.GET.no_conflict %} · <span style="color: var(--text-muted)">已剔除 {{ filtered_out }} 門衝堂</span>{% endif %}</span>
           <div class="flex items-center gap-2 text-xs" style="color: var(--text-muted)">
             <span>排序</span>
@@ -182,7 +211,10 @@
                   {% endif %}
                 </div>
               </div>
-              <p class="font-semibold text-[15px]">{{ course.name }}</p>
+              <!-- u-clamp-2 (defined in mobile.css inside its <768px
+                   media query) caps long gen-ed names at two lines on
+                   phones; title keeps the full name on long-press. -->
+              <p class="font-semibold text-[15px] u-clamp-2" title="{{ course.name }}">{{ course.name }}</p>
               <p class="text-xs mt-0.5" style="color:var(--text-muted)">{{ course.teacher_name }} · {{ course.credits }} 學分 · {{ course.category }}</p>
               <p class="text-xs mt-2" style="color: var(--text-muted)">{{ course.timeslots_display }}</p>
               <div class="flex items-center gap-3 mt-3">

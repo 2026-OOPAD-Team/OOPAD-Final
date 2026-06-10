@@ -20,6 +20,25 @@
     .hint-mouse { display: none; }
     .hint-touch { display: inline; }
   }
+  /* Phone layout: the site renders a fixed 65px bottom tabbar, so lift
+     the sticky save bar above it with a small visible gap, and let the
+     tab row scroll sideways instead of crushing the labels. */
+  @media (max-width: 767px) {
+    .save-bar {
+      bottom: calc(65px + 8px + env(safe-area-inset-bottom));
+    }
+    .edit-tabs {
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      flex-wrap: nowrap;
+      scrollbar-width: none;
+    }
+    .edit-tabs::-webkit-scrollbar { display: none; }
+    .edit-tabs button {
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
+  }
 </style>
 {% endblock %}
 {% block content %}
@@ -81,7 +100,7 @@
     Tab navigation between sub-views is not wired in MVP — only the
     "基本資訊" pane exists — so the rest stay disabled-looking.
     {% endcomment %}
-    <div class="flex gap-2 mt-3 mb-4 text-[13px]" style="border-bottom: 1px solid var(--border)">
+    <div class="edit-tabs flex gap-2 mt-3 mb-4 text-[13px]" style="border-bottom: 1px solid var(--border)">
       <button type="button" class="px-3 py-2 font-medium" style="border-bottom: 2px solid var(--primary-500); color: var(--primary-700)">基本資訊</button>
       <button type="button" class="px-3 py-2" style="color: var(--text-soft); cursor: default;" disabled aria-disabled="true" title="尚未開放">課綱 / 進度</button>
       <button type="button" class="px-3 py-2" style="color: var(--text-soft); cursor: default;" disabled aria-disabled="true" title="尚未開放">評分方式</button>

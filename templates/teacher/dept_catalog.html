@@ -18,7 +18,10 @@
             <h2 class="text-[16px] font-semibold">{{ group.label }} ({{ group.rows|length }})</h2>
           </div>
           <div class="overflow-hidden rounded-md" style="border: 1px solid var(--border)">
-            <table class="w-full text-sm">
+            {% comment %} Inner .table-scroll owns horizontal scrolling on <768px (mobile.css);
+            the outer overflow-hidden wrapper keeps clipping the rounded corners only. {% endcomment %}
+            <div class="table-scroll">
+            <table class="w-full text-sm" style="min-width: 640px">
               <thead style="background: var(--bg-subtle); border-bottom: 1px solid var(--border);">
                 <tr>
                   <th class="text-left px-3 py-2.5 text-xs font-semibold" style="color:var(--text-muted)">課號</th>
@@ -42,6 +45,7 @@
                 {% endfor %}
               </tbody>
             </table>
+            </div>
           </div>
         </section>
       {% endfor %}

@@ -14,6 +14,17 @@
  * override the class in their own stylesheet.
  */
 
+/* Explicit horizontal-scroll wrapper for wide tables: templates wrap a
+   <table>/grid in <div class="table-scroll"> and give the inner element
+   a min-width. Lives OUTSIDE the media query on purpose — overflow-x:
+   auto is a no-op wherever the table fits, and desktop viewports just
+   above the 768px breakpoint (classic scrollbars eat layout width)
+   would otherwise clip tables whose min-width exceeds the card. */
+.table-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
 @media (max-width: 767px) {
 
   /* ---- two-column "main + sidebar" layouts -> stack vertically ---- */
@@ -61,23 +72,8 @@
   .course-row {
     min-width: 720px;
   }
-  /* Wrap any element that contains a .row-grid / .term-row / etc.
-     in a scrollable container.  Templates use a generic wrapper div
-     around the table header + rows, so target the immediate parent
-     by walking up via a sibling selector trick — simpler to set
-     overflow on the closest semantic ancestor that templates already
-     have: section, .app-card. */
-  section .row-grid,
-  section .term-row,
-  section .rank-row,
-  section .course-row,
-  .app-card .row-grid,
-  .app-card .term-row,
-  .app-card .rank-row,
-  .app-card .course-row {
-    /* row min-width handled above; the parent section / card
-       needs overflow-x:auto */
-  }
+  /* The closest semantic ancestor templates already have (section /
+     .app-card) becomes the scroll container for those wide rows. */
   section:has(.row-grid),
   section:has(.term-row),
   section:has(.rank-row),
@@ -87,6 +83,16 @@
   .app-card:has(.rank-row),
   .app-card:has(.course-row) {
     overflow-x: auto;
+  }
+
+  /* ---- shared utilities for templates' own mobile layouts ---- */
+  /* Two-line clamp for long course names (some gen-ed names embed a
+     whole eligibility note) so they cannot flood cards and cells. */
+  .u-clamp-2 {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
   }
 
   /* ---- bottom tabbar safety: don't let content hide behind it ---- */

@@ -66,6 +66,9 @@
   </div>
 
   <div class="app-card overflow-hidden" style="padding: 0;">
+    {# table-scroll (mobile.css): horizontal scroll on phones instead of crushing the 1fr name column #}
+    <div class="table-scroll">
+    <div style="min-width: 640px;">
     <div style="display: grid; grid-template-columns: 90px 110px 1fr 70px 120px 80px; gap: 12px; padding: 10px 14px; background: var(--bg-subtle); font-size: 11px; color: var(--text-muted); letter-spacing: .04em; font-weight: 600;">
       <div>學期</div>
       <div>課號</div>
@@ -78,7 +81,7 @@
       <div class="rec-row">
         <span class="font-mono text-xs" style="color: var(--text-muted)">{{ row.semester }}</span>
         <span class="font-mono text-xs" style="color: var(--text-muted)">{{ row.course.code }}</span>
-        <span class="font-medium">{{ row.course.name }}</span>
+        <span class="font-medium u-clamp-2" title="{{ row.course.name }}">{{ row.course.name }}</span>
         <span class="text-right" style="font-variant-numeric: tabular-nums">{{ row.course.credits }}</span>
         <span><span class="badge">{{ row.get_status_display }}</span></span>
         <span class="text-right">
@@ -90,11 +93,14 @@
           </form>
         </span>
       </div>
-    {% empty %}
+    {% endfor %}
+    </div>
+    </div>
+    {% if not rows %}
       <div class="p-6 text-center">
         <p class="text-sm" style="color: var(--text-muted)">還沒有任何修課紀錄，用上方表單新增第一筆。</p>
       </div>
-    {% endfor %}
+    {% endif %}
   </div>
 
   {% endif %}

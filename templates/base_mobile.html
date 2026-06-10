@@ -19,7 +19,10 @@
 <header class="nav-bar" style="padding: 0 14px; height: 52px; display: flex; align-items: center; gap: 6px; background: var(--bg-elevated); border-bottom: 1px solid var(--border);">
   <span class="font-semibold text-[14px]">{% block mobile_title %}NTNU CourseHub{% endblock %}</span>
   <div class="flex-1"></div>
-  <a href="{% url 'core:notifications' %}" class="btn btn-ghost btn-sm" id="bell-btn" aria-label="通知"></a>
+  {% if request.user.is_authenticated %}
+    {# Notifications require a login — anonymous visitors keep only the account button. #}
+    <a href="{% url 'core:notifications' %}" class="btn btn-ghost btn-sm" id="bell-btn" aria-label="通知"></a>
+  {% endif %}
   <button class="btn btn-ghost btn-sm" id="account-btn" aria-label="帳號選單" aria-expanded="false"></button>
 </header>
 <!-- Account menu — mirrors the desktop chrome's logout / theme / login

@@ -33,7 +33,12 @@
   </div>
   {% else %}
 
-  <div class="flex items-center justify-between mb-4">
+  {% comment %}
+  On phones the credit summary and the action buttons stack vertically
+  (flex-col) so neither side gets crushed into one-character lines;
+  md: restores the desktop side-by-side layout.
+  {% endcomment %}
+  <div class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between mb-4">
     <div class="flex items-center gap-4 text-[13px] flex-wrap">
       {% if credit_summary.total_required %}
         <span>
@@ -56,7 +61,7 @@
         </span>
       {% endif %}
     </div>
-    <div class="flex items-center gap-2">
+    <div class="flex items-center gap-2 flex-wrap">
       {% comment %}
       匯入歷年成績 stays passive — out of UC-9 scope. The other two
       now wire up to client-side handlers exposed by
@@ -65,7 +70,11 @@
       <span class="btn btn-secondary btn-sm" style="pointer-events: none; opacity: .55; cursor: default;">匯入歷年成績（尚未開放）</span>
       <button id="future-prereq-btn" type="button" class="btn btn-secondary btn-sm" onclick="window.checkPrereqs && window.checkPrereqs()">檢查先修 →</button>
       <button id="future-save-btn" type="button" class="btn btn-primary btn-sm" onclick="window.savePlanNow && window.savePlanNow()">儲存預排</button>
-      <span id="future-save-status" class="text-[11px]" style="color: var(--text-muted); min-width: 6em;"></span>
+      {% comment %}
+      min-width only from md up: it prevents desktop layout shift when the
+      status text appears, but would force overflow on narrow phones.
+      {% endcomment %}
+      <span id="future-save-status" class="text-[11px] md:min-w-[6em]" style="color: var(--text-muted);"></span>
     </div>
   </div>
   <div id="future-toast" style="position: fixed; right: 24px; bottom: 24px; z-index: 2000; display: none; padding: 10px 14px; border-radius: 8px; font-size: 13px; background: var(--bg-elevated); border: 1px solid var(--border); box-shadow: 0 8px 24px rgba(0,0,0,.12);"></div>

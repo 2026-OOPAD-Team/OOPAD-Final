@@ -19,6 +19,15 @@
   .form-error { background: #ffe4e4; border: 1px solid #f5b8b8; color: var(--danger-700); padding: 10px 14px; border-radius: var(--radius); margin-bottom: 14px; font-size: 13px; }
   .mode-tab { padding: 8px 14px; border-radius: var(--radius); border: 1.5px solid var(--border); cursor: pointer; font-size: 13px; color: var(--text-muted); background: var(--bg-elevated); }
   .mode-tab[data-active="true"] { border-color: var(--primary-700); background: var(--primary-50); color: var(--primary-700); font-weight: 600; }
+  @media (max-width: 767px) {
+    /* Stack the rubric label above its pills so all five fit on a 390px screen. */
+    .rubric-row { grid-template-columns: 1fr; gap: 8px; }
+    .rubric-row .pills { flex-wrap: wrap; }
+    /* Comfortable >=40px touch targets for the 1-5 rating pills. */
+    .scale-pill { min-height: 40px; padding: 6px 16px; display: inline-flex; align-items: center; justify-content: center; }
+    /* Override the inline desktop padding so pills get more horizontal room. */
+    form.app-card { padding: 0 14px !important; }
+  }
 </style>
 {% endblock %}
 {% block content %}
@@ -56,7 +65,7 @@
     <div class="form-error"><strong>表單有誤：</strong>{{ form_error }}</div>
   {% endif %}
 
-  <div class="flex gap-2 mb-4">
+  <div class="flex flex-wrap gap-2 mb-4">
     <button type="button" class="mode-tab" data-mode-target="rating" {% if mode != 'structured' %}data-active="true"{% endif %}>4 維評分（UC-11）</button>
     <button type="button" class="mode-tab" data-mode-target="structured" {% if mode == 'structured' %}data-active="true"{% endif %}>結構化心得（UC-13）</button>
   </div>

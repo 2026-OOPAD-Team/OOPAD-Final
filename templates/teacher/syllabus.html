@@ -30,6 +30,22 @@
   .hidden-announcement {
     display: none;
   }
+  /* Phone layout: the side-by-side editor/preview split is unusable at
+     390px (~180px per pane), so a mobile-only 編輯/預覽 toggle shows one
+     pane at a time. Desktop keeps both panes and hides the buttons. */
+  .pane-toggle { display: none; }
+  @media (max-width: 767px) {
+    .pane-toggle {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    /* Beat the inline grid-template-columns: 1fr 1fr on the split. */
+    .editor-split { grid-template-columns: 1fr !important; }
+    .editor-split .preview-pane,
+    .editor-split.show-preview .editor-pane { display: none; }
+    .editor-split.show-preview .preview-pane { display: block; }
+  }
 </style>
 {% endblock %}
 {% block content %}
@@ -103,10 +119,16 @@
   </span>
 </div>
 
+  <!-- Mobile-only 編輯/預覽 toggle; desktop shows both panes side-by-side. -->
+  <div class="pane-toggle">
+    <button type="button" class="btn btn-primary btn-sm" id="show-editor-btn" aria-pressed="true">編輯</button>
+    <button type="button" class="btn btn-secondary btn-sm" id="show-preview-btn" aria-pressed="false">預覽</button>
+  </div>
+
   <!-- Split editor -->
-  <div class="grid gap-3" style="grid-template-columns: 1fr 1fr;">
+  <div class="grid gap-3 editor-split" id="editor-split" style="grid-template-columns: 1fr 1fr;">
     <!-- Editor -->
-    <div>
+    <div class="editor-pane">
       <div class="flex items-baseline gap-2 mb-2">
         <span class="text-[12px] font-semibold">Markdown 編輯</span>
         <span class="text-[11px]" style="color: var(--text-muted)">支援 ins/del 標記變更</span>
@@ -116,7 +138,7 @@
     </div>
 
     <!-- Preview -->
-    <div>
+    <div class="preview-pane">
       <div class="flex items-baseline gap-2 mb-2">
         <span class="text-[12px] font-semibold">即時預覽</span>
         <span class="text-[11px]" style="color: var(--text-muted)">學生看到的樣子</span>
@@ -375,6 +397,12 @@ document.querySelectorAll('.toolbar button[data-action]').forEach((button) => {
   button.addEventListener('click', (event) => {
     event.preventDefault();
 
+    // On phones the editor pane may be hidden (preview mode): focus()
+    // on a display:none editor silently fails and the selection may sit
+    // inside the preview pane, so switch back to the editor pane first.
+    // No-op on desktop where both panes are always visible.
+    setActivePane('editor');
+
     const action = button.dataset.action;
 
     if (action === 'bold') {
@@ -408,8 +436,44 @@ if (editor && preview) {
   updatePreview();
 }
 
+// Mobile-only 編輯/預覽 toggle. The buttons are display:none on desktop,
+// so this only ever fires from the phone layout; on desktop both panes
+// stay visible and the show-preview class has no effect.
+const editorSplit = document.getElementById('editor-split');
+const showEditorBtn = document.getElementById('show-editor-btn');
+const showPreviewBtn = document.getElementById('show-preview-btn');
+
+function setActivePane(pane) {
+  if (!editorSplit || !showEditorBtn || !showPreviewBtn) return;
+
+  const showPreview = pane === 'preview';
+
+  if (showPreview) {
+    // Refresh while the editor is still rendered — innerText only
+    // preserves line breaks for rendered elements.
+    updatePreview();
+  }
+
+  editorSplit.classList.toggle('show-preview', showPreview);
+  showEditorBtn.classList.toggle('btn-primary', !showPreview);
+  showEditorBtn.classList.toggle('btn-secondary', showPreview);
+  showPreviewBtn.classList.toggle('btn-primary', showPreview);
+  showPreviewBtn.classList.toggle('btn-secondary', !showPreview);
+  showEditorBtn.setAttribute('aria-pressed', String(!showPreview));
+  showPreviewBtn.setAttribute('aria-pressed', String(showPreview));
+}
+
+if (showEditorBtn && showPreviewBtn) {
+  showEditorBtn.addEventListener('click', () => setActivePane('editor'));
+  showPreviewBtn.addEventListener('click', () => setActivePane('preview'));
+}
+
 if (form && editor && contentInput) {
   form.addEventListener('submit', () => {
+    // On phones the editor pane may be hidden (preview mode). innerText
+    // of a display:none element falls back to textContent and drops
+    // line breaks, so switch back to the editor pane before reading.
+    setActivePane('editor');
     contentInput.value = editor.innerText.trim();
   });
 }

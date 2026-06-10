@@ -1,13 +1,18 @@
 /* 8-semester grid — fixed columns on desktop, horizontal scroll on mobile.
  * The container `.future-terms-scroll` has overflow-x:auto.
- * On mobile we set a min-width so columns keep ~180px each and the
- * user swipes horizontally instead of the columns collapsing.
+ * On mobile the column count comes from the JS payload (semesters array),
+ * so instead of hardcoding repeat(8, ...) we switch to auto-flow columns:
+ * every term column becomes an implicit 280px track, the grid grows to
+ * max-content, and the wrapper scrolls horizontally. 280px keeps course
+ * names readable instead of crushing/clipping the cards on 390px phones.
  */
 .future-terms-grid { grid-template-columns: repeat(8, 1fr); }
 
 @media (max-width: 767px) {
   .future-terms-grid {
-    grid-template-columns: repeat(8, 180px) !important;
+    grid-template-columns: none !important;
+    grid-auto-flow: column;
+    grid-auto-columns: 280px;
     min-width: max-content;
   }
 }

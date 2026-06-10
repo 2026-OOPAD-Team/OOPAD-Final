@@ -1,6 +1,15 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}行事曆同步 · NTNU CourseHub{% endblock %}
+{% block extra_head %}
+<style>
+  /* Two-card layout: 1.5fr / 1fr on desktop, stacked on phones. */
+  .cal-grid { display: grid; gap: 1rem; grid-template-columns: 1.5fr 1fr; }
+  @media (max-width: 767px) {
+    .cal-grid { grid-template-columns: 1fr; }
+  }
+</style>
+{% endblock %}
 {% block content %}
 <div class="max-w-[1100px] mx-auto px-6 py-5">
   <div class="flex items-baseline justify-between mb-1">
@@ -22,7 +31,7 @@
       登入後再回到這個頁面。
     </div>
   {% else %}
-    <div class="grid gap-4" style="grid-template-columns: 1.5fr 1fr;">
+    <div class="cal-grid">
       <div class="app-card p-5">
         <p class="text-[14px] font-semibold mb-2">本學期修課</p>
         <p class="text-[12.5px]" style="color: var(--text-muted)">
@@ -30,8 +39,10 @@
         </p>
 
         <ul class="mt-3 space-y-1 text-[13px]">
-          {% for code in version.course_codes %}
-            <li>{{ code }}</li>
+          {% for row in course_rows %}
+            <li class="u-clamp-2">
+              <span class="font-mono" style="color: var(--text-muted)">{{ row.code }}</span>{% if row.name %} {{ row.name }}{% endif %}
+            </li>
           {% empty %}
             <li style="color: var(--text-muted)">沒有 PLANNED / ENROLLED 的課程。</li>
           {% endfor %}
