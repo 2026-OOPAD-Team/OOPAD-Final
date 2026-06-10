@@ -2,19 +2,30 @@
 {% load static %}
 {% block title %}{% if request.GET.no_conflict %}不衝堂課程搜尋{% else %}課程搜尋{% endif %} · NTNU CourseHub{% endblock %}
 
+{% block extra_head %}
+<style>
+  .filter-select {
+    padding: 5px 26px 5px 9px; border-radius: var(--radius);
+    border: 1.5px solid var(--border); background: var(--bg-elevated);
+    color: var(--text); font-size: 12.5px; cursor: pointer;
+    appearance: auto;
+  }
+  .filter-select:focus { outline: none; border-color: var(--primary-700); }
+  .filter-select[data-active="true"] {
+    border-color: var(--primary-700); background: var(--primary-50);
+    color: var(--primary-700); font-weight: 600;
+  }
+</style>
+{% endblock %}
+
 {% block content %}
 <form method="GET" action="{% url 'courses:search' %}" id="search-form" class="max-w-[1280px] mx-auto px-6 py-6">
-  <!-- Hidden inputs that mirror the active chip / grid / sort state.
-       Chip toggles redirect via URL (search-filters.js) so these only
-       come into play when the user types ?q= and presses 搜尋 — the
-       form preserves the rest of the active filters across submit. -->
-  <input type="hidden" name="min_rating" id="min_rating_input" value="{{ request.GET.min_rating|default:'' }}">
-  <input type="hidden" name="min_a_plus_pct" id="min_a_plus_pct_input" value="{{ request.GET.min_a_plus_pct|default:'' }}">
+  <!-- Hidden inputs mirror the grid / conflict / sort state so a form
+       submit (typing ?q= or changing a filter select) preserves them.
+       The category filters themselves are real <select name=...>
+       elements in the filter row below. -->
   <input type="hidden" name="selected_slots" id="selected_slots_input" value="{{ request.GET.selected_slots|default:'' }}">
   <input type="hidden" name="no_conflict" id="no_conflict_input" value="{{ request.GET.no_conflict|default:'' }}">
-  <input type="hidden" name="department" id="department_input" value="{{ request.GET.department|default:'' }}">
-  <input type="hidden" name="credits" id="credits_input" value="{{ request.GET.credits|default:'' }}">
-  <input type="hidden" name="max_workload" id="max_workload_input" value="{{ request.GET.max_workload|default:'' }}">
   <input type="hidden" name="sort" id="sort_input" value="{{ sort_key|default:'rating' }}">
 
   <div class="max-w-[1280px] mx-auto px-6 py-6">
@@ -87,18 +98,24 @@
           </a>
         </div>
 
-        <!-- filter chips -->
-        <div class="flex flex-wrap items-center gap-2 hot" data-hot="filter-chips">
+        <!-- category filter dropdowns: each select submits the GET form
+             on change, which also resets pagination (page isn't a form
+             field). 不限 = empty value = filter off. -->
+        <div class="flex flex-wrap items-center gap-2 hot" data-hot="filter-selects">
           <span class="text-xs font-semibold mr-1" style="color: var(--text-muted)">篩選：</span>
-          {% for chip in filter_chips %}
-            <span
-              class="chip"
-              role="button"
-              tabindex="0"
-              {% if chip.selected %}data-selected="true"{% endif %}
-              data-filter-type="{{ chip.type }}"
-              data-filter-value="{{ chip.value|default:'' }}"
-            >{{ chip.label }}</span>
+          {% for sel in filter_selects %}
+            <label class="inline-flex items-center gap-1.5 text-xs" style="color: var(--text-muted)">
+              {{ sel.label }}
+              <select name="{{ sel.name }}" class="filter-select"
+                      aria-label="{{ sel.label }}篩選"
+                      onchange="this.dataset.active = String(!!this.value); this.form.requestSubmit();"
+                      {% for opt in sel.options %}{% if opt.selected %}data-active="true"{% endif %}{% endfor %}>
+                <option value="">不限</option>
+                {% for opt in sel.options %}
+                  <option value="{{ opt.value }}" {% if opt.selected %}selected{% endif %}>{{ opt.label }}</option>
+                {% endfor %}
+              </select>
+            </label>
           {% endfor %}
         </div>
 

@@ -833,65 +833,115 @@ def _safe_float(value, default):
         return default
 
 
-def _department_chip_dicts(selected: str | None) -> list[dict]:
-    """Build the department chip row from live ``CourseOffering`` data.
+# 通識 / 共同科 appear as department strings on real offering rows, but
+# in the filter UI they belong to the 類型 dropdown — exclude them from
+# the 系所 list so the same concept isn't offered twice.
+_TYPE_DEPARTMENTS = ("通識", "共同科")
+
+# Domain category labels keyed by the ``?category=`` query values. The
+# extra ``common`` value maps to the 共同科 offering-department instead
+# (real catalog rows mark 共同科 as a department, not a category).
+_CATEGORY_PARAM_LABELS = {
+    "required": "必修",
+    "elective": "選修",
+    "ge": "通識",
+}
+
+_SCHOOL_LABELS = {
+    "ntnu": "台師大",
+    "ntu": "台大",
+    "ntust": "台科大",
+}
+
+
+def _department_options(selected: str | None) -> list[dict]:
+    """All distinct offering departments, busiest first, for the 系所 select.
 
     Real-world department strings on the catalog look like ``CSIE``,
-    ``通識``, ``共同科``, ``普通體育`` — they don't match the legacy
-    ``cs / general / math`` keys that used to be hardcoded. We pull the
-    top departments by row count from ``CourseOffering`` and emit one
-    chip per distinct value. ``通識`` and ``共同科`` are pinned so they
-    always appear when present, regardless of how the long tail shakes
-    out for the rest of the slots.
+    ``資工系``, ``普通體育`` — they don't match the legacy ``cs / general
+    / math`` keys that used to be hardcoded, so the list is read live
+    from ``CourseOffering``.
     """
     counts = (
         CourseOffering.objects
         .exclude(department="")
+        .exclude(department__in=_TYPE_DEPARTMENTS)
         .values("department")
         .annotate(n=Count("id"))
         .order_by("-n")
     )
+    options = [
+        {
+            "value": row["department"],
+            "label": row["department"],
+            "selected": selected == row["department"],
+        }
+        for row in counts
+    ]
+    # An active filter value missing from the live list (stale URL) is
+    # still surfaced so the select reflects the actual filter state.
+    if selected and not any(opt["selected"] for opt in options):
+        options.append({"value": selected, "label": selected, "selected": True})
+    return options
 
-    pinned = ("通識", "共同科")
-    seen: set[str] = set()
-    chips: list[dict] = []
 
-    # Pin the broad-interest categories first so they always show.
-    for label in pinned:
-        if CourseOffering.objects.filter(department=label).exists():
-            chips.append({
-                "label": label,
-                "type": "department",
-                "value": label,
-                "selected": selected == label,
-            })
-            seen.add(label)
+def _credit_options(selected: str | None) -> list[dict]:
+    """Distinct credit values present in the catalog, ascending."""
+    values = (
+        CourseRecord.objects
+        .order_by("credits")
+        .values_list("credits", flat=True)
+        .distinct()
+    )
+    return [
+        {
+            "value": str(v),
+            "label": f"{v} 學分",
+            "selected": selected == str(v),
+        }
+        for v in values
+    ]
 
-    for row in counts:
-        dept = row["department"]
-        if not dept or dept in seen:
-            continue
-        seen.add(dept)
-        chips.append({
-            "label": dept,
-            "type": "department",
-            "value": dept,
-            "selected": selected == dept,
-        })
-        if len(chips) >= 8:
-            break
 
-    # If a selected value wasn't in the top 8 list, still surface it so
-    # the chip row reflects the active filter to the user.
-    if selected and selected not in seen:
-        chips.append({
-            "label": selected,
-            "type": "department",
-            "value": selected,
-            "selected": True,
-        })
+def _school_options(selected: str | None) -> list[dict]:
+    """Distinct schools present in the catalog, mapped to display names."""
+    values = (
+        CourseRecord.objects
+        .order_by("school")
+        .values_list("school", flat=True)
+        .distinct()
+    )
+    return [
+        {
+            "value": v,
+            "label": _SCHOOL_LABELS.get(v, v),
+            "selected": selected == v,
+        }
+        for v in values
+    ]
 
-    return chips
+
+def _filter_by_course_type(courses, value: str):
+    """類型 filter: 必修 / 選修 / 通識 via the domain category, 共同科 via
+    the offering-department index (see ``_CATEGORY_PARAM_LABELS``).
+    Unknown values pass everything through."""
+    if value == "common":
+        return _filter_by_department(courses, "共同科")
+    label = _CATEGORY_PARAM_LABELS.get(value)
+    if label is None:
+        return courses
+    return [c for c in courses if c.category_label() == label]
+
+
+def _filter_by_school(courses, school: str):
+    """學校 filter via the ``CourseRecord.school`` partition column.
+
+    Domain course objects don't carry school, so resolve through a
+    code → school lookup. Codes are unique per school in practice for
+    the data we serve on one page.
+    """
+    index = dict(CourseRecord.objects.values_list("code", "school"))
+    return [c for c in courses if index.get(c.code, "ntnu") == school]
 
 
 def _offering_departments_index() -> dict[str, frozenset[str]]:
@@ -1084,6 +1134,8 @@ class SearchView(BaseCourseView):
         min_a_plus_pct = self.request.GET.get('min_a_plus_pct')
         selected_department = self.request.GET.get('department')
         selected_credits = self.request.GET.get('credits')
+        selected_category = self.request.GET.get('category')
+        selected_school = self.request.GET.get('school')
         max_workload = self.request.GET.get('max_workload')
         sort_key = self.request.GET.get('sort', 'rating')
         if sort_key not in _SORT_LABELS:
@@ -1170,6 +1222,12 @@ class SearchView(BaseCourseView):
         if selected_department:
             results = _filter_by_department(results, selected_department)
 
+        if selected_category:
+            results = _filter_by_course_type(results, selected_category)
+
+        if selected_school:
+            results = _filter_by_school(results, selected_school)
+
         rating_threshold = _safe_float(min_rating, 0.0) if min_rating else 0.0
         if rating_threshold > 0:
             results = _filter_by_rating_inclusive(
@@ -1247,53 +1305,86 @@ class SearchView(BaseCourseView):
             cls=DjangoJSONEncoder
         )
 
-        # Pass filter chips to template (for dynamic rendering).
-        # ``_safe_float`` with a None default so a non-numeric query
-        # param neither 500s nor lights up the chip.
-        min_rating_val = _safe_float(min_rating, None)
-        min_aplus_val = _safe_float(min_a_plus_pct, None)
-        max_workload_val = _safe_float(max_workload, None)
-        min_rating_check = min_rating_val is not None and min_rating_val >= 4.0
-        min_aplus_check = min_aplus_val is not None and min_aplus_val >= 30
-        max_workload_check = max_workload_val is not None and max_workload_val <= 3.5
+        # Category-style dropdown filters. Each select submits the GET
+        # form on change; the empty 不限 option is rendered by the
+        # template. Department / credit / school options derive from
+        # the live catalog so they track whatever data is imported.
+        def _static_options(pairs, selected_raw):
+            selected_value = (selected_raw or "").strip()
+            return [
+                {
+                    'value': value,
+                    'label': label,
+                    'selected': selected_value == value,
+                }
+                for value, label in pairs
+            ]
 
-        # Department chips — derived from live ``CourseOffering`` rows.
-        # See ``_department_chip_dicts`` for the selection logic.
-        dept_chips = _department_chip_dicts(selected_department)
-
-        context['filter_chips'] = [
-            *dept_chips,
-            # Credit filters
+        context['filter_selects'] = [
             {
-                'label': '3 學分',
-                'type': 'credits',
-                'value': 3,
-                'selected': selected_credits == '3',
+                'name': 'department',
+                'label': '系所',
+                'options': _department_options(selected_department),
             },
             {
-                'label': '2 學分',
-                'type': 'credits',
-                'value': 2,
-                'selected': selected_credits == '2',
-            },
-            # Rating filters
-            {
-                'label': '評分 ≥ 4.0',
-                'type': 'rating',
-                'value': 4.0,
-                'selected': min_rating_check,
-            },
-            {
-                'label': 'A+ 率 ≥ 30%',
-                'type': 'aplus',
-                'value': 30,
-                'selected': min_aplus_check,
+                'name': 'category',
+                'label': '類型',
+                'options': _static_options(
+                    [
+                        ('ge', '通識'),
+                        ('common', '共同科'),
+                        ('required', '必修'),
+                        ('elective', '選修'),
+                    ],
+                    selected_category,
+                ),
             },
             {
-                'label': '負擔 ≤ 3.5',
-                'type': 'workload',
-                'value': 3.5,
-                'selected': max_workload_check,
+                'name': 'credits',
+                'label': '學分',
+                'options': _credit_options(selected_credits),
+            },
+            {
+                'name': 'min_rating',
+                'label': '評分',
+                'options': _static_options(
+                    [
+                        ('4.5', '≥ 4.5'),
+                        ('4.0', '≥ 4.0'),
+                        ('3.5', '≥ 3.5'),
+                        ('3.0', '≥ 3.0'),
+                    ],
+                    min_rating,
+                ),
+            },
+            {
+                'name': 'min_a_plus_pct',
+                'label': 'A+ 率',
+                'options': _static_options(
+                    [
+                        ('50', '≥ 50%'),
+                        ('30', '≥ 30%'),
+                        ('10', '≥ 10%'),
+                    ],
+                    min_a_plus_pct,
+                ),
+            },
+            {
+                'name': 'max_workload',
+                'label': '負擔',
+                'options': _static_options(
+                    [
+                        ('2.5', '≤ 2.5'),
+                        ('3.5', '≤ 3.5'),
+                        ('4.5', '≤ 4.5'),
+                    ],
+                    max_workload,
+                ),
+            },
+            {
+                'name': 'school',
+                'label': '學校',
+                'options': _school_options(selected_school),
             },
         ]
 
