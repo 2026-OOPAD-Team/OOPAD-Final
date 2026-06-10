@@ -1982,6 +1982,16 @@ def _slot_summary_for_record(record) -> str:
     return " · ".join(parts) if parts else "—"
 
 
+def _slot_summary_for_domain(course) -> str:
+    """Compact slot string for a domain course row."""
+    day_map = {1: "一", 2: "二", 3: "三", 4: "四", 5: "五", 6: "六", 7: "日"}
+    parts = [
+        f"週{day_map.get(slot.day, slot.day)}{slot.period_code or slot.period}"
+        for slot in course.timeslots
+    ]
+    return " · ".join(parts) if parts else "—"
+
+
 def _resolve_enrolled_rows(student_record):
     """Return the student's PLANNED+ENROLLED rows joined with CourseRecord."""
     from apps.core.models import StudentCourseEnrollmentRecord
@@ -2183,23 +2193,38 @@ class BatchAddView(MobileAwareView):  # supporting
 
     Replaces the hardcoded mock toolbar with the real catalog
     (filtered to courses not yet on the student's schedule) and a
-    live conflict flag per row.
+    live conflict flag per row. The 篩選 dropdown row is the same
+    machinery as UC-1 search (``apply_catalog_filters`` /
+    ``build_filter_selects``), so 系所/類型/學分/評分/A+ 率/負擔/學校
+    behave identically on both pages.
 
     Rows are paginated (30 per page) — the unpaginated list rendered
     every addable course in one page (~34000px tall on production),
     which was unusable on phones. ``total_count`` /
-    ``non_conflict_count`` stay computed over the FULL set so the
-    header keeps showing real totals regardless of the current page.
+    ``non_conflict_count`` stay computed over the FULL filtered set so
+    the header keeps showing real totals regardless of the current
+    page.
     """
     template_name = "planner/batch_add.html"
 
     PAGE_SIZE = 30
 
+    FILTER_PARAMS = (
+        "department", "category", "credits", "min_rating",
+        "min_a_plus_pct", "max_workload", "school",
+    )
+
     def get_context_data(self, **kwargs):
+        from urllib.parse import urlencode
+
         from django.core.paginator import Paginator
-        from django.db.models import Count, Q
 
         from apps.core.models import StudentCourseEnrollmentRecord
+        from apps.courses.views import (
+            _annotated_courses_with_stats,
+            apply_catalog_filters,
+            build_filter_selects,
+        )
 
         context = super().get_context_data(**kwargs)
         student_record = _resolve_student_record(self.request)
@@ -2222,42 +2247,38 @@ class BatchAddView(MobileAwareView):  # supporting
         student = _student_with_enrollments(student_record)
         existing_domain_courses = list(student.enrolled_courses)
 
-        # Pull the catalog with capacity + enrolled counts annotated.
-        records = (
-            CourseRecord.objects
-            .select_related("teacher")
-            .annotate(
-                live_enrolled=Count(
-                    "enrollments",
-                    filter=Q(enrollments__status__in=[
-                        StudentCourseEnrollmentRecord.Status.PLANNED,
-                        StudentCourseEnrollmentRecord.Status.ENROLLED,
-                    ]),
-                ),
-            )
-            # Show only courses the student isn't already on so the
-            # batch-add list is actually useful.
-            .exclude(code__in=already_codes)
-            .order_by("code")[:200]
+        # The catalog comes from the shared UC-1 pipeline: domain
+        # courses plus the per-code stats dict that backs the rating /
+        # A+ / workload filters and the 人數 column. Only courses the
+        # student isn't already on are addable.
+        domain_courses, course_stats = _annotated_courses_with_stats()
+        params = {
+            key: (self.request.GET.get(key) or "").strip()
+            for key in self.FILTER_PARAMS
+        }
+        addable = [c for c in domain_courses if c.code not in already_codes]
+        filtered = sorted(
+            apply_catalog_filters(addable, params, course_stats),
+            key=lambda c: c.code,
         )
 
         rows = []
-        for record in records:
-            candidate_course = course_record_to_domain(record)
+        for course in filtered:
+            stats = course_stats.get(course.code, {})
             is_conflict = any(
-                candidate_course.conflicts(existing)
+                course.conflicts(existing)
                 for existing in existing_domain_courses
             )
             rows.append({
-                "code": record.code,
-                "name": record.display_name,
-                "annotation": record.name_annotation,
-                "teacher": record.teacher.name if record.teacher else "—",
-                "credits": record.credits,
-                "category": _category_label(record.category),
-                "slot_label": _slot_summary_for_record(record),
-                "capacity": record.capacity,
-                "enrolled": record.live_enrolled,
+                "code": course.code,
+                "name": course.name,
+                "annotation": stats.get("annotation", ""),
+                "teacher": course.teacher.name,
+                "credits": course.credits,
+                "category": course.category_label(),
+                "slot_label": _slot_summary_for_domain(course),
+                "capacity": stats.get("capacity", 0),
+                "enrolled": stats.get("enrolled", 0),
                 "is_conflict": is_conflict,
             })
 
@@ -2269,12 +2290,34 @@ class BatchAddView(MobileAwareView):  # supporting
         paginator = Paginator(rows, self.PAGE_SIZE)
         page_obj = paginator.get_page(self.request.GET.get("page"))
 
+        active_filters = {k: v for k, v in params.items() if v}
+        # 直接選課 posts ``next`` back here; carry the active filters
+        # and the current page so the redirect lands on the list the
+        # student was looking at. Page 1 with no filters stays a bare
+        # URL (pinned by tests).
+        next_params = dict(active_filters)
+        if page_obj.number > 1:
+            next_params["page"] = page_obj.number
+        # Pagination links re-emit the filters plus any enroll banner
+        # params; the page number itself is appended per-link in the
+        # template.
+        banner_params = {
+            key: self.request.GET[key]
+            for key in ("enrolled", "enroll_error")
+            if self.request.GET.get(key)
+        }
+
         context["available"] = True
         context["rows"] = rows
         context["page_obj"] = page_obj
         context["total_count"] = len(rows)
         context["non_conflict_count"] = sum(
             1 for r in rows if not r["is_conflict"]
+        )
+        context["filter_selects"] = build_filter_selects(params)
+        context["next_query"] = urlencode(next_params)
+        context["page_querystring"] = urlencode(
+            {**active_filters, **banner_params},
         )
         return context
 
