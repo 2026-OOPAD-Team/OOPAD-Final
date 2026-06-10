@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}頁面已過期 · NTNU CourseHub{% endblock %}
+{% block content %}
+<div class="max-w-[560px] mx-auto px-6 py-16 text-center">
+  <div class="app-card p-8">
+    <p class="text-[20px] font-bold mb-2">這個頁面已經過期</p>
+    <p class="text-sm mb-1" style="color: var(--text-muted)">
+      安全驗證未通過，剛剛送出的內容沒有被儲存。
+    </p>
+    <p class="text-[12.5px] mb-6" style="color: var(--text-muted)">
+      最常見的原因是你在另一個分頁登入或登出過，讓原本開著的頁面失效。
+      重新整理後再操作一次即可。
+    </p>
+    <div class="flex items-center justify-center gap-2">
+      <button type="button" class="btn btn-primary btn-sm" onclick="history.back()">回上一頁重試</button>
+      <a class="btn btn-secondary btn-sm" href="/">回首頁</a>
+    </div>
+  </div>
+</div>
+{% endblock %}

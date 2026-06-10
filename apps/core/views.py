@@ -314,3 +314,19 @@ def _notification_time_label(created_at, now) -> str:
     if delta_days == 1:
         return f"昨天 {created_at.strftime('%H:%M')}"
     return f"{created_at.month} 月 {created_at.day} 日"
+
+
+def csrf_failure(request, reason: str = ""):
+    """Friendly replacement for Django's bare 「禁止 (403)」 CSRF page.
+
+    The common trigger here is the token-rotation race: logging in (or
+    switching accounts) in one tab rotates the CSRF cookie, so a form
+    rendered earlier in another tab carries a stale token. base.html
+    re-syncs tokens at submit time, but a cleared cookie can still land
+    here — explain the situation and offer a way back instead of a
+    debugging hint.
+    """
+    import logging
+
+    logging.getLogger(__name__).warning("CSRF failure: %s (%s)", reason, request.path)
+    return render(request, "core/csrf_failure.html", status=403)
