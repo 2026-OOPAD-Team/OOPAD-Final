@@ -347,6 +347,10 @@ class PlannerView(MobileAwareView):
                 "enrolled_codes": enrolled_codes,
                 "candidate_buckets": candidate_buckets,
                 "versions": version_dicts,
+                # UC-3 step 4 — the React combo cards POST here to persist
+                # a combination as a TimetableVersionRecord.
+                "save_version_url": reverse("planner:version-save"),
+                "my_schedules_url": reverse("planner:my-schedules"),
             },
             ensure_ascii=False,
         )
@@ -1184,6 +1188,111 @@ class FuturePlanSaveView(View):
         })
 
 
+class VersionSaveView(View):
+    """POST endpoint that persists a UC-3 combination as a saved version.
+
+    Body (JSON)::
+
+        {"name": "方案 1", "course_codes": ["CSIE2030", "MATH2010"]}
+
+    This is UC-3's previously-missing step 4: the React planner builds
+    conflict-free combinations client-side, and this endpoint turns one
+    of them into a ``TimetableVersionRecord`` so UC-4 compare, UC-5
+    version history, and the my-schedules page have real data to show.
+
+    Returns ``{"ok": true, "version_id": "...", ...}`` on success.
+    Anonymous users get HTTP 403. Django's default CSRF protection
+    applies — the front-end sends ``X-CSRFToken`` from the cookie.
+    """
+
+    http_method_names = ["post"]
+
+    MAX_COURSES = 15
+
+    def post(self, request, *args, **kwargs):
+        student_record = _resolve_student_record(request)
+        if student_record is None or not student_record.pk:
+            return JsonResponse(
+                {"ok": False, "error": "authentication required"},
+                status=403,
+            )
+
+        try:
+            body = json.loads(request.body.decode("utf-8") or "{}")
+        except (ValueError, UnicodeDecodeError):
+            return JsonResponse(
+                {"ok": False, "error": "invalid JSON body"}, status=400,
+            )
+
+        raw_codes = body.get("course_codes")
+        if not isinstance(raw_codes, list) or not raw_codes:
+            return JsonResponse(
+                {"ok": False, "error": "course_codes must be a non-empty list"},
+                status=400,
+            )
+        codes: list[str] = []
+        for code in raw_codes:
+            if not isinstance(code, str) or not code.strip():
+                return JsonResponse(
+                    {"ok": False, "error": "course_codes entries must be strings"},
+                    status=400,
+                )
+            cleaned = code.strip()
+            if cleaned not in codes:  # de-dup, keep order
+                codes.append(cleaned)
+        if len(codes) > self.MAX_COURSES:
+            return JsonResponse(
+                {"ok": False, "error": f"最多 {self.MAX_COURSES} 門課"},
+                status=400,
+            )
+        valid = set(
+            CourseRecord.objects.filter(code__in=codes).values_list(
+                "code", flat=True,
+            )
+        )
+        unknown = [c for c in codes if c not in valid]
+        if unknown:
+            return JsonResponse(
+                {"ok": False, "error": f"未知課程代碼: {', '.join(unknown)}"},
+                status=400,
+            )
+
+        raw_name = body.get("name")
+        name = raw_name.strip()[:64] if isinstance(raw_name, str) else ""
+
+        from apps.planner.models import TimetableVersionRecord
+
+        with transaction.atomic():
+            existing = (
+                TimetableVersionRecord.objects
+                .select_for_update()
+                .filter(student=student_record)
+            )
+            existing_ids = set(existing.values_list("version_id", flat=True))
+            n = len(existing_ids) + 1
+            version_id = f"v{n}"
+            while version_id in existing_ids:
+                n += 1
+                version_id = f"v{n}"
+            record = TimetableVersionRecord.objects.create(
+                student=student_record,
+                version_id=version_id,
+                name=name or f"方案 {n}",
+                semester=current_semester.CODE,
+                course_codes=codes,
+                # First saved version becomes the active baseline so the
+                # compare / edit-history pages have an anchor.
+                is_active=not existing_ids,
+            )
+        return JsonResponse({
+            "ok": True,
+            "version_id": record.version_id,
+            "name": record.name,
+            "my_schedules_url": reverse("planner:my-schedules"),
+            "compare_url": reverse("planner:compare"),
+        })
+
+
 # ---------------------------------------------------------------------------
 # UC-10 — empty-slot recommendations
 # ---------------------------------------------------------------------------
@@ -1355,11 +1464,24 @@ class SimulateView(MobileAwareView):
         context = super().get_context_data(**kwargs)
         student_record = _resolve_student_record(self.request)
 
+        # Anonymous visitors get a login prompt like every other planner
+        # page (this view previously rendered the jargon-laden empty
+        # state with no way forward).
+        if student_record is None or not student_record.pk:
+            context["available"] = False
+            context["report_rows"] = []
+            context["report_count"] = 0
+            context["simulate_payload"] = json.dumps(
+                {"available": False, "reports": []}, ensure_ascii=False,
+            )
+            return context
+        context["available"] = True
+
         # Targets default to the union of the student's PLANNED + ENROLLED
         # courses — the "what's my chance for everything I'm trying to take"
         # answer. Override via ?course=<code> repeated.
         target_codes = self.request.GET.getlist("course")
-        if not target_codes and student_record is not None:
+        if not target_codes:
             target_codes = _student_enrolled_codes(student_record)
 
         # Scope the simulator's historical-data build to just the target
