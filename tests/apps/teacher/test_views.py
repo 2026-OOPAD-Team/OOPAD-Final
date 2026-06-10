@@ -4,7 +4,11 @@ import pytest
 from django.contrib.auth.models import User
 from django.urls import reverse
 
-from apps.core.models import CourseRecord, SyllabusAnnouncementRecord, TeacherRecord
+from apps.core.models import (
+    CourseRecord,
+    SyllabusAnnouncementRecord,
+    TeacherRecord,
+)
 
 
 @pytest.fixture
@@ -346,8 +350,9 @@ def test_create_course_view_rejects_hijack_of_other_teachers_code(
     that belongs to a different teacher by re-using its code.
 
     Pre-fix: ``CourseRecord.objects.update_or_create(code=code, ...)``
-    silently re-assigned ``teacher`` to the attacker. Now the view
-    must return 403 and leave the original row's owner untouched.
+    silently re-assigned ``teacher`` to the attacker. The view now
+    re-renders the form with a styled error (HTTP 200) and leaves the
+    original row's owner untouched.
     """
     other_teacher = TeacherRecord.objects.create(
         name="他校老師",
@@ -373,8 +378,12 @@ def test_create_course_view_rejects_hijack_of_other_teachers_code(
             "capacity": "10",
         },
     )
+    html = response.content.decode()
 
-    assert response.status_code == 403
+    assert response.status_code == 200
+    assert "此課程代碼已由其他教師使用" in html
+    # The attacker's input must be preserved in the re-rendered form.
+    assert "改名" in html
 
     victim.refresh_from_db()
     assert victim.teacher_id == other_teacher.id
@@ -386,8 +395,9 @@ def test_create_course_view_rejects_malformed_timeslots(
     client,
     teacher_record: TeacherRecord,
 ) -> None:
-    """Malformed timeslots JSON now triggers a 400; previously any
-    parseable JSON was silently written into ``CourseRecord.timeslots``.
+    """Malformed timeslots JSON re-renders the form with an error;
+    previously any parseable JSON was silently written into
+    ``CourseRecord.timeslots`` (then later, a bare-text 400 page).
     """
     response = client.post(
         reverse("teacher:create"),
@@ -401,8 +411,12 @@ def test_create_course_view_rejects_malformed_timeslots(
             "timeslots": '[{"day": 99, "period_start": "1"}]',
         },
     )
+    html = response.content.decode()
 
-    assert response.status_code == 400
+    assert response.status_code == 200
+    assert "上課時間格式不正確" in html
+    # Submitted values survive the error round-trip.
+    assert "驗證測試" in html
     assert not CourseRecord.objects.filter(code="CSIE8888").exists()
 
 
@@ -423,8 +437,15 @@ def test_edit_course_view_rejects_malformed_timeslots(
             "timeslots": '{"not": "a list"}',
         },
     )
+    html = response.content.decode()
 
-    assert response.status_code == 400
+    assert response.status_code == 200
+    assert "上課時間格式不正確" in html
+
+    # Nothing was persisted by the failed POST.
+    course_record.refresh_from_db()
+    assert course_record.classroom == ""
+    assert course_record.capacity == 0
 
 
 @pytest.mark.django_db
