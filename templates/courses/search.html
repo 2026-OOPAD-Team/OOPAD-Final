@@ -267,22 +267,21 @@ try {
   enrolledCoursesData = [];
 }
 
-// Aggregate per day so each entry's ``p`` is an array of periods —
-// matches the shape ``parseSelectedSlotsStr`` emits and what
-// ``TimeSlotGrid``'s ``expandSlots`` iterates over. The previous shape
-// passed a single string for ``p`` which made ``s.p.forEach`` throw
-// synchronously, killing the rest of the inline init (chip wiring,
-// sort dropdown, grid cell listeners).
-const existingSlots = (() => {
-  const byDay = {};
-  (enrolledCoursesData || []).forEach(c => {
-    (c.slots || []).forEach(s => {
-      if (!byDay[s.d]) byDay[s.d] = { d: s.d, p: [], label: c.name };
-      byDay[s.d].p.push(String(s.p));
-    });
-  });
-  return Object.values(byDay);
-})();
+// One overlay entry PER COURSE-SLOT, each carrying ITS OWN course name.
+// Two bugs fixed here vs. the previous per-day aggregation:
+//   1. Bucketing by day kept only the first course's label for the whole
+//      day, so a second course on the same day (環境永續發展 on day 1,
+//      心理學概論 on day 3) lost its label and the first course's name
+//      (資料結構) was smeared across every cell of that day.
+//   2. Day axis off-by-one: course_to_dict emits a 1-based day (Mon=1)
+//      but the grid keys cells by the 0-based column index (Mon=0, see
+//      timeslot-grid.js render), so every enrolled slot painted one
+//      column to the right. Subtract 1 to align (mirrors the +1 the view
+//      applies on the selected-slots round-trip, apps/courses/views.py).
+// ``p`` stays an array so expandSlots' ``Array.isArray(s.p)`` guard holds.
+const existingSlots = (enrolledCoursesData || []).flatMap(c =>
+  (c.slots || []).map(s => ({ d: s.d - 1, p: [String(s.p)], label: c.name }))
+);
 
 // Parse pre-selected slots from URL ("1_3,2_5") back into the
 // grid's {d, p:[...]} shape so a paginated reload keeps the cells lit.

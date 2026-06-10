@@ -20,9 +20,45 @@ from apps.graduation.views import (
     _build_target_options,
     _compute_feasibility_tabs,
     _default_target_semester,
+    _semesters_until,
+    _snap_to_offered_target,
 )
 
 pytestmark = pytest.mark.django_db
+
+
+# ---------------------------------------------------------------------------
+# Tester feedback: a "115-3 第三學期" summer suggestion that is not one of
+# the four selectable target tabs read as a numeric error. The suggestion
+# must snap up to the next OFFERED (term 1/2) tab.
+# ---------------------------------------------------------------------------
+
+
+def test_snap_rounds_summer_term_to_next_offered_tab() -> None:
+    # 大二下 student (grade 2): tabs are 115-2 / 116-1 / 116-2 / 117-1.
+    # A raw summer 115-3 must snap up to the first offered tab >= it = 116-1.
+    assert _snap_to_offered_target("115-3", grade=2) == "116-1"
+
+
+def test_snap_keeps_an_already_offered_semester() -> None:
+    assert _snap_to_offered_target("116-1", grade=2) == "116-1"
+
+
+def test_snap_never_returns_a_term_3() -> None:
+    for raw in ("114-3", "115-3", "116-3", "117-3"):
+        snapped = _snap_to_offered_target(raw, grade=2)
+        assert snapped is None or not snapped.endswith("-3")
+
+
+def test_snap_none_passthrough() -> None:
+    assert _snap_to_offered_target(None, grade=2) is None
+
+
+def test_semesters_until_counts_regular_terms() -> None:
+    # CURRENT_SEMESTER is 114-2.
+    assert _semesters_until("114-2") == 0
+    assert _semesters_until("115-2") == 2
+    assert _semesters_until("116-1") == 3
 
 
 def _setup_feasibility_case() -> None:

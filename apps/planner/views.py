@@ -24,7 +24,6 @@ from apps.core.views import (
     resolve_authenticated_student as _resolve_student_record,
 )
 from apps.planner.services import (
-    build_future_planner_for_student,
     build_planner_for_student,
     empty_slots_for_student,
     enrollment_simulator,
@@ -818,8 +817,6 @@ class FuturePlannerView(MobileAwareView):
             return context
         context["available"] = True
 
-        planner = build_future_planner_for_student(student_record)
-
         # 1. 準備 8 個學期的標籤
         semesters = list(SEMESTER_LABELS)
 
@@ -920,18 +917,59 @@ class FuturePlannerView(MobileAwareView):
                 "reason": reason,
             })
 
-        # 3. 序列化當前計畫 (確保 Key 是字串，符合 JSON 標準)
+        # 3. Place real enrollments into their ACTUAL semester columns.
+        #    The previous code placed courses by enumeration index
+        #    ((grade-1)*2 + idx%2), which mislabeled which semester each
+        #    course belonged to and dropped COMPLETED rows entirely — so
+        #    the grid never matched the 累計學分 header and the placement
+        #    "看起來不合理" (tester feedback). Now each non-dropped
+        #    enrollment lands in the column for its real semester, relative
+        #    to the student's admission year: COMPLETED / ENROLLED fill the
+        #    past + current columns (static), PLANNED rows fill their
+        #    planned future column (editable).
         current_plan: dict[str, list[dict]] = {str(i): [] for i in range(8)}
-        for idx, course in enumerate(planner.student.enrolled_courses):
-            # 根據學生年級 (grade) 決定放在哪個學期
-            # 假設 grade=2 (大二)，則分配在 0-3 學期
-            sem_base = (student_record.grade - 1) * 2
-            sem_idx = str(min(max(0, sem_base + (idx % 2)), 7))
-            current_plan[sem_idx].append({
-                "code": course.code,
-                "name": course.name,
-                "credits": course.credits,
-                "prereqs": course.prereqs,
+        real_enrollments: list = []
+        if student_record.pk:
+            real_enrollments = list(
+                StudentCourseEnrollmentRecord.objects
+                .filter(student=student_record)
+                .exclude(status=StudentCourseEnrollmentRecord.Status.DROPPED)
+                .select_related("course")
+                .order_by("semester")
+            )
+
+        def _sem_year_term(code: str) -> tuple[int, int] | None:
+            try:
+                year_s, term_s = code.split("-", 1)
+                return int(year_s), int(term_s)
+            except (ValueError, AttributeError):
+                return None
+
+        # Admission year = earliest enrolled semester's year; fall back to
+        # deriving it from the student's grade against the current term.
+        admission_year = current_semester.YEAR - max(0, student_record.grade - 1)
+        for e in real_enrollments:
+            yt = _sem_year_term(e.semester)
+            if yt is not None:
+                admission_year = min(admission_year, yt[0])
+
+        for e in real_enrollments:
+            yt = _sem_year_term(e.semester)
+            if yt is None:
+                continue
+            year, term = yt
+            # term 1 = autumn (offset 0), term 2 = spring and term 3 =
+            # summer both fold onto offset 1 of that academic year.
+            col = (year - admission_year) * 2 + (1 if term >= 2 else 0)
+            col = min(max(0, col), 7)
+            bucket = current_plan.setdefault(str(col), [])
+            if any(c["code"] == e.course.code for c in bucket):
+                continue
+            bucket.append({
+                "code": e.course.code,
+                "name": e.course.name,
+                "credits": e.course.credits,
+                "prereqs": e.course.prereq_codes,
             })
 
         # 4. Merge any FuturePlanRecord rows the student saved earlier.
