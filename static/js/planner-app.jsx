@@ -1,3 +1,19 @@
+// ============================================================================
+// PAIRED FILE — DO NOT EDIT IN ISOLATION
+//
+// This JSX file is the source of truth for static/js/planner-app.js, its
+// hand-compiled (React.createElement, escaped-CJK) twin. There is NO build
+// script: the pair is kept in sync BY HAND. EVERY behavioral change MUST be
+// applied to BOTH files.
+//
+// This rule has already been violated once: commit fbb1758 added the mobile
+// work (useIsNarrow, DayScheduleList, tap-to-remove overlay, narrowLegible)
+// to the .js only, and commit 77a5d51 (#108) then regenerated the .js from
+// this stale file, clobbering all of it (-241 lines).
+// tests/apps/planner/test_planner_bundle_sync.py guards a marker set that
+// must be present in both files.
+// ============================================================================
+//
 // UC-3 (PlannerApp) + UC-4 (CompareApp) React components.
 //
 // Boot data comes from a <script id="planner-payload" type="application/json">
@@ -10,13 +26,44 @@
 // No MOCK fallback — if the payload is missing or empty the apps render
 // an explicit empty state. The previous mock-data.js dependency is gone.
 
-const { useState, useMemo } = React;
+const { useState, useMemo, useEffect, useRef } = React;
 
 const DAY_LABELS = ['一', '二', '三', '四', '五'];
 const PERIOD_LABELS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'A', 'B', 'C', 'D', 'E'];
 
+// Detect coarse (touch) pointers once at module load so removal hints match the input method.
+const IS_COARSE_POINTER = typeof window.matchMedia === 'function'
+  && window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+
+// Narrow-viewport (phone) detection: drives the list-based schedule rendering
+// and stacked layouts. Re-evaluates on media-query change so rotating the
+// phone (or resizing the window across 768px) re-renders correctly.
+const NARROW_VIEWPORT_QUERY = '(max-width: 767px)';
+function useIsNarrow() {
+  const [isNarrow, setIsNarrow] = useState(
+    () => typeof window.matchMedia === 'function' && window.matchMedia(NARROW_VIEWPORT_QUERY).matches,
+  );
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return undefined;
+    const mq = window.matchMedia(NARROW_VIEWPORT_QUERY);
+    const onChange = () => setIsNarrow(mq.matches);
+    if (mq.addEventListener) mq.addEventListener('change', onChange);
+    else if (mq.addListener) mq.addListener(onChange);
+    return () => {
+      if (mq.removeEventListener) mq.removeEventListener('change', onChange);
+      else if (mq.removeListener) mq.removeListener(onChange);
+    };
+  }, []);
+  return isNarrow;
+}
+
 // Course color tokens are driven by CSS — see styles/tokens.css [.course-c0…c6].
 function colorIdx(idx) { return idx % 7; }
+
+// Human label for a 1-based period number (11..15 render as A..E).
+function _periodLabel(p) {
+  return PERIOD_LABELS[p - 1] || String(p);
+}
 
 // ─── Payload boot ─────────────────────────────────────────────────────
 function _readPayload(id) {
@@ -56,6 +103,10 @@ function ScheduleGrid({
   courses,
   compact = false,
   mini = false,
+  // Phone-legibility mode (compare page on narrow viewports): bumps cell font
+  // to >= 11px, clamps long names to two lines and gives the grid a minimum
+  // width so the parent .table-scroll wrapper can scroll it horizontally.
+  narrowLegible = false,
   removedIds = [],
   addedIds = [],
   onCourseClick,
@@ -73,16 +124,61 @@ function ScheduleGrid({
     return m;
   }, [courses]);
 
-  const cellH = mini ? 16 : compact ? 28 : 38;
-  const fontSize = mini ? 7 : compact ? 10.5 : 12;
+  // Tap/click-to-select removal path: touch devices have no right-click or
+  // Delete key, so selecting a placed course shows a floating remove button.
+  // selected = { code, key, anchor } of the tapped course cell (anchor holds
+  // the cell's offsets within the grid root for overlay positioning), or null.
+  const canRemove = Boolean(onRemove);
+  const [selected, setSelected] = useState(null);
+  const rootRef = useRef(null);
+  useEffect(() => {
+    if (!canRemove || !selected) return undefined;
+    function onDocPointerDown(e) {
+      if (rootRef.current && !rootRef.current.contains(e.target)) setSelected(null);
+    }
+    function onDocKeyDown(e) {
+      if (e.key === 'Escape') setSelected(null);
+    }
+    document.addEventListener('pointerdown', onDocPointerDown);
+    document.addEventListener('keydown', onDocKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onDocPointerDown);
+      document.removeEventListener('keydown', onDocKeyDown);
+    };
+  }, [canRemove, selected]);
+
+  const cellH = mini ? 16 : compact ? (narrowLegible ? 34 : 28) : 38;
+  const fontSize = mini ? 7 : compact ? (narrowLegible ? 11 : 10.5) : 12;
+
+  // Floating remove button is rendered as an absolutely-positioned overlay
+  // child of the grid root (not inside the selected cell) so the root's
+  // overflow-hidden cannot clip it on edge rows. It is anchored to the tapped
+  // cell's offsets and clamped to stay fully inside the grid.
+  const selectedCourse = canRemove && selected
+    ? courses.find((c) => c.code === selected.code) || null
+    : null;
+  const showOverlay = Boolean(selectedCourse && selected && selected.anchor);
+  let overlayTop = 0;
+  let overlayLeft = 0;
+  if (showOverlay) {
+    overlayTop = selected.anchor.top + selected.anchor.height / 2;
+    overlayLeft = selected.anchor.left + selected.anchor.width / 2;
+    const rootEl = rootRef.current;
+    if (rootEl) {
+      overlayTop = Math.min(Math.max(overlayTop, 22), Math.max(rootEl.clientHeight - 22, 22));
+      overlayLeft = Math.min(Math.max(overlayLeft, 34), Math.max(rootEl.clientWidth - 34, 34));
+    }
+  }
 
   return (
-    <div className="overflow-hidden" style={{
+    <div ref={rootRef} className="overflow-hidden" style={{
       display: 'grid',
+      position: 'relative',
       gridTemplateColumns: `${mini ? 18 : compact ? 28 : 36}px repeat(5, 1fr)`,
       gridAutoRows: cellH + 'px',
       border: '1px solid var(--border)', borderRadius: 'var(--radius)',
       background: 'var(--bg-elevated)', userSelect: 'none',
+      ...(narrowLegible ? { minWidth: 430 } : {}),
     }}>
       <div className="tsg-cell tsg-cell-header"></div>
       {DAY_LABELS.map((d, i) =>
@@ -95,40 +191,68 @@ function ScheduleGrid({
           <div className="tsg-cell tsg-cell-rowhead" style={{ fontSize: mini ? 8 : 11 }}>{p}</div>
           {DAY_LABELS.map((_, di) => {
             // Period index pi is 0-based; backend periods are 1-based.
-            const cell = map[`${di}:${pi + 1}`];
+            const cellKey = `${di}:${pi + 1}`;
+            const cell = map[cellKey];
             const isRemoved = cell && removedIds.includes(cell.c.code);
             const isAdded = cell && addedIds.includes(cell.c.code);
-            if (!cell) return <div key={di} className="tsg-cell" data-state="empty" />;
+            if (!cell) {
+              return (
+                <div key={di} className="tsg-cell" data-state="empty"
+                  onClick={canRemove ? () => setSelected(null) : undefined} />
+              );
+            }
             const overrideBorder = isRemoved
               ? 'var(--danger-400)'
               : isAdded ? 'var(--success-500)' : null;
             const interactive = Boolean(onCourseClick || onRemove);
+            const isSelected = canRemove && selected && selected.code === cell.c.code;
+            const isAnchor = isSelected && selected.key === cellKey;
+            const activateCell = (e) => {
+              onCourseClick?.(cell.c);
+              if (canRemove) {
+                const el = e && e.currentTarget;
+                setSelected({
+                  code: cell.c.code,
+                  key: cellKey,
+                  anchor: el
+                    ? { top: el.offsetTop, left: el.offsetLeft, width: el.offsetWidth, height: el.offsetHeight }
+                    : null,
+                });
+              }
+            };
+            const removeCell = () => {
+              setSelected(null);
+              onRemove?.(cell.c);
+            };
             return (
               <div key={di} className={`tsg-cell course-c${cell.ci}`} data-state="filled"
-                onClick={() => onCourseClick?.(cell.c)}
-                onContextMenu={(e) => { e.preventDefault(); onRemove?.(cell.c); }}
+                onClick={activateCell}
+                onContextMenu={(e) => { e.preventDefault(); removeCell(); }}
                 title={cell.c.annotation || undefined}
                 {...(interactive ? {
-                  role: 'button',
+                  // While this cell anchors the floating remove <button>, drop its own
+                  // role="button" to avoid a nested-interactive ARIA violation.
+                  role: isAnchor ? undefined : 'button',
                   tabIndex: 0,
                   'aria-label': cell.c.name,
                   onKeyDown: (e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
-                      onCourseClick?.(cell.c);
+                      activateCell(e);
                     } else if (e.key === 'Delete' || e.key === 'Backspace') {
                       e.preventDefault();
-                      onRemove?.(cell.c);
+                      removeCell();
                     }
                   },
                 } : {})}
                 style={{
                   margin: '-0.5px',
-                  cursor: onCourseClick ? 'pointer' : 'default',
+                  cursor: interactive ? 'pointer' : 'default',
                   position: 'relative',
                   ...(overrideBorder ? { border: `1px solid ${overrideBorder}` } : {}),
                   outline: isAdded ? '1.5px solid var(--success-500)'
-                    : isRemoved ? '1.5px solid var(--danger-400)' : 'none',
+                    : isRemoved ? '1.5px solid var(--danger-400)'
+                      : isSelected ? '2px solid var(--primary-700)' : 'none',
                   outlineOffset: '-1.5px',
                 }}>
                 <div style={{
@@ -140,7 +264,15 @@ function ScheduleGrid({
                   textDecoration: isRemoved ? 'line-through' : 'none',
                   opacity: isRemoved ? 0.6 : 1,
                 }}>
-                  {cell.c.name}
+                  {narrowLegible ? (
+                    <span style={{
+                      display: '-webkit-box',
+                      WebkitBoxOrient: 'vertical',
+                      WebkitLineClamp: 2,
+                      overflow: 'hidden',
+                      maxWidth: '100%',
+                    }}>{cell.c.name}</span>
+                  ) : cell.c.name}
                   {!mini && !compact &&
                     <span style={{ fontWeight: 400, opacity: 0.7, fontSize: 9.5 }}>{cell.c.code}</span>}
                 </div>
@@ -149,6 +281,34 @@ function ScheduleGrid({
           })}
         </React.Fragment>
       ))}
+      {showOverlay && (
+        <button
+          type="button"
+          aria-label={`移除 ${selectedCourse.name}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            setSelected(null);
+            onRemove?.(selectedCourse);
+          }}
+          style={{
+            position: 'absolute',
+            top: overlayTop,
+            left: overlayLeft,
+            transform: 'translate(-50%, -50%)',
+            zIndex: 40,
+            minWidth: 64, minHeight: 40, padding: '0 12px',
+            border: '1px solid var(--danger-400)',
+            borderRadius: 'var(--radius)',
+            background: 'var(--danger-600)',
+            color: '#fff',
+            fontSize: 12, fontWeight: 600,
+            cursor: 'pointer',
+            boxShadow: '0 2px 8px rgba(0,0,0,.25)',
+          }}
+        >
+          移除
+        </button>
+      )}
     </div>
   );
 }
@@ -212,10 +372,92 @@ function CandidateChip({ course, status, onToggle, onEnroll, enrollState }) {
   );
 }
 
+// ─── Day-grouped schedule list (phone) ───────────────────────────────
+// Phone-only replacement for the 5-column ScheduleGrid: one card per weekday
+// listing that day's placed courses sorted by period, each with its own
+// remove button. The 5-column grid is unreadable at ~30px-wide columns.
+function DayScheduleList({ courses, onRemove }) {
+  const days = useMemo(() => {
+    const byDay = DAY_LABELS.map(() => []);
+    courses.forEach((c, i) => {
+      (c.slots || []).forEach((s) => {
+        if (s.d == null || s.d < 0 || s.d >= byDay.length) return;
+        const periods = (s.p || []).slice().sort((a, b) => a - b);
+        if (periods.length === 0) return;
+        byDay[s.d].push({
+          course: c,
+          ci: colorIdx(i),
+          start: periods[0],
+          end: periods[periods.length - 1],
+        });
+      });
+    });
+    byDay.forEach((rows) => rows.sort((a, b) => a.start - b.start));
+    return byDay;
+  }, [courses]);
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      {days.map((rows, di) => (
+        <div key={di} className="app-card p-3">
+          <p style={{ fontSize: 12.5, fontWeight: 600, marginBottom: rows.length ? 4 : 2 }}>
+            {'週' + DAY_LABELS[di]}
+          </p>
+          {rows.length === 0 ? (
+            <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>無課程</p>
+          ) : rows.map((row, ri) => (
+            <div key={`${row.course.code}:${row.start}`}
+              style={{
+                display: 'flex', alignItems: 'center', gap: 10,
+                minHeight: 44, padding: '4px 0',
+                borderTop: ri === 0 ? 'none' : '1px solid var(--border)',
+              }}>
+              <span style={{
+                flexShrink: 0, minWidth: 56, fontSize: 11,
+                fontFamily: 'var(--font-mono)', color: 'var(--text-muted)',
+              }}>
+                {row.start === row.end
+                  ? `第${_periodLabel(row.start)}節`
+                  : `第${_periodLabel(row.start)}-${_periodLabel(row.end)}節`}
+              </span>
+              <div className="flex-1 min-w-0">
+                <p className="u-clamp-2" style={{ fontSize: 13, fontWeight: 600, lineHeight: 1.25 }}>
+                  {row.course.name}
+                </p>
+                <p style={{ fontSize: 10.5, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+                  {row.course.code}
+                </p>
+              </div>
+              {onRemove && (
+                <button
+                  type="button"
+                  aria-label={`移除 ${row.course.name}`}
+                  onClick={() => onRemove(row.course)}
+                  style={{
+                    flexShrink: 0, minHeight: 40, minWidth: 56, padding: '0 10px',
+                    border: '1px solid var(--danger-400)',
+                    borderRadius: 'var(--radius)',
+                    background: 'transparent',
+                    color: 'var(--danger-600)',
+                    fontSize: 12, fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  移除
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 // ═══════════════════════ PLANNER (UC-3) ═══════════════════════
 function PlannerApp() {
   const payload = useMemo(() => _readPayload('planner-payload') || {}, []);
   const lookup = useMemo(() => _buildLookup(payload.all_courses), [payload]);
+  const isNarrow = useIsNarrow();
 
   const [addedCodes, setAddedCodes] = useState(payload.enrolled_codes || []);
   const [poolGroups, setPoolGroups] = useState(payload.candidate_buckets || []);
@@ -330,7 +572,7 @@ function PlannerApp() {
 
   return (
     <div style={{ minHeight: '100%', background: 'var(--bg)' }}>
-      <div style={{ maxWidth: 1280, margin: '0 auto', padding: '24px' }}>
+      <div style={{ maxWidth: 1280, margin: '0 auto', padding: isNarrow ? '16px' : '24px' }}>
         <div className="flex items-baseline justify-between mb-1">
           <h1 className="text-[24px] font-bold tracking-tight">課表編輯</h1>
           {payload.student?.name && (
@@ -351,7 +593,7 @@ function PlannerApp() {
         )}
 
         {payload.available && (
-          <div style={{ display: 'grid', gap: 20, gridTemplateColumns: '1.2fr 1fr' }}>
+          <div style={{ display: 'grid', gap: 20, gridTemplateColumns: isNarrow ? '1fr' : '1.2fr 1fr' }}>
             {/* LEFT — current schedule */}
             <div className="space-y-3">
               <div className="flex items-center justify-between">
@@ -362,8 +604,16 @@ function PlannerApp() {
                   </p>
                 </div>
               </div>
-              <ScheduleGrid courses={added} onRemove={removeFromAdded} />
-              <p className="text-[11px]" style={{ color: 'var(--text-soft)' }}>右鍵（或選取後按 Delete）可移除課程方塊</p>
+              {isNarrow
+                ? <DayScheduleList courses={added} onRemove={removeFromAdded} />
+                : <ScheduleGrid courses={added} onRemove={removeFromAdded} />}
+              <p className="text-[11px]" style={{ color: 'var(--text-soft)' }}>
+                {isNarrow
+                  ? '按各列右側的「移除」即可從課表移除課程'
+                  : IS_COARSE_POINTER
+                    ? '點選課程後按「移除」即可從課表移除'
+                    : '右鍵（或選取後按 Delete）可移除課程方塊'}
+              </p>
             </div>
 
             {/* RIGHT — candidate pool */}
@@ -424,7 +674,7 @@ function PlannerApp() {
               <h2 className="text-[18px] font-semibold">可行方案組合 · {combos.length} 個</h2>
               <a href="/planner/compare/" className="btn btn-secondary btn-sm">並排比較 →</a>
             </div>
-            <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+            <div className="grid gap-3" style={{ gridTemplateColumns: isNarrow ? '1fr' : 'repeat(3, 1fr)' }}>
               {combos.map((combo, i) => {
                 const all = [...added, ...combo];
                 const total = all.reduce((s, c) => s + (c.credits || 0), 0);
@@ -501,11 +751,12 @@ function Metric({ label, value, hint, good, bad }) {
 function CompareApp() {
   const payload = useMemo(() => _readPayload('compare-payload') || {}, []);
   const lookup = useMemo(() => _buildLookup(payload.all_courses), [payload]);
+  const isNarrow = useIsNarrow();
   const plans = payload.plans || [];
 
   return (
     <div style={{ minHeight: '100%', background: 'var(--bg)' }}>
-      <div style={{ maxWidth: 1440, margin: '0 auto', padding: '24px' }}>
+      <div style={{ maxWidth: 1440, margin: '0 auto', padding: isNarrow ? '16px' : '24px' }}>
         <div className="flex items-baseline justify-between mb-1">
           <div>
             <a href="/planner/" className="text-xs inline-flex items-center gap-1 mb-1"
@@ -527,7 +778,7 @@ function CompareApp() {
         )}
 
         {payload.available && (
-          <div style={{ display: 'grid', gap: 16, gridTemplateColumns: `repeat(${Math.max(plans.length, 1)}, 1fr)` }}>
+          <div style={{ display: 'grid', gap: 16, gridTemplateColumns: isNarrow ? '1fr' : `repeat(${Math.max(plans.length, 1)}, 1fr)` }}>
             {plans.map((p) => {
               const courses = (p.course_codes || []).map((code) => lookup[code]).filter(Boolean);
               const addedCodes = p.summary?.added || [];
@@ -565,7 +816,14 @@ function CompareApp() {
                     </div>
                   </header>
 
-                  <ScheduleGrid courses={courses} compact addedIds={addedCodes} removedIds={removedCodes} />
+                  {isNarrow ? (
+                    <div className="table-scroll">
+                      <ScheduleGrid courses={courses} compact narrowLegible
+                        addedIds={addedCodes} removedIds={removedCodes} />
+                    </div>
+                  ) : (
+                    <ScheduleGrid courses={courses} compact addedIds={addedCodes} removedIds={removedCodes} />
+                  )}
 
                   <div className="app-card p-3 mt-3 space-y-2.5">
                     <Metric label="總學分" value={p.summary?.credits ?? 0} hint="≥ 16 / ≤ 25" />
