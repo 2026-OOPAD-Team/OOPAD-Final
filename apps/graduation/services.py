@@ -368,3 +368,53 @@ def semesters_until(
     ty, tt = semester_key(target_semester)
     cy, ct = current
     return max(0, (ty - cy) * 2 + (tt - ct))
+
+
+def sync_credit_buckets_from_completions(student: StudentRecord) -> None:
+    """Recompute ``StudentCreditBucketRecord`` from COMPLETED enrollments.
+
+    The graduation tracker reads earned credits from the bucket table,
+    so manual edits on the 修課紀錄 page must flow through here or the
+    dashboard would keep showing stale numbers. Buckets follow the
+    ``code_prefix`` values of the student's joined identity rules with
+    longest-prefix matching — the same bucketing the tracker itself
+    applies to hypothetical versions.
+    """
+    from domain.graduation.tracker import (
+        _find_bucket_prefix,
+        _gather_rule_prefixes,
+    )
+
+    if not student.pk:
+        return
+    prefixes: set[str] = set()
+    for identity in load_student_identities(student):
+        prefixes |= _gather_rule_prefixes(identity.get_rules())
+
+    totals: dict[str, int] = {}
+    completed = (
+        StudentCourseEnrollmentRecord.objects
+        .filter(
+            student=student,
+            status=StudentCourseEnrollmentRecord.Status.COMPLETED,
+        )
+        .select_related("course")
+    )
+    for enrollment in completed:
+        bucket = _find_bucket_prefix(enrollment.course.code, prefixes)
+        if bucket is None:
+            continue
+        credits = (
+            enrollment.credits_earned
+            if enrollment.credits_earned is not None
+            else enrollment.course.credits
+        )
+        totals[bucket] = totals.get(bucket, 0) + credits
+
+    StudentCreditBucketRecord.objects.filter(student=student).delete()
+    StudentCreditBucketRecord.objects.bulk_create([
+        StudentCreditBucketRecord(
+            student=student, code_prefix=prefix, earned_credits=earned,
+        )
+        for prefix, earned in sorted(totals.items())
+    ])

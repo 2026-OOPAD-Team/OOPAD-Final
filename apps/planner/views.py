@@ -1195,6 +1195,105 @@ class FuturePlanSaveView(View):
         })
 
 
+class RecordsView(MobileAwareView):
+    """過往修課紀錄管理 — manual editing of the enrollment history.
+
+    Lists every ``StudentCourseEnrollmentRecord`` for the logged-in
+    student and supports adding / deleting rows. Edits resync the
+    graduation credit buckets so the UC-6 dashboard and UC-7
+    feasibility reflect the change immediately. PDF import of
+    transcripts is future work — only manual editing ships now.
+    """
+
+    template_name = "planner/records.html"
+
+    SEMESTER_RE = r"^\d{3}-[1-3]$"
+
+    def get_context_data(self, **kwargs):
+        from apps.core.models import StudentCourseEnrollmentRecord
+
+        context = super().get_context_data(**kwargs)
+        student_record = _resolve_student_record(self.request)
+        if student_record is None or not student_record.pk:
+            context["available"] = False
+            context["rows"] = []
+            return context
+        context["available"] = True
+        context["rows"] = list(
+            StudentCourseEnrollmentRecord.objects
+            .filter(student=student_record)
+            .select_related("course")
+            .order_by("-semester", "course__code")
+        )
+        context["status_choices"] = StudentCourseEnrollmentRecord.Status.choices
+        context["saved"] = self.request.GET.get("saved", "")
+        context["error"] = self.request.GET.get("error", "")
+        context["current_code"] = current_semester.CODE
+        return context
+
+    def post(self, request, *args, **kwargs):
+        import re
+
+        from apps.core.models import StudentCourseEnrollmentRecord
+        from apps.graduation.services import (
+            sync_credit_buckets_from_completions,
+        )
+
+        student_record = _resolve_student_record(request)
+        if student_record is None or not student_record.pk:
+            return HttpResponseRedirect(
+                f"{reverse('core:login')}?next={reverse('planner:records')}"
+            )
+
+        def back(**params):
+            return HttpResponseRedirect(
+                f"{reverse('planner:records')}?{urlencode(params)}"
+            )
+
+        action = request.POST.get("action", "add")
+
+        if action == "delete":
+            deleted, _ = (
+                StudentCourseEnrollmentRecord.objects
+                .filter(
+                    pk=request.POST.get("record_id"),
+                    student=student_record,  # ownership guard
+                )
+                .delete()
+            )
+            if not deleted:
+                return back(error="找不到要刪除的紀錄")
+            sync_credit_buckets_from_completions(student_record)
+            return back(saved="已刪除一筆修課紀錄")
+
+        semester = (request.POST.get("semester") or "").strip()
+        course_code = (request.POST.get("course_code") or "").strip().upper()
+        status = (request.POST.get("status") or "").strip()
+
+        if not re.match(self.SEMESTER_RE, semester):
+            return back(error="學期格式錯誤，請用「113-1」這樣的格式")
+        if status not in StudentCourseEnrollmentRecord.Status.values:
+            return back(error="無效的狀態")
+        course = CourseRecord.objects.filter(code=course_code).first()
+        if course is None:
+            return back(error=f"找不到課程代碼 {course_code or '(空白)'}")
+
+        is_completed = (
+            status == StudentCourseEnrollmentRecord.Status.COMPLETED
+        )
+        StudentCourseEnrollmentRecord.objects.update_or_create(
+            student=student_record,
+            course=course,
+            semester=semester,
+            defaults={
+                "status": status,
+                "credits_earned": course.credits if is_completed else None,
+            },
+        )
+        sync_credit_buckets_from_completions(student_record)
+        return back(saved=f"已記錄 {semester} {course.name}")
+
+
 class EnrollView(View):
     """POST /planner/enroll/ — 直接選課.
 
