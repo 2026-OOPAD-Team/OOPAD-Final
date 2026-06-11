@@ -46,7 +46,7 @@ def test_demo_students_attach_to_the_real_imported_major() -> None:
     call_command("seed_data", stdout=io.StringIO())
     requirement = GraduationRequirementRecord.objects.get(code=REAL_MAJOR_CODE)
     # Imported from the committed 課程架構 JSON, not hand-written.
-    assert requirement.name == "資訊工程學系課程架構(115)"
+    assert requirement.name == "資訊工程學系（115）"
     assert requirement.total_required_credits == 128
     student = StudentRecord.objects.get(student_id="41143203s")
     assert StudentIdentityRecord.objects.filter(
