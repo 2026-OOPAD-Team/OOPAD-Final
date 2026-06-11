@@ -180,6 +180,11 @@ def course_to_card_dict(
         for slot in course.timeslots
     )
 
+    # ``None`` means no GradeDistributionRecord exists — keep that
+    # distinct from a real 0% so cards can say 無資料 instead of the
+    # misleading "A+率: 0%" (tester screenshots showed every card at 0%
+    # because the domain fallback is a 0-stub).
+    a_plus_known = a_plus_pct is not None
     if a_plus_pct is None:
         grade_dist = course.get_grade_dist()
         a_plus_pct = grade_dist.a_plus_pct if grade_dist else 0.0
@@ -206,7 +211,8 @@ def course_to_card_dict(
         'timeslots_display': slots_display,
         'rating': overall,
         'a_plus_pct': a_plus_pct,
-        'show_aplus_badge': a_plus_pct >= 30,
+        'a_plus_known': a_plus_known,
+        'show_aplus_badge': a_plus_known and a_plus_pct >= 30,
         'enrolled': enrolled,
         'capacity': capacity,
         'rating_teach': rating_teach,
