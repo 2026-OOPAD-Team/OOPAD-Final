@@ -190,6 +190,12 @@ class ParsedQuery:
     # treating them as department names, so the view can filter on the
     # real category dimension.
     category: str | None = None
+    # Synonym expansion groups — one tuple per concept, each holding
+    # interchangeable phrasings (資安 → (資安, 資訊安全, 網路安全)).
+    # Matching is ALL-groups / ANY-synonym-within-a-group, so 資安
+    # reaches courses literally named 資訊安全. ``keywords`` keeps the
+    # head term of each group for chips and fallback passes.
+    keyword_groups: tuple[tuple[str, ...], ...] = field(default_factory=tuple)
 
     def is_empty(self) -> bool:
         """Return True when no structured filter was extracted.

@@ -1573,13 +1573,12 @@ def _live_dept_resolver(alias: str) -> list[str]:
     return [c for c in candidates if c in live]
 
 
-def _anthropic_call(prompt: str) -> str:
-    """Forward ``prompt`` to Anthropic Claude Haiku and return the raw text.
+def _anthropic_raw_call(system: str, prompt: str, max_tokens: int = 400) -> str:
+    """Forward ``prompt`` to Claude Haiku with ``system`` and return raw text.
 
     Imports the SDK lazily so envs without ``anthropic`` installed (or
     without ``ANTHROPIC_API_KEY`` set) still load the view module. The
-    dispatcher catches any exception this raises and falls back to the
-    rule result.
+    callers catch any exception this raises and fall back gracefully.
     """
     import anthropic  # noqa: PLC0415 — lazy import keeps optional dep optional
 
@@ -1589,17 +1588,29 @@ def _anthropic_call(prompt: str) -> str:
     client = anthropic.Anthropic(api_key=api_key)
     msg = client.messages.create(
         model="claude-haiku-4-5",
-        max_tokens=400,
-        system=AnthropicLLMParser.SYSTEM_PROMPT,
+        max_tokens=max_tokens,
+        system=system,
         messages=[{"role": "user", "content": prompt}],
     )
-    # The SDK returns a list of content blocks; the system prompt
-    # explicitly asks for JSON-only so we read the first block's text.
+    # The SDK returns a list of content blocks; both system prompts ask
+    # for JSON-only so we read the first block's text.
     if not msg.content:
         return ""
     block = msg.content[0]
     text = getattr(block, "text", "")
     return text or ""
+
+
+def _anthropic_call(prompt: str) -> str:
+    """NL-parser call — Claude Haiku with the parser system prompt."""
+    return _anthropic_raw_call(AnthropicLLMParser.SYSTEM_PROMPT, prompt)
+
+
+def _anthropic_rerank_call(prompt: str) -> str:
+    """Reranker call — Claude Haiku with the reranker system prompt."""
+    from domain.search.reranker import RERANK_SYSTEM_PROMPT
+
+    return _anthropic_raw_call(RERANK_SYSTEM_PROMPT, prompt, max_tokens=300)
 
 
 class _LLMCallTracker:
@@ -1884,6 +1895,49 @@ def _filter_by_departments_or(courses, departments: tuple[str, ...]):
     return result
 
 
+def _keyword_group_match(courses, groups):
+    """Synonym-group matching: ALL groups must hit, ANY synonym counts.
+
+    Each group holds interchangeable phrasings of one concept (資安 /
+    資訊安全 / 網路安全), so a colloquial query term reaches courses
+    named with its full form while multiple concepts still all have to
+    hold.
+    """
+    if not groups:
+        return list(courses)
+    lowered_groups = [
+        [s.lower() for s in group if s] for group in groups
+    ]
+    lowered_groups = [g for g in lowered_groups if g]
+    if not lowered_groups:
+        return list(courses)
+    matched = []
+    for c in courses:
+        haystack = " ".join([
+            (c.name or "").lower(),
+            (c.code or "").lower(),
+            (c.teacher.name if c.teacher else "").lower(),
+            (c.teacher.department if c.teacher else "").lower(),
+        ])
+        if all(
+            any(synonym in haystack for synonym in group)
+            for group in lowered_groups
+        ):
+            matched.append(c)
+    return matched
+
+
+def _bm25_query_tokens(parsed, keyword_groups) -> list[str]:
+    """Textual phrases that drive BM25 ranking for an NL query."""
+    tokens: list[str] = [
+        synonym for group in keyword_groups for synonym in group
+    ]
+    tokens.extend(parsed.subject_keywords)
+    if parsed.instructor:
+        tokens.append(parsed.instructor)
+    return tokens
+
+
 def _keyword_match(courses, tokens, match_all: bool = False):
     """Filter ``courses`` by token presence in name / code / teacher fields.
 
@@ -2028,6 +2082,7 @@ class NLSearchView(BaseCourseView):
             context['nl_throttle_used'] = nl_source_info.get('used', 0)
             context['nl_throttle_limit'] = nl_source_info.get('limit', 0)
             context['nl_relaxed'] = nl_source_info.get('relaxed', False)
+            context['nl_reranked'] = nl_source_info.get('reranked', False)
 
         # Paginate so 16 MB responses become 200 KB responses.
         page_number = _safe_int(self.request.GET.get('page'), 1)
@@ -2215,22 +2270,26 @@ class NLSearchView(BaseCourseView):
                 results, parsed.max_workload, stats,
             )
 
-        # Keyword narrowing. LLM keywords are clean head nouns (prompt
-        # v3) so they always narrow, with ALL-token semantics when the
-        # model emitted several — OR over short CJK tokens matched
-        # essentially the whole catalog. Rule-parser keywords stay
-        # leftovers: they only narrow when no structured filter
+        # Keyword narrowing. LLM keywords arrive as synonym groups
+        # (prompt v4: 資安 → [資安, 資訊安全, 網路安全]); matching is
+        # ALL-groups / ANY-synonym-within-a-group, so a colloquial term
+        # reaches courses named with its full form. Rule-parser keywords
+        # stay leftovers: they only narrow when no structured filter
         # matched (so "禮拜五早上" never literal-matches course names),
         # with the historical any-token semantics.
+        keyword_groups = parsed.keyword_groups or tuple(
+            (kw,) for kw in parsed.keywords
+        )
         relaxed = False
-        if parsed.keywords:
+        if keyword_groups:
             if source == "llm":
-                narrowed = _keyword_match(
-                    results, parsed.keywords,
-                    match_all=len(parsed.keywords) > 1,
-                )
-                if not narrowed and len(parsed.keywords) > 1:
-                    narrowed = _keyword_match(results, parsed.keywords)
+                narrowed = _keyword_group_match(results, keyword_groups)
+                if not narrowed and len(keyword_groups) > 1:
+                    # ALL-groups too strict — accept ANY group within
+                    # the structured scope before flagging relaxation.
+                    narrowed = _keyword_match(
+                        results, [s for g in keyword_groups for s in g],
+                    )
                 if narrowed:
                     results = narrowed
                 elif results and not parsed.is_empty():
@@ -2252,18 +2311,19 @@ class NLSearchView(BaseCourseView):
         # the template tells the user the filters were relaxed.
         if not results and query.strip():
             fallback_tokens: list[str] = [
-                *parsed.keywords,
+                *[synonym for group in keyword_groups for synonym in group],
                 *parsed.subject_keywords,
                 *[_loosen_dept_token(t) for t in unresolved_dept_tokens],
             ]
             if parsed.instructor:
                 fallback_tokens.append(parsed.instructor)
             if fallback_tokens:
-                # Try the strict ALL-token pass first; only fan out to
-                # the loose ANY-token match when nothing satisfies every
-                # token, so the rescue list stays as relevant as it can.
-                relaxed_results = _keyword_match(
-                    all_courses, fallback_tokens, match_all=True,
+                # Try the strict group pass first; only fan out to the
+                # loose ANY-token match when nothing satisfies every
+                # concept, so the rescue list stays as relevant as it can.
+                relaxed_results = (
+                    _keyword_group_match(all_courses, keyword_groups)
+                    if keyword_groups else []
                 )
                 if not relaxed_results:
                     relaxed_results = _keyword_match(
@@ -2273,6 +2333,30 @@ class NLSearchView(BaseCourseView):
                     results = relaxed_results
                     relaxed = True
         source_info["relaxed"] = relaxed
+
+        # BM25 relevance ranking — order what survived the filters by
+        # how well it matches the textual part of the query, instead of
+        # the arbitrary catalog order. Only applies when the parse
+        # produced textual signals; a purely structured query (e.g.
+        # "3 學分的課") keeps its stable ordering.
+        rank_tokens = _bm25_query_tokens(parsed, keyword_groups)
+        if rank_tokens and len(results) > 1:
+            from apps.courses.services.ranking import rank_courses
+
+            results = rank_courses(results, rank_tokens)
+
+        # Optional LLM rerank — 強制模型解析 mode only, where the user
+        # explicitly opted into model usage. Claude orders the top
+        # candidates by judged relevance; any failure (throttle, API,
+        # parse) silently keeps the BM25 order.
+        reranked = False
+        if (
+            force_llm
+            and dispatcher.llm_parser is not None
+            and len(results) > 1
+        ):
+            reranked = self._try_llm_rerank(query, results)
+        source_info["reranked"] = reranked
 
         parsed_filters: dict = {
             "days": list(parsed.days),
@@ -2300,3 +2384,35 @@ class NLSearchView(BaseCourseView):
             if v not in (None, [], (), False)
         }
         return results, parsed_filters, source_info
+
+    RERANK_CAP = 50
+
+    def _try_llm_rerank(self, query: str, results: list) -> bool:
+        """Reorder the top of ``results`` in place by Claude relevance.
+
+        Shares the parser's rate-limit budget (one extra unit per
+        rerank). Returns False — keeping the BM25 order — on quota,
+        API, or response-parse failures; rerank is strictly
+        best-effort.
+        """
+        from domain.search.reranker import LLMReranker
+
+        decision = llm_throttle.check(self.request)
+        if not decision.allowed:
+            return False
+        top = results[: self.RERANK_CAP]
+        candidates = [
+            f"{c.code} {c.name}"
+            f" · {c.teacher.name if c.teacher else '—'}"
+            f" · {c.category_label()}"
+            for c in top
+        ]
+        try:
+            order = LLMReranker(_anthropic_rerank_call).rerank(
+                query, candidates,
+            )
+        except Exception:  # noqa: BLE001 — rerank must never 500 the page
+            return False
+        llm_throttle.record(self.request)
+        results[: self.RERANK_CAP] = [top[i] for i in order]
+        return True
