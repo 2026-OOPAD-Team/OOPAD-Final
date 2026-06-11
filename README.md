@@ -2,7 +2,10 @@
 
 CSC0005 OOAD 期末專案。Web Application、5 人團隊、20 個 Use Cases、Django + 純 OO Domain 分層架構。
 
-## 目前狀態
+## 專案狀態
+
+20 個 Use Cases 全數實作完成，883 個自動化測試全數通過，已部署至
+production（https://ntnu-course-hub.aioproduction.com/）。
 
 | 階段 | 狀態 |
 |---|---|
@@ -10,10 +13,11 @@ CSC0005 OOAD 期末專案。Web Application、5 人團隊、20 個 Use Cases、D
 | 系統架構視覺圖 | 完成（見 `architecture.html`）|
 | 前端高保真原型 | 完成（見 `frontend/`，含 X1-X7 補強頁）|
 | Django + Domain 骨架 | 完成（tag `v0.1.0-foundation`）|
-| 跨群介面契約測試 | 完成（`tests/contracts/`，3 contracts kept）|
-| 前端 Templates porting | 完成（32 桌機高保真 + 28 mobile + 6 共用元件 + 0 stub）|
-| 輔助頁（auth / notifications）| 完成（`/login/`、`/notifications/`）；`/onboarding/` 為設計頁（未開放） |
-| 各群 UC 實作 | 待組員填空 |
+| 跨群介面契約測試 | 完成（`tests/contracts/`）|
+| 前端 Templates porting | 完成（32 桌機高保真 + 28 mobile + 6 共用元件）|
+| 輔助頁（auth / notifications）| 完成（`/login/`、`/notifications/`）|
+| 各群 UC 實作 | 完成（UC-1 ~ UC-20）|
+| 部署 | 完成（Railway + Cloudflare）|
 
 ## 結構
 
@@ -34,18 +38,18 @@ OOPAD-Final/
 │   ├── courses/                #   Group A（UC-1, UC-2）
 │   ├── planner/                #   Group B+D+F（UC-3,4,5,9,10,14,15）
 │   ├── graduation/             #   Group C（UC-6,7,8）
-│   ├── reviews/                #   Group E（待分配）
-│   ├── personalization/        #   Group G（待分配）
+│   ├── reviews/                #   Group E（UC-11,12,13）
+│   ├── personalization/        #   Group G（UC-16,17）
 │   └── teacher/                #   Group H（UC-18,19,20）
-├── domain/                     # 純 OO（組員填空主戰場）
+├── domain/                     # 純 OO domain 層（零 Django import）
 │   ├── core/                   #   BaseCourse / Student / Teacher / TimeSlot / Subject / Observer
-│   ├── search/                 #   FilterStrategy ABC
-│   ├── planner/                #   TimetablePlanner skeleton + Memento + ConflictDetector
+│   ├── search/                 #   FilterStrategy + 16 個具體策略 + SearchFacade（Strategy）
+│   ├── planner/                #   TimetablePlanner + TimetableMemento（Memento）+ ConflictDetector
 │   ├── tools/                  #   HistoryAnalyzer / EnrollmentSimulator / EmailTemplate / SlotRecommender
-│   ├── graduation/             #   IdentityProfile + RuleNode (Composite, full impl) + Tracker ABC
-│   ├── reviews/                #   BaseReview ABC（占位）
-│   ├── personalization/        #   CalendarSyncAdapter + TimetableTheme ABC（占位）
-│   └── teacher/                #   SyllabusUpdate (Subject) + TeacherPortal
+│   ├── graduation/             #   IdentityProfile + RuleNode / CreditRule / RuleGroup（Composite）
+│   ├── reviews/                #   BaseReview + CourseRating / StructuredReview（Template Method）
+│   ├── personalization/        #   CalendarSyncAdapter + IcsExportAdapter（Adapter）+ 8 種 TimetableTheme（Strategy）
+│   └── teacher/                #   SyllabusUpdate (Subject) + DjangoAnnouncementObserver（Observer）+ TeacherPortal
 ├── templates/                  # Django Templates（66 個）
 │   ├── base.html、base_mobile.html
 │   ├── components/             #   _nav / _mobile_tabbar / _stub_card
@@ -54,23 +58,28 @@ OOPAD-Final/
 │   ├── courses|planner|graduation|reviews|personalization|teacher/
 │   └── 32 桌機高保真 + 28 mobile（每頁皆有對應 _m.html 或 fallback 至桌機 RWD）
 ├── static/                     # tokens.css + 4 共用 JS（從 frontend/ port 來）
-├── tests/                      # pytest（83 tests, 87% coverage）
+├── tests/                      # pytest（883 tests / 101 個測試檔案）
 │   ├── domain/                 #   純 domain unit tests
 │   ├── apps/                   #   Django 整合 + URL routing smoke
 │   └── contracts/              #   跨群契約 test（Planner↔Graduation、Teacher↔Student）
 ├── frontend/                   # 原始高保真原型（Tailwind + React 設計畫布，作為 templates 參考來源）
 ├── docs/
-│   ├── contributing.md         #   組員填空工作流程
+│   ├── contributing.md         #   團隊開發工作流程
 │   └── user-flow.md            #   6 條 user journey 串接（X6 文字版）
 └── .vscode/launch.json         # 原型預覽 server 設定
 ```
 
-## 後續工作
+## 團隊分工
 
-組員填空各自負責的 UC，詳細流程見 [`docs/contributing.md`](docs/contributing.md)。
-跨群介面已用 `tests/contracts/` 鎖死，動 abstract 簽名要過 contract review。
+- Group A（呂益鈞）：智慧搜尋 UC-1, 2 — `domain/search/` + `apps/courses/`
+- Group B+D+F（張呈義）：排課引擎與選課工具 UC-3,4,5,9,10,14,15 — `domain/planner/`、`domain/tools/` + `apps/planner/`
+- Group C（蔡政翰）：畢業規劃 UC-6,7,8 — `domain/graduation/` + `apps/graduation/`
+- Group E+G（黃以謙）：課程評價與個人化 UC-11,12,13,16,17 — `domain/reviews/`、`domain/personalization/` + `apps/reviews/`、`apps/personalization/`
+- Group H（周星瑀）：教師功能 UC-18,19,20 — `domain/teacher/` + `apps/teacher/`
 
-## 組員快速上手
+跨群介面以 `tests/contracts/` 契約測試鎖定；開發流程紀錄見 [`docs/contributing.md`](docs/contributing.md)。
+
+## 安裝與執行
 
 ### 1. Clone
 
@@ -145,18 +154,6 @@ uv run python manage.py import_data --reparse
 cache/<school>/raw/       # 原始下載檔 (XLS)
 cache/<school>/staged/    # 解析後 JSON
 ```
-
-### 6. 找你負責的 UC
-
-
-- Group A（呂益鈞）：`domain/search/` + `apps/courses/`
-- Group B+D+F（黃以謙 + 張呈義）：`domain/planner/`、`domain/tools/` + `apps/planner/`
-- Group C（蔡政翰）：`domain/graduation/` + `apps/graduation/`
-- Group H（周星瑀）：`domain/teacher/` + `apps/teacher/`
-- Group E（待分配）：`domain/reviews/` + `apps/reviews/`
-- Group G（待分配）：`domain/personalization/` + `apps/personalization/`
-
-打開負責的 `domain/<group>/*.py`，找到 `raise NotImplementedError("UC-X 待 [你] 實作")`，刪掉 raise 寫實作。完成後 `uv run pytest -v` 全綠就可以開 PR。
 
 ### 6. 跑測試
 
