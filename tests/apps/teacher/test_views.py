@@ -160,6 +160,25 @@ def test_syllabus_view_displays_course_record_from_database(
     assert course_record.name in html
 
 @pytest.mark.django_db
+def test_syllabus_content_sync_targets_announcement_form(
+    client,
+    course_record: CourseRecord,
+) -> None:
+    """The content-sync listener must bind to the announcement form BY ID.
+
+    The nav renders its logout <form> earlier in the DOM, so the old
+    bare ``document.querySelector('form')`` grabbed that one instead —
+    the hidden ``content`` input never filled and every publish bounced
+    with 「公告內容不可為空白」 (teacher report).
+    """
+    url = reverse("teacher:syllabus", kwargs={"course_code": course_record.code})
+    html = client.get(url).content.decode()
+    assert 'id="announcement-form"' in html
+    assert "getElementById('announcement-form')" in html
+    assert "querySelector('form')" not in html
+
+
+@pytest.mark.django_db
 def test_syllabus_view_accepts_post(client, course_record: CourseRecord) -> None:
     url = reverse("teacher:syllabus", kwargs={"course_code": course_record.code})
 
