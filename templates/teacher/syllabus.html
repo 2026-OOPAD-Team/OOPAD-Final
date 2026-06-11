@@ -50,7 +50,7 @@
 {% endblock %}
 {% block content %}
 <div class="max-w-[1400px] mx-auto px-6 py-5">
-  <form method="post">
+  <form method="post" id="announcement-form">
     {% csrf_token %}
   {% if form_error %}
     <div class="mb-3 p-3 rounded" role="alert" style="border: 1px solid var(--danger-500); background: var(--danger-50); color: var(--danger-700); font-size: 13px;">
@@ -244,7 +244,11 @@
 {% endblock %}
 {% block extra_scripts %}
 <script>
-const form = document.querySelector('form');
+// Select the announcement form BY ID — the nav renders its logout
+// form earlier in the DOM, so a bare first-form selector grabbed that
+// one instead and the content-sync submit listener never fired on
+// publish (every announcement POSTed an empty content field).
+const form = document.getElementById('announcement-form');
 const editor = document.getElementById('editor');
 const contentInput = document.getElementById('content-input');
 const preview = document.getElementById('preview');
