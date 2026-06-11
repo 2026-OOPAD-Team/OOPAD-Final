@@ -1639,7 +1639,10 @@ class _LLMCallTracker:
         return result
 
 
-def _build_dispatcher(tracker: _LLMCallTracker | None = None) -> NLQueryDispatcher:
+def _build_dispatcher(
+    tracker: _LLMCallTracker | None = None,
+    provider_override: str | None = None,
+) -> NLQueryDispatcher:
     """Construct a configured :class:`NLQueryDispatcher` for the current env.
 
     The LLM parser is wired in only when the provider asks for it AND
@@ -1651,8 +1654,13 @@ def _build_dispatcher(tracker: _LLMCallTracker | None = None) -> NLQueryDispatch
     Pass a :class:`_LLMCallTracker` to gate calls on the throttle and
     surface which path actually ran. Omitting it (e.g. in tests) uses
     the raw ``_anthropic_call`` with no throttling and no tracking.
+
+    ``provider_override`` swaps the env-configured provider for this
+    one request — the 強制模型解析 checkbox passes ``"llm"`` so the
+    dispatcher skips the rule-sufficiency check and goes straight to
+    the model (rule fallback on API failure still applies).
     """
-    provider = _nl_provider()
+    provider = provider_override or _nl_provider()
     rule_parser = RuleBasedNLParser(dept_resolver=_live_dept_resolver)
     llm_parser: AnthropicLLMParser | None = None
     if provider in {"llm", "hybrid"} and _llm_available():
@@ -2032,6 +2040,7 @@ class NLSearchView(BaseCourseView):
         context['parsed_filters_display'] = _parsed_filters_display(parsed_filters)
         context['ml_search_enabled'] = _ml_search_enabled()
         context['nl_provider'] = _nl_provider()
+        context['nl_force_llm'] = bool(self.request.GET.get('force_llm'))
         context['student'] = student_domain_obj
 
         return context
@@ -2071,7 +2080,19 @@ class NLSearchView(BaseCourseView):
             return list(all_courses), {}, {"source": "empty"}
 
         tracker = _LLMCallTracker(self.request)
-        dispatcher = _build_dispatcher(tracker=tracker)
+        # 強制模型解析 checkbox: skip the rule-sufficiency gate and go
+        # straight to the LLM. Only honoured when the configured
+        # provider already enables the LLM path — a deliberate
+        # rules-only deployment is not bypassable from the query
+        # string. Throttle and rule-fallback-on-failure still apply.
+        force_llm = (
+            bool(self.request.GET.get("force_llm"))
+            and _nl_provider() in {"llm", "hybrid"}
+        )
+        dispatcher = _build_dispatcher(
+            tracker=tracker,
+            provider_override="llm" if force_llm else None,
+        )
         try:
             parsed: ParsedQuery = dispatcher.parse(query)
         except Exception:  # noqa: BLE001 — keep endpoint alive on any parser glitch
