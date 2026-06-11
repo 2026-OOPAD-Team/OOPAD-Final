@@ -1884,8 +1884,15 @@ def _filter_by_departments_or(courses, departments: tuple[str, ...]):
     return result
 
 
-def _keyword_match(courses, tokens):
-    """Filter ``courses`` to those whose name / code / teacher contains any token."""
+def _keyword_match(courses, tokens, match_all: bool = False):
+    """Filter ``courses`` by token presence in name / code / teacher fields.
+
+    ``match_all=False`` keeps a course when ANY token matches — the
+    loose rescue-pass semantics. ``match_all=True`` requires EVERY
+    token: multi-keyword narrowing needs it because OR over short CJK
+    tokens matched essentially the whole catalog (「紀」 hit 世紀 /
+    十九世紀 in course names — tester report).
+    """
     if not tokens:
         return list(courses)
     lowered = [t.lower() for t in tokens if t]
@@ -1899,7 +1906,11 @@ def _keyword_match(courses, tokens):
             (c.teacher.name if c.teacher else "").lower(),
             (c.teacher.department if c.teacher else "").lower(),
         ])
-        if any(tok in haystack for tok in lowered):
+        if match_all:
+            ok = all(tok in haystack for tok in lowered)
+        else:
+            ok = any(tok in haystack for tok in lowered)
+        if ok:
             matched.append(c)
     return matched
 
@@ -2204,20 +2215,41 @@ class NLSearchView(BaseCourseView):
                 results, parsed.max_workload, stats,
             )
 
-        # Leftover keywords feed a final fuzzy-match narrowing pass —
-        # only when no structured filter at all matched. With a
-        # structured filter we keep the structured result intact so the
-        # user's "禮拜五早上" doesn't get filtered to courses whose name
-        # literally contains "禮拜五".
-        if parsed.is_empty() and parsed.keywords:
-            results = _keyword_match(results, parsed.keywords)
+        # Keyword narrowing. LLM keywords are clean head nouns (prompt
+        # v3) so they always narrow, with ALL-token semantics when the
+        # model emitted several — OR over short CJK tokens matched
+        # essentially the whole catalog. Rule-parser keywords stay
+        # leftovers: they only narrow when no structured filter
+        # matched (so "禮拜五早上" never literal-matches course names),
+        # with the historical any-token semantics.
+        relaxed = False
+        if parsed.keywords:
+            if source == "llm":
+                narrowed = _keyword_match(
+                    results, parsed.keywords,
+                    match_all=len(parsed.keywords) > 1,
+                )
+                if not narrowed and len(parsed.keywords) > 1:
+                    narrowed = _keyword_match(results, parsed.keywords)
+                if narrowed:
+                    results = narrowed
+                elif results and not parsed.is_empty():
+                    # Structured filters (teacher / category / ...)
+                    # found courses but no keyword hit inside that
+                    # scope — keep the structured scope and flag the
+                    # relaxation instead of dumping the user into a
+                    # catalog-wide fuzzy pass.
+                    relaxed = True
+                else:
+                    results = narrowed
+            elif parsed.is_empty():
+                results = _keyword_match(results, parsed.keywords)
 
         # Zero-result rescue: an over-constrained parse must not
         # dead-end the page (tester hit 找不到符合 on a perfectly
         # reasonable fuzzy query). Re-run a fuzzy keyword pass over the
         # WHOLE catalog with every textual token the parse produced;
         # the template tells the user the filters were relaxed.
-        relaxed = False
         if not results and query.strip():
             fallback_tokens: list[str] = [
                 *parsed.keywords,
@@ -2227,7 +2259,16 @@ class NLSearchView(BaseCourseView):
             if parsed.instructor:
                 fallback_tokens.append(parsed.instructor)
             if fallback_tokens:
-                relaxed_results = _keyword_match(all_courses, fallback_tokens)
+                # Try the strict ALL-token pass first; only fan out to
+                # the loose ANY-token match when nothing satisfies every
+                # token, so the rescue list stays as relevant as it can.
+                relaxed_results = _keyword_match(
+                    all_courses, fallback_tokens, match_all=True,
+                )
+                if not relaxed_results:
+                    relaxed_results = _keyword_match(
+                        all_courses, fallback_tokens,
+                    )
                 if relaxed_results:
                     results = relaxed_results
                     relaxed = True

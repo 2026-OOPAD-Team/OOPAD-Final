@@ -41,6 +41,7 @@ _PROMPT_LINES: tuple[str, ...] = (
     '  "a_plus_min": number | null,',
     '  "no_conflict": boolean,',
     '  "max_workload": number | null,',
+    '  "instructor": string | null,',
     '  "keywords": string[]',
     "}",
     "",
@@ -68,17 +69,21 @@ _PROMPT_LINES: tuple[str, ...] = (
     "- no_conflict: true when the student says \"不衝堂\" or equivalent.",
     "- max_workload: 0..5 maximum workload. Map mood words: 輕鬆/涼/有趣/不要太累"
     " -> 3.5. null otherwise.",
+    "- instructor: teacher-name fragment when the student names a teacher"
+    ' (「紀老師」/「林軒田教授」 -> "紀" / "林軒田" — strip 老師/教授). Teacher'
+    " names NEVER go into keywords. null when no teacher mentioned.",
     "- keywords: SHORT topic nouns likely to literally appear in course names"
-    ' (e.g. "國際", "程式", "日文", "心理"), plus teacher names. Reduce compound'
-    ' intents to their head noun (培養國際視野 -> "國際"). NEVER emit audience or'
-    ' mood words (大一, 新生, 有趣, 輕鬆) as keywords — they never appear in course'
-    " names and would zero out the match.",
+    ' (e.g. "國際", "程式", "日文", "資安"). Reduce compound intents to their'
+    ' head noun (培養國際視野 -> "國際"). NEVER emit audience, mood, or'
+    " appearance words (大一, 新生, 有趣, 輕鬆, 帥哥, 正妹) as keywords — they"
+    " never appear in course names and would zero out the match.",
     "",
     "Examples:",
-    '"禮拜五早上甜一點資工系或生科系" -> {"days":[5],"period_range":[1,4],"departments":["資工系","生科系"],"department_logic":"or","category":null,"grading_sweetness_min":3.0,"credits":null,"rating_min":null,"a_plus_min":null,"no_conflict":false,"max_workload":null,"keywords":[]}',  # noqa: E501
-    '"3 學分通識不衝堂" -> {"days":[],"period_range":null,"departments":[],"department_logic":"or","category":"ge","grading_sweetness_min":null,"credits":3,"rating_min":null,"a_plus_min":null,"no_conflict":true,"max_workload":null,"keywords":[]}',  # noqa: E501
-    '"林軒田老師的機器學習" -> {"days":[],"period_range":null,"departments":[],"department_logic":"or","category":null,"grading_sweetness_min":null,"credits":null,"rating_min":null,"a_plus_min":null,"no_conflict":false,"max_workload":null,"keywords":["林軒田","機器學習"]}',  # noqa: E501
-    '"適合大一新生培養國際視野的有趣課程" -> {"days":[],"period_range":null,"departments":[],"department_logic":"or","category":"ge","grading_sweetness_min":null,"credits":null,"rating_min":null,"a_plus_min":null,"no_conflict":false,"max_workload":3.5,"keywords":["國際"]}',  # noqa: E501
+    '"禮拜五早上甜一點資工系或生科系" -> {"days":[5],"period_range":[1,4],"departments":["資工系","生科系"],"department_logic":"or","category":null,"grading_sweetness_min":3.0,"credits":null,"rating_min":null,"a_plus_min":null,"no_conflict":false,"max_workload":null,"instructor":null,"keywords":[]}',  # noqa: E501
+    '"3 學分通識不衝堂" -> {"days":[],"period_range":null,"departments":[],"department_logic":"or","category":"ge","grading_sweetness_min":null,"credits":3,"rating_min":null,"a_plus_min":null,"no_conflict":true,"max_workload":null,"instructor":null,"keywords":[]}',  # noqa: E501
+    '"林軒田老師的機器學習" -> {"days":[],"period_range":null,"departments":[],"department_logic":"or","category":null,"grading_sweetness_min":null,"credits":null,"rating_min":null,"a_plus_min":null,"no_conflict":false,"max_workload":null,"instructor":"林軒田","keywords":["機器學習"]}',  # noqa: E501
+    '"適合大一新生培養國際視野的有趣課程" -> {"days":[],"period_range":null,"departments":[],"department_logic":"or","category":"ge","grading_sweetness_min":null,"credits":null,"rating_min":null,"a_plus_min":null,"no_conflict":false,"max_workload":3.5,"instructor":null,"keywords":["國際"]}',  # noqa: E501
+    '"紀老師的帥哥資安課程" -> {"days":[],"period_range":null,"departments":[],"department_logic":"or","category":null,"grading_sweetness_min":null,"credits":null,"rating_min":null,"a_plus_min":null,"no_conflict":false,"max_workload":null,"instructor":"紀","keywords":["資安"]}',  # noqa: E501
     "",
     "No prose. No markdown fences. Just the JSON object.",
 )
