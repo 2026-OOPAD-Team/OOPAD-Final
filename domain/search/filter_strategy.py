@@ -385,10 +385,13 @@ class PeriodStartFilter(FilterStrategy):
 
 
 class InstructorFilter(FilterStrategy):
-    """Keep courses whose teacher name contains ``extras['instructor']``.
+    """Keep courses whose teacher name matches ``extras['instructor']``.
 
-    Substring (not exact) match so "林軒田" matches "林軒田" and also
-    "林軒田老師" stored in the catalog. Missing value passes through.
+    Multi-character needles use substring match so "林軒田" matches
+    "林軒田" and also "林軒田老師" stored in the catalog. A single CJK
+    character is a SURNAME reference (「紀老師」 means 姓紀), so it must
+    prefix-match — plain substring also matched 李紀舍 / 林學紀 and
+    flooded the result list. Missing value passes through.
     """
 
     def apply(
@@ -403,7 +406,11 @@ class InstructorFilter(FilterStrategy):
         result: list[BaseCourse] = []
         for c in courses:
             teacher_name = (c.teacher.name if c.teacher else "") or ""
-            if needle in teacher_name:
+            if len(needle) == 1:
+                matched = teacher_name.startswith(needle)
+            else:
+                matched = needle in teacher_name
+            if matched:
                 result.append(c)
         return result
 
