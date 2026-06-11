@@ -48,13 +48,14 @@ def test_aplus_chip_keeps_unknown_and_filters_low(client):
     high = _course("APL1", "高A+")
     low = _course("APL2", "低A+")
     _course("APL3", "無資料")  # no grade data
+    # Rates are 0-1 fractions, per the model convention.
     GradeDistributionRecord.objects.create(
-        course=high, year="113-1", a_plus_rate=45.0,
-        a_rate=30.0, b_rate=20.0, c_or_lower_rate=5.0,
+        course=high, year="113-1", a_plus_rate=0.45,
+        a_rate=0.30, b_rate=0.20, c_or_lower_rate=0.05,
     )
     GradeDistributionRecord.objects.create(
-        course=low, year="113-1", a_plus_rate=10.0,
-        a_rate=30.0, b_rate=40.0, c_or_lower_rate=20.0,
+        course=low, year="113-1", a_plus_rate=0.10,
+        a_rate=0.30, b_rate=0.40, c_or_lower_rate=0.20,
     )
     response = client.get("/search/?min_a_plus_pct=30")
     codes = [c["code"] for c in response.context["results_cards"]]

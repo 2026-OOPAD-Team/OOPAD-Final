@@ -1144,25 +1144,38 @@ class Command(BaseCommand):
             digest = hashlib.md5(key.encode("utf-8")).digest()
             return int.from_bytes(digest[:4], "big") / 0xFFFFFFFF
 
+        # Heal databases touched by the first bulk pass, which wrote
+        # 0-100 integers into the 0-1 fraction field under a bare "113"
+        # year (curated and imported rows always use "11X-Y" semesters).
+        stale = GradeDistributionRecord.objects.filter(year="113")
+        n_stale = stale.count()
+        if n_stale:
+            stale.delete()
+            self.stdout.write(self.style.WARNING(
+                f"  bulk demo stats: removed {n_stale} mis-scaled grade rows"
+            ))
+
         grade_created = 0
         review_created = 0
         targets = self._bulk_stat_targets()
         for course in targets:
-            a_plus = round(8 + fraction(course.code) * 52)
-            a_rate = round(15 + fraction(f"{course.code}:a") * 25)
-            b_rate = round(10 + fraction(f"{course.code}:b") * 20)
-            c_lower = max(0, 100 - a_plus - a_rate - b_rate)
-            _, created = GradeDistributionRecord.objects.update_or_create(
-                course=course,
-                year=113,
-                defaults={
-                    "a_plus_rate": a_plus,
-                    "a_rate": a_rate,
-                    "b_rate": b_rate,
-                    "c_or_lower_rate": c_lower,
-                },
-            )
-            grade_created += int(created)
+            # Rates are 0-1 fractions, matching GRADE_DISTRIBUTIONS and
+            # every domain/reviews consumer. Courses with curated rows
+            # keep them — the bulk pass only fills gaps.
+            if not GradeDistributionRecord.objects.filter(course=course).exists():
+                a_plus = round(0.08 + fraction(course.code) * 0.52, 2)
+                a_rate = round(0.15 + fraction(f"{course.code}:a") * 0.25, 2)
+                b_rate = round(0.10 + fraction(f"{course.code}:b") * 0.20, 2)
+                c_lower = max(0.0, round(1.0 - a_plus - a_rate - b_rate, 2))
+                GradeDistributionRecord.objects.create(
+                    course=course,
+                    year="113-1",
+                    a_plus_rate=a_plus,
+                    a_rate=a_rate,
+                    b_rate=b_rate,
+                    c_or_lower_rate=c_lower,
+                )
+                grade_created += 1
 
             for semester, label in (("113-1", "去年"), ("113-2", "上學期")):
                 seed_key = f"{course.code}:{semester}"

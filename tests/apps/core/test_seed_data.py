@@ -58,6 +58,43 @@ def test_bulk_demo_stats_cover_every_seed_course() -> None:
         ).count() >= 2, f"{data['code']} missing bulk reviews"
 
 
+def test_bulk_grade_rows_use_fraction_scale_and_keep_curated_values() -> None:
+    """Bulk rows must store 0-1 fractions on semester-string years like
+    every other writer, and must never clobber a curated row."""
+    from apps.core.management.commands.seed_data import GRADE_DISTRIBUTIONS
+    from apps.reviews.models import GradeDistributionRecord
+
+    call_command("seed_data", stdout=io.StringIO())
+    curated_codes = {d["code"] for d in GRADE_DISTRIBUTIONS}
+    bulk_rows = GradeDistributionRecord.objects.exclude(
+        course__code__in=curated_codes,
+    )
+    assert bulk_rows.exists()
+    for row in bulk_rows:
+        assert 0.0 < row.a_plus_rate <= 1.0, f"{row.course.code} not a fraction"
+        assert row.year == "113-1"
+    # Curated values survive the bulk pass untouched.
+    curated = GradeDistributionRecord.objects.get(
+        course__code="CSU0013", year="114-1",
+    )
+    assert curated.a_plus_rate == 0.18
+
+
+def test_bulk_pass_heals_mis_scaled_rows() -> None:
+    """The first bulk deploy wrote 0-100 ints under a bare "113" year;
+    re-seeding must remove them."""
+    from apps.reviews.models import GradeDistributionRecord
+
+    call_command("seed_data", stdout=io.StringIO())
+    course = CourseRecord.objects.get(code="CSU0013")
+    GradeDistributionRecord.objects.create(
+        course=course, year="113",
+        a_plus_rate=35, a_rate=25, b_rate=20, c_or_lower_rate=20,
+    )
+    call_command("seed_data", stdout=io.StringIO())
+    assert not GradeDistributionRecord.objects.filter(year="113").exists()
+
+
 def test_bulk_demo_stats_are_idempotent() -> None:
     """Re-seeding must not duplicate the generated rows — values derive
     from the course-code hash and upsert on natural keys."""

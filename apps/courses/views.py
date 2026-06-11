@@ -236,7 +236,8 @@ def _annotated_courses_with_stats():
 
     - ``capacity`` / ``enrolled`` — int counters for the "12/50" corner.
     - ``a_plus_pct`` — the latest ``GradeDistributionRecord.a_plus_rate``
-      for the course, or ``None`` when no grade data exists.
+      for the course as a 0-100 percent, or ``None`` when no grade data
+      exists.
     - ``avg_workload`` — mean ``ReviewRecord.workload`` over reviews that
       scored the dimension (> 0), or ``None`` when none did.
 
@@ -260,14 +261,17 @@ def _annotated_courses_with_stats():
     domain_courses = [course_record_to_domain(r) for r in records]
 
     # Latest grade-distribution row per course — ascending year order so
-    # later years overwrite earlier ones in the dict build.
+    # later years overwrite earlier ones in the dict build. The model
+    # stores rates as 0-1 fractions (see apps/reviews/services.py), so
+    # convert to the 0-100 percent scale the cards and the min_a_plus_pct
+    # filter speak.
     aplus_by_id: dict[int, float] = {}
     for course_id, a_plus_rate in (
         GradeDistributionRecord.objects
         .order_by("year")
         .values_list("course_id", "a_plus_rate")
     ):
-        aplus_by_id[course_id] = a_plus_rate
+        aplus_by_id[course_id] = round(a_plus_rate * 100)
 
     # Per-course review aggregates in one query. A ``0`` in any dimension
     # means the reviewer skipped it, so each Avg carries its own ``> 0``
