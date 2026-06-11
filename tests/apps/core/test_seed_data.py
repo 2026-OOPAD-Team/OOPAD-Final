@@ -42,6 +42,36 @@ def test_seed_data_populates_db() -> None:
     assert not CourseRecord.objects.filter(code__startswith="GETW").exists()
 
 
+def test_bulk_demo_stats_cover_every_seed_course() -> None:
+    """Demo enrichment: every curated seed course carries a grade row
+    and at least two reviews so rating sorts / A+ filters demo well."""
+    from apps.core.management.commands.seed_data import COURSES
+    from apps.reviews.models import GradeDistributionRecord, ReviewRecord
+
+    call_command("seed_data", stdout=io.StringIO())
+    for data in COURSES:
+        assert GradeDistributionRecord.objects.filter(
+            course__code=data["code"],
+        ).exists(), f"{data['code']} missing grade distribution"
+        assert ReviewRecord.objects.filter(
+            course__code=data["code"],
+        ).count() >= 2, f"{data['code']} missing bulk reviews"
+
+
+def test_bulk_demo_stats_are_idempotent() -> None:
+    """Re-seeding must not duplicate the generated rows — values derive
+    from the course-code hash and upsert on natural keys."""
+    from apps.reviews.models import GradeDistributionRecord, ReviewRecord
+
+    call_command("seed_data", stdout=io.StringIO())
+    first = (ReviewRecord.objects.count(), GradeDistributionRecord.objects.count())
+    call_command("seed_data", stdout=io.StringIO())
+    assert first == (
+        ReviewRecord.objects.count(),
+        GradeDistributionRecord.objects.count(),
+    )
+
+
 def test_demo_students_attach_to_the_real_imported_major() -> None:
     call_command("seed_data", stdout=io.StringIO())
     requirement = GraduationRequirementRecord.objects.get(code=REAL_MAJOR_CODE)

@@ -111,8 +111,10 @@
           <span><i class="far fa-clock mr-1"></i> {{ course.timeslots_display }}</span>
           {% if course.show_aplus_badge %}
             <span class="px-2 py-0.5 bg-yellow-100 text-yellow-700 rounded-full font-semibold">A+率: {{ course.a_plus_pct }}%</span>
-          {% else %}
+          {% elif course.a_plus_known %}
             <span class="text-gray-400">A+率: {{ course.a_plus_pct }}%</span>
+          {% else %}
+            <span class="text-gray-400">A+率: 無資料</span>
           {% endif %}
         </div>
       </a>

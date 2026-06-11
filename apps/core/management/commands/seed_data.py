@@ -365,6 +365,28 @@ STRUCTURES_JSON = "data/course_structures_115.json"
 # Pre-v2 hand-written major; cleaned up like the fake course catalog.
 LEGACY_MAJOR_CODE = "CSIE-MAJOR-113"
 
+# ---------------------------------------------------------------------------
+# Bulk demo stats — review bodies rotated deterministically over the
+# demo-visible slice of the real catalog (課架-linked courses + GE
+# filler + the seed list) so rating sorts, A+ filters, and review
+# averages have data on the demo instance. Values derive from a hash of
+# the course code: every seed run regenerates the exact same rows.
+# ---------------------------------------------------------------------------
+
+BULK_REVIEW_BODIES: tuple[str, ...] = (
+    "課程內容紮實，作業有挑戰性但收穫很多，推薦給想深入這個主題的人。",
+    "老師上課條理清楚，考試範圍明確，按部就班準備就能拿到不錯的成績。",
+    "課堂氣氛輕鬆，期末專題可以自由發揮，整體負擔中等，值得一修。",
+    "教材偏理論，建議搭配實作練習；助教時間很有幫助，問問題都答得很細。",
+    "進度偏快，需要課後花時間消化，但學完真的有把基礎打穩的感覺。",
+    "給分大方、出席要求不嚴，適合想兼顧其他重課的學期選修。",
+    "小組報告占比高，找到可靠組員體驗會好很多；內容本身蠻實用的。",
+    "每週都有小考，平時要跟上進度，期末反而輕鬆，整體規劃得不錯。",
+)
+
+# Cap so deploy-time seeding stays bounded even on the 13K-row catalog.
+BULK_STAT_TARGET_CAP = 200
+
 GRADUATION_REQUIREMENTS: list[dict] = [
     {
         "type": "program",
@@ -561,6 +583,9 @@ class Command(BaseCommand):
         self._seed_student_identities(student_lookup, requirement_lookup)
         self._seed_course_offerings(course_lookup)
         self._seed_student_enrollments(student_lookup, course_lookup)
+        # After the graduation requirements exist so 課架-linked courses
+        # (the recommendation surfaces) land in the target slice.
+        self._seed_bulk_demo_stats()
         # Buckets derive from the completed timeline (not hand-written
         # numbers) so the UC-6 dashboard always agrees with the records.
         self._sync_credit_buckets(student_lookup)
@@ -1067,4 +1092,109 @@ class Command(BaseCommand):
                 created_count += 1
         self.stdout.write(
             f"  reviews: {created_count} created, {len(REVIEWS) - created_count} updated"
+        )
+
+    def _bulk_stat_targets(self) -> list[CourseRecord]:
+        """Demo-visible course slice that should carry ratings.
+
+        Three deterministic sources, deduped and capped: the curated
+        seed list, every course linked on the demo major's 課程架構
+        (these drive recommendations and the future-planner tray), and
+        the first GE courses by code (空堂推薦 filler). Querysets are
+        code-ordered so every run picks the identical slice.
+        """
+        from apps.graduation.models import RequirementCourseRecord
+
+        targets: dict[int, CourseRecord] = {}
+
+        def absorb(queryset) -> None:
+            for course in queryset:
+                if len(targets) >= BULK_STAT_TARGET_CAP:
+                    return
+                targets.setdefault(course.pk, course)
+
+        absorb(
+            CourseRecord.objects
+            .filter(code__in=[c["code"] for c in COURSES])
+            .order_by("code")
+        )
+        linked_ids = list(
+            RequirementCourseRecord.objects
+            .filter(rule__requirement__code__startswith="SU47-")
+            .values_list("course_id", flat=True)
+        )
+        absorb(
+            CourseRecord.objects.filter(pk__in=linked_ids).order_by("code")
+        )
+        absorb(
+            CourseRecord.objects.filter(category="ge").order_by("code")[:60]
+        )
+        return list(targets.values())
+
+    def _seed_bulk_demo_stats(self) -> None:
+        """Deterministic grade rows + two reviews per target course.
+
+        Idempotent: values are functions of the course code via an MD5
+        hash, and rows upsert on their natural keys, so every deploy
+        regenerates the exact same data with no duplicates.
+        """
+        import hashlib
+
+        def fraction(key: str) -> float:
+            digest = hashlib.md5(key.encode("utf-8")).digest()
+            return int.from_bytes(digest[:4], "big") / 0xFFFFFFFF
+
+        grade_created = 0
+        review_created = 0
+        targets = self._bulk_stat_targets()
+        for course in targets:
+            a_plus = round(8 + fraction(course.code) * 52)
+            a_rate = round(15 + fraction(f"{course.code}:a") * 25)
+            b_rate = round(10 + fraction(f"{course.code}:b") * 20)
+            c_lower = max(0, 100 - a_plus - a_rate - b_rate)
+            _, created = GradeDistributionRecord.objects.update_or_create(
+                course=course,
+                year=113,
+                defaults={
+                    "a_plus_rate": a_plus,
+                    "a_rate": a_rate,
+                    "b_rate": b_rate,
+                    "c_or_lower_rate": c_lower,
+                },
+            )
+            grade_created += int(created)
+
+            for semester, label in (("113-1", "去年"), ("113-2", "上學期")):
+                seed_key = f"{course.code}:{semester}"
+                body = BULK_REVIEW_BODIES[
+                    int(fraction(seed_key) * 1000) % len(BULK_REVIEW_BODIES)
+                ]
+                rating = 3 + round(fraction(f"{seed_key}:r") * 2)
+                _, created = ReviewRecord.objects.update_or_create(
+                    course=course,
+                    semester=semester,
+                    body=body,
+                    defaults={
+                        "rating": rating,
+                        "teaching_quality": 3 + round(
+                            fraction(f"{seed_key}:t") * 2,
+                        ),
+                        "content_depth": 3 + round(
+                            fraction(f"{seed_key}:c") * 2,
+                        ),
+                        "workload": 2 + round(fraction(f"{seed_key}:w") * 3),
+                        "grading_sweetness": 2 + round(
+                            fraction(f"{seed_key}:g") * 3,
+                        ),
+                        "helpful": int(fraction(f"{seed_key}:h") * 40),
+                        "created_label": label,
+                        "sections": {},
+                        "is_anonymous": True,
+                    },
+                )
+                review_created += int(created)
+        self.stdout.write(
+            f"  bulk demo stats: {len(targets)} courses, "
+            f"{grade_created} grade rows created, "
+            f"{review_created} reviews created"
         )
