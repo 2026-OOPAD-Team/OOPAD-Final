@@ -26,7 +26,7 @@ class BaseReview(ABC):
     author: Student
 
     def publish(self) -> None:
-        """Template Method: validate → persist → notify. Do not override."""
+        """Template Method: validate → persist. Do not override."""
         self.validate()
         self._persist()
 
