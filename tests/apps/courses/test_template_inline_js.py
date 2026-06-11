@@ -19,27 +19,32 @@ HOME_TEMPLATE = REPO_ROOT / "templates" / "courses" / "home.html"
 TIMESLOT_GRID_JS = REPO_ROOT / "static" / "js" / "timeslot-grid.js"
 
 
-def test_search_template_aggregates_existing_slots_per_day() -> None:
-    """``existingSlots`` in search.html must group enrolled course slots
-    per day so each entry's ``p`` is an array of periods. The previous
-    naive ``flatMap`` left ``p`` as a single string, which made
-    ``TimeSlotGrid``'s ``s.p.forEach`` throw synchronously and killed
-    the chip / sort / grid wiring that runs on the next line."""
+def test_search_existing_slots_are_per_course_with_day_offset() -> None:
+    """``existingSlots`` in search.html must build ONE entry per course-slot,
+    each carrying its own course label, with a 0-based day and ``p`` as an
+    array. Two contracts pinned here (tester feedback):
+
+      * per-course labels — the earlier per-day bucket kept only the first
+        course's name for the whole day, so a second course on the same day
+        lost its label and the first course's name smeared across the row.
+      * day off-by-one — course_to_dict emits a 1-based day but the grid
+        keys cells by the 0-based column index, so the overlay must
+        subtract 1 (``s.d - 1``) to land on the right column.
+
+    ``p`` stays an array so ``TimeSlotGrid``'s ``s.p.forEach`` (guarded by
+    ``Array.isArray``) never throws and aborts the chip / sort / grid init.
+    """
     source = SEARCH_TEMPLATE.read_text(encoding="utf-8")
 
-    # The fix builds a per-day bucket and pushes periods into an array.
-    assert "byDay[s.d] = { d: s.d, p: []," in source, (
-        "search.html must initialise existingSlots buckets with p as []"
-    )
-    assert "byDay[s.d].p.push(String(s.p))" in source, (
-        "search.html must push each period into the day's array"
+    assert "d: s.d - 1, p: [String(s.p)], label: c.name" in source, (
+        "search.html existingSlots must map each course-slot to "
+        "{ d: s.d - 1, p: [String(s.p)], label: c.name }"
     )
 
-    # The old broken shape (one entry per slot with p:s.p as a scalar)
-    # must not regress. The exact line was:
-    #   (c.slots || []).map(s => ({ d: s.d, p: s.p, label: c.name }))
-    assert "p: s.p, label: c.name" not in source, (
-        "search.html still has the old per-slot map that passes a scalar p"
+    # The previous per-day bucket (which collapsed labels) must not regress.
+    assert "byDay[s.d]" not in source, (
+        "search.html still has the per-day bucket that loses non-first "
+        "course labels on a shared day"
     )
 
 

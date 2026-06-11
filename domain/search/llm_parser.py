@@ -34,6 +34,7 @@ _PROMPT_LINES: tuple[str, ...] = (
     '  "period_range": [number, number] | null,',
     '  "departments": string[],',
     '  "department_logic": "or" | "and",',
+    '  "category": "ge" | "common" | "required" | "elective" | null,',
     '  "grading_sweetness_min": number | null,',
     '  "credits": number | null,',
     '  "rating_min": number | null,',
@@ -47,11 +48,15 @@ _PROMPT_LINES: tuple[str, ...] = (
     "- days: weekday integers 1..7 (1=Monday, 7=Sunday). Empty array if not mentioned.",  # noqa: E501
     "- period_range: [lo, hi] inclusive in NTNU 1..15 period numbering"
     " (1-4 morning, 5 noon, 5-9 afternoon, 10-15 evening). null if no time-of-day mentioned.",  # noqa: E501
-    "- departments: canonical NTNU department strings as they appear in the course"
-    ' catalog (e.g. "CSIE", "EE", "MATH", "生科系", "通識"). Empty array if no'
-    " department mentioned.",
+    "- departments: Chinese department-name fragments as a student would say them"
+    ' (e.g. "資工系", "英語系", "數學系"). Never English codes like CSIE. Never'
+    ' 通識/共同科 — those belong in "category". Empty array if no department'
+    " mentioned.",
     "- department_logic: \"or\" when student wants any of the listed depts;"
     " \"and\" only when they explicitly want courses in all listed depts.",
+    "- category: \"ge\" for 通識/博雅 asks (including broad self-enrichment asks like"
+    " 培養視野/跨領域/陶冶), \"common\" for 共同科 (體育/國文/英文共同課),"
+    " \"required\" for 必修, \"elective\" for 選修. null when no type intent.",
     "- grading_sweetness_min: 0..5 minimum required A+ rate threshold proxy."
     " Use 3.0 for \"甜一點/好過\", 4.0 for \"甜/高分/佛系\", null if not mentioned.",
     "- credits: integer credit count if explicitly requested (e.g. \"3 學分\")."
@@ -61,14 +66,19 @@ _PROMPT_LINES: tuple[str, ...] = (
     "- a_plus_min: 0..100 minimum A+ percentage if mentioned (e.g. \"A+ 率高\")."
     " null otherwise.",
     "- no_conflict: true when the student says \"不衝堂\" or equivalent.",
-    "- max_workload: 0..5 maximum workload if mentioned. null otherwise.",
-    "- keywords: any leftover Chinese terms the schema cannot capture"
-    " (course-name hints, teacher names, topic keywords).",
+    "- max_workload: 0..5 maximum workload. Map mood words: 輕鬆/涼/有趣/不要太累"
+    " -> 3.5. null otherwise.",
+    "- keywords: SHORT topic nouns likely to literally appear in course names"
+    ' (e.g. "國際", "程式", "日文", "心理"), plus teacher names. Reduce compound'
+    ' intents to their head noun (培養國際視野 -> "國際"). NEVER emit audience or'
+    ' mood words (大一, 新生, 有趣, 輕鬆) as keywords — they never appear in course'
+    " names and would zero out the match.",
     "",
     "Examples:",
-    '"禮拜五早上甜一點資工系或生科系" -> {"days":[5],"period_range":[1,4],"departments":["CSIE","生科系"],"department_logic":"or","grading_sweetness_min":3.0,"credits":null,"rating_min":null,"a_plus_min":null,"no_conflict":false,"max_workload":null,"keywords":[]}',  # noqa: E501
-    '"3 學分通識不衝堂" -> {"days":[],"period_range":null,"departments":["通識"],"department_logic":"or","grading_sweetness_min":null,"credits":3,"rating_min":null,"a_plus_min":null,"no_conflict":true,"max_workload":null,"keywords":[]}',  # noqa: E501
-    '"林軒田老師的機器學習" -> {"days":[],"period_range":null,"departments":[],"department_logic":"or","grading_sweetness_min":null,"credits":null,"rating_min":null,"a_plus_min":null,"no_conflict":false,"max_workload":null,"keywords":["林軒田","機器學習"]}',  # noqa: E501
+    '"禮拜五早上甜一點資工系或生科系" -> {"days":[5],"period_range":[1,4],"departments":["資工系","生科系"],"department_logic":"or","category":null,"grading_sweetness_min":3.0,"credits":null,"rating_min":null,"a_plus_min":null,"no_conflict":false,"max_workload":null,"keywords":[]}',  # noqa: E501
+    '"3 學分通識不衝堂" -> {"days":[],"period_range":null,"departments":[],"department_logic":"or","category":"ge","grading_sweetness_min":null,"credits":3,"rating_min":null,"a_plus_min":null,"no_conflict":true,"max_workload":null,"keywords":[]}',  # noqa: E501
+    '"林軒田老師的機器學習" -> {"days":[],"period_range":null,"departments":[],"department_logic":"or","category":null,"grading_sweetness_min":null,"credits":null,"rating_min":null,"a_plus_min":null,"no_conflict":false,"max_workload":null,"keywords":["林軒田","機器學習"]}',  # noqa: E501
+    '"適合大一新生培養國際視野的有趣課程" -> {"days":[],"period_range":null,"departments":[],"department_logic":"or","category":"ge","grading_sweetness_min":null,"credits":null,"rating_min":null,"a_plus_min":null,"no_conflict":false,"max_workload":3.5,"keywords":["國際"]}',  # noqa: E501
     "",
     "No prose. No markdown fences. Just the JSON object.",
 )
@@ -159,6 +169,12 @@ def _coerce_payload(payload: dict) -> ParsedQuery:
     if isinstance(instructor_raw, str) and instructor_raw.strip():
         instructor = instructor_raw.strip()
     subject_keywords = _safe_str_tuple(payload.get("subject_keywords"))
+    category_raw = payload.get("category")
+    category: str | None = None
+    if isinstance(category_raw, str):
+        cleaned_category = category_raw.strip().lower()
+        if cleaned_category in {"ge", "common", "required", "elective"}:
+            category = cleaned_category
 
     return ParsedQuery(
         days=days,
@@ -176,6 +192,7 @@ def _coerce_payload(payload: dict) -> ParsedQuery:
         period_start=period_start,
         instructor=instructor,
         subject_keywords=subject_keywords,
+        category=category,
     )
 
 

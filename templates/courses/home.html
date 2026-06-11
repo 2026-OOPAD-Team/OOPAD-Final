@@ -2,6 +2,16 @@
 {% load static %}
 {% block title %}個人化首頁 · NTNU CourseHub{% endblock %}
 
+{% block extra_head %}
+<style>
+  /* Week strip: week_events is a flat list filtered per day inside the
+     loop, so the template can't know up front whether a day is empty.
+     The "no class" placeholder is rendered last in every day cell and
+     hidden here whenever at least one event precedes it. */
+  .day-event ~ .day-empty { display: none; }
+</style>
+{% endblock %}
+
 {% block content %}
 <div class="max-w-[1280px] mx-auto px-6 py-6">
   {% with payload=home_payload %}
@@ -23,7 +33,6 @@
         </p>
       {% endif %}
     </div>
-    <span class="text-xs" style="color: var(--text-muted); font-family: var(--font-mono);">Home · P0</span>
   </div>
 
   <!-- Top stat strip -->
@@ -62,7 +71,11 @@
       <p class="text-[22px] font-bold" style="font-variant-numeric: tabular-nums">
         {{ payload.stats.version_count }} <span class="text-sm font-medium" style="color: var(--text-soft)">套</span>
       </p>
-      <p class="text-xs mt-2"><a href="{% url 'planner:compare' %}" style="color: var(--primary-700)">並排比較 →</a></p>
+      {% if payload.stats.version_count > 0 %}
+        <p class="text-xs mt-2"><a href="{% url 'planner:compare' %}" style="color: var(--primary-700)">並排比較 →</a></p>
+      {% else %}
+        <p class="text-xs mt-2" style="color: var(--text-muted)">尚未儲存任何方案</p>
+      {% endif %}
     </div>
   </div>
 
@@ -88,7 +101,7 @@
                   {% with has_event=False %}
                     {% for ev in payload.week_events %}
                       {% if ev.day == day_int %}
-                        <div style="background:{% if ev.is_conflict %}rgba(217,119,6,.12){% else %}rgba(58,97,144,.12){% endif %}; border-left: 3px solid {% if ev.is_conflict %}rgba(217,119,6,.3){% else %}rgba(58,97,144,.3){% endif %}; padding: 6px 8px; margin-bottom:4px; border-radius:4px;">
+                        <div class="day-event" style="background:{% if ev.is_conflict %}rgba(217,119,6,.12){% else %}rgba(58,97,144,.12){% endif %}; border-left: 3px solid {% if ev.is_conflict %}rgba(217,119,6,.3){% else %}rgba(58,97,144,.3){% endif %}; padding: 6px 8px; margin-bottom:4px; border-radius:4px;">
                           <p style="font-size:11px; font-family: var(--font-mono); color: {% if ev.is_conflict %}var(--accent-700){% else %}var(--primary-700){% endif %}; margin-bottom:2px;">
                             第 {{ ev.period_label }} 節
                           </p>
@@ -102,6 +115,8 @@
                     {% endfor %}
                   {% endwith %}
                 {% endwith %}
+                {# Hidden via the .day-event ~ .day-empty rule when this day has classes. #}
+                <p class="day-empty" style="font-size:11.5px; color: var(--text-muted); margin:0; padding:2px 0;">無課程</p>
               </div>
               {% endwith %}
             {% endfor %}
@@ -213,6 +228,8 @@
           <a href="{% url 'planner:planner' %}" class="btn btn-secondary btn-sm justify-start"><span id="qa-cal"></span><span class="ml-1.5">編輯課表</span></a>
           <a href="{% url 'planner:compare' %}" class="btn btn-secondary btn-sm justify-start"><span id="qa-layers"></span><span class="ml-1.5">比較方案</span></a>
           <a href="{% url 'graduation:dashboard' %}" class="btn btn-secondary btn-sm justify-start"><span id="qa-cap"></span><span class="ml-1.5">畢業</span></a>
+          <a href="{% url 'planner:simulate' %}" class="btn btn-secondary btn-sm justify-start"><span id="qa-bolt"></span><span class="ml-1.5">選課模擬</span></a>
+          <a href="{% url 'planner:my-schedules' %}" class="btn btn-secondary btn-sm justify-start"><span id="qa-save"></span><span class="ml-1.5">我的方案</span></a>
         </div>
       </section>
 
@@ -306,6 +323,8 @@
       ['qa-cal', 'cal'],
       ['qa-layers', 'layers'],
       ['qa-cap', 'cap'],
+      ['qa-bolt', 'bolt'],
+      ['qa-save', 'save'],
     ];
     mapping.forEach(function (pair) {
       var node = document.getElementById(pair[0]);

@@ -14,6 +14,8 @@ Pin two fixes from ``fix/button-wiring``:
 """
 from __future__ import annotations
 
+import json
+
 import pytest
 from django.contrib.auth.models import User
 
@@ -34,29 +36,28 @@ def _seed_student_session(client) -> StudentRecord:
     return student
 
 
-def test_edit_view_undo_redo_buttons_are_disabled(client) -> None:
-    """UC-5 in-browser undo/redo isn't wired to a backing endpoint, so
-    the buttons should render as ``disabled`` rather than clickable
-    no-ops."""
+def test_edit_view_undo_redo_buttons_have_history_payload(client) -> None:
+    """UC-5 undo/redo now steps through the server-rebuilt memento
+    history client-side. The page must ship per-step course snapshots
+    plus a catalog slice, and the buttons must no longer carry the old
+    尚未開放 tooltips."""
     _seed_student_session(client)
     response = client.get("/planner/current/edit/")
     html = response.content.decode("utf-8")
 
     assert response.status_code == 200
-    # Disabled attribute should sit on the undo / redo buttons.
     assert "id=\"undo-btn\"" in html
     assert "id=\"redo-btn\"" in html
-    # Each button must declare ``disabled`` so the browser greys it out
-    # and ignores click events. The exact attribute placement varies,
-    # so check the disabled token is in the same chunk of HTML as each
-    # button id.
+    # The buttons' "not available" framing is gone — they now describe
+    # the history-stepping behaviour.
     undo_idx = html.find("id=\"undo-btn\"")
-    undo_chunk = html[max(0, undo_idx - 200):undo_idx + 200]
-    assert "disabled" in undo_chunk
-
-    redo_idx = html.find("id=\"redo-btn\"")
-    redo_chunk = html[max(0, redo_idx - 200):redo_idx + 200]
-    assert "disabled" in redo_chunk
+    undo_chunk = html[max(0, undo_idx - 300):undo_idx + 300]
+    assert "尚未開放" not in undo_chunk
+    assert "回到上一個歷史步驟" in html
+    # Stepper data contract for the inline script.
+    payload = json.loads(response.context["edit_payload"])
+    assert "courses_by_code" in payload
+    assert all("course_codes" in h for h in payload["history"])
 
 
 def test_future_planner_check_prereq_button_wired_client_side(

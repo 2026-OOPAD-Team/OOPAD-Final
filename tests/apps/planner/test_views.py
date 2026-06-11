@@ -99,6 +99,24 @@ def test_planner_view_with_student_returns_versions(client) -> None:
     assert response.context["version_count"] == 1
 
 
+def test_planner_view_does_not_autofill_candidate_pool(client) -> None:
+    """The candidate pool only holds user-added courses (?slot= deep
+    links from 批次加入 / 可行性頁). Recommendation belongs to UC-10's
+    空堂推薦 page — the removed default seeding surfaced whatever sorted
+    first by course code, which read as a broken recommender on the
+    real catalog."""
+    _seed_student_with_courses()
+    teacher = TeacherRecord.objects.first()
+    # An untaken elective exists, but must NOT appear as a candidate.
+    CourseRecord.objects.create(
+        code="GEAI1001", name="藝術與生活", credits=2, teacher=teacher,
+        category="ge", timeslots=[{"day": 3, "period": 5}], capacity=30,
+    )
+    response = client.get("/planner/")
+    payload = json.loads(response.context["planner_payload"])
+    assert payload["candidate_buckets"] == []
+
+
 def test_planner_view_seeds_candidates_from_query_string(client) -> None:
     _seed_student_with_courses()
     # Add a NEW course not yet enrolled, so it can be a real candidate.
@@ -136,17 +154,47 @@ def test_compare_view_with_no_student_returns_unavailable_payload(client) -> Non
     assert payload["plans"] == []
 
 
-def test_compare_view_synthesizes_demo_plans_when_no_saved_versions(client) -> None:
-    """A student with no saved TimetableVersionRecord rows still sees a
-    side-by-side comparison — the view synthesizes plan A/B/C from their
-    enrollment + electives so the page is never empty."""
+def test_compare_view_returns_empty_plans_when_no_saved_versions(client) -> None:
+    """A logged-in student with no saved TimetableVersionRecord rows gets
+    an honest empty payload: ``plans`` is empty while ``available`` stays
+    True so the React side renders an empty-state card. (Pre-fix the
+    view synthesized three 示意 demo plans from the enrollment plus an
+    elective pool so the page was never empty — Potemkin behavior.)"""
     _seed_student_with_courses()
     response = client.get("/planner/compare/")
     assert response.status_code == 200
     payload = json.loads(response.context["compare_payload"])
     assert payload["available"] is True
+    assert payload["plans"] == []
+    # No trace of the old synthesized demo plans anywhere in the page.
+    assert "示意方案" not in response.content.decode("utf-8")
+
+
+def test_compare_view_with_saved_versions_returns_real_plans(client) -> None:
+    """Saved TimetableVersionRecord rows become the compared plans, each
+    carrying the summary block the React CompareApp consumes."""
+    from apps.planner.models import TimetableVersionRecord
+
+    student = _seed_student_with_courses()
+    TimetableVersionRecord.objects.create(
+        student=student,
+        version_id="v1",
+        course_codes=["CSIE2110", "CSIE2120"],
+        is_active=True,
+    )
+    TimetableVersionRecord.objects.create(
+        student=student,
+        version_id="v2",
+        course_codes=["CSIE2110"],
+        is_active=False,
+    )
+    response = client.get("/planner/compare/")
+    assert response.status_code == 200
+    payload = json.loads(response.context["compare_payload"])
+    assert payload["available"] is True
     plans = payload["plans"]
-    assert len(plans) == 3
+    assert len(plans) == 2
+    assert {p["id"] for p in plans} == {"v1", "v2"}
     # Each plan has a summary block with the computed deltas the React
     # CompareApp consumes.
     for plan in plans:
@@ -159,6 +207,69 @@ def test_compare_view_synthesizes_demo_plans_when_no_saved_versions(client) -> N
     # Exactly one plan is flagged as the base for diff comparisons.
     bases = [p for p in plans if p["is_base"]]
     assert len(bases) == 1
+
+
+def test_compare_view_attaches_graduation_impact(client) -> None:
+    """UC-4 spec dimension (d): each compared plan carries 各身分別畢業缺額
+    plus a 延畢 risk flag, computed through SimpleGraduationTracker."""
+    from apps.graduation.models import (
+        GraduationRequirementRecord,
+        RequirementRuleRecord,
+        StudentCreditBucketRecord,
+        StudentIdentityRecord,
+    )
+    from apps.planner.models import TimetableVersionRecord
+
+    student = _seed_student_with_courses()
+    TimetableVersionRecord.objects.create(
+        student=student,
+        version_id="v1",
+        course_codes=["CSIE2110", "CSIE2120"],
+        is_active=True,
+    )
+    requirement = GraduationRequirementRecord.objects.create(
+        identity_type=GraduationRequirementRecord.IdentityType.MAJOR,
+        code="CSIE-MAJOR", name="資工主修", academic_year=113,
+        total_required_credits=9,
+    )
+    RequirementRuleRecord.objects.create(
+        requirement=requirement, name="系必修", code_prefix="CSIE", min_credits=9,
+    )
+    StudentIdentityRecord.objects.create(student=student, requirement=requirement)
+    StudentCreditBucketRecord.objects.create(
+        student=student, code_prefix="CSIE", earned_credits=3,
+    )
+
+    response = client.get("/planner/compare/")
+    payload = json.loads(response.context["compare_payload"])
+    assert payload["plans"]
+    for plan in payload["plans"]:
+        summary = plan["summary"]
+        assert summary["grad_available"] is True
+        assert "資工主修" in summary["deficits"]
+        assert "資工主修" in summary["deficit_delta"]
+        assert isinstance(summary["delay_risk"], bool)
+
+
+def test_compare_view_grad_impact_unavailable_without_identities(client) -> None:
+    """A student with no joined identities must degrade gracefully:
+    grad_available False, page still 200."""
+    from apps.planner.models import TimetableVersionRecord
+
+    student = _seed_student_with_courses()
+    TimetableVersionRecord.objects.create(
+        student=student,
+        version_id="v1",
+        course_codes=["CSIE2110", "CSIE2120"],
+        is_active=True,
+    )
+    response = client.get("/planner/compare/")
+    assert response.status_code == 200
+    payload = json.loads(response.context["compare_payload"])
+    assert payload["plans"]
+    for plan in payload["plans"]:
+        assert plan["summary"]["grad_available"] is False
+        assert plan["summary"]["deficits"] == {}
 
 
 # ---------------------------------------------------------------------------
@@ -181,7 +292,9 @@ def test_edit_view_shows_current_draft_when_no_persisted_versions(client) -> Non
     assert len(payload["history"]) == 1
     # The URL-supplied version_id stamps the snapshot.
     assert payload["active_version_id"] == "v2-current"
-    assert response.context["can_undo"] is True
+    # A 1-step history has nothing to undo to — the stepper needs at
+    # least two snapshots before Undo becomes meaningful.
+    assert response.context["can_undo"] is False
     assert response.context["can_redo"] is False
 
 
@@ -207,6 +320,10 @@ def test_edit_view_replays_persisted_versions(client, django_user_model) -> None
     assert payload["available"] is True
     assert len(payload["history"]) == 2
     assert response.context["can_undo"] is True
+    # Stepper contract: every history entry carries its full snapshot and
+    # the payload ships a catalog slice covering all referenced codes.
+    assert all("course_codes" in h for h in payload["history"])
+    assert "CSIE2110" in payload["courses_by_code"]
 
 
 def test_edit_view_with_no_student_returns_unavailable_payload(client) -> None:
@@ -221,19 +338,54 @@ def test_edit_view_with_no_student_returns_unavailable_payload(client) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_empty_slots_view_returns_recommendations(client) -> None:
-    _seed_student_with_courses()
-    teacher = TeacherRecord.objects.first()
-    # Course in an empty slot for the student (Wed period 5 is unused).
-    CourseRecord.objects.create(
-        code="MATH1010",
-        name="線性代數",
-        credits=3,
-        teacher=teacher,
-        category="required",
-        timeslots=[{"day": 3, "period": 5}],
-        capacity=40,
+def _join_structure_with_courses(student, courses: list[tuple[str, bool]]):
+    """Attach a 課程架構-style identity linking ``courses`` (code, required)."""
+    from apps.graduation.models import (
+        GraduationRequirementRecord,
+        RequirementCourseRecord,
+        RequirementRuleRecord,
+        StudentIdentityRecord,
     )
+    requirement = GraduationRequirementRecord.objects.create(
+        identity_type=GraduationRequirementRecord.IdentityType.MAJOR,
+        code="SU47-U1-115", name="資訊工程學系課程架構(115)",
+        academic_year=115, total_required_credits=128,
+    )
+    rule = RequirementRuleRecord.objects.create(
+        requirement=requirement, name="系必修課程",
+        code_prefix="CSU", min_credits=15,
+    )
+    StudentIdentityRecord.objects.create(student=student, requirement=requirement)
+    for code, is_required in courses:
+        RequirementCourseRecord.objects.create(
+            rule=rule,
+            course=CourseRecord.objects.get(code=code),
+            is_required=is_required,
+        )
+
+
+def test_empty_slots_view_recommends_from_identity_links_and_ge(client) -> None:
+    """UC-10 candidates come from the joined identities' 課程架構 links
+    (required gaps first) plus GE filler — not a full-catalog scan."""
+    student = _seed_student_with_courses()
+    teacher = TeacherRecord.objects.first()
+    # Identity-linked required course fitting a free slot (Wed 5).
+    CourseRecord.objects.create(
+        code="CSU0029", name="計算機結構", credits=3, teacher=teacher,
+        category="required", timeslots=[{"day": 3, "period": 5}], capacity=40,
+    )
+    # GE filler fitting a free slot.
+    CourseRecord.objects.create(
+        code="01UG003", name="西洋古典音樂", credits=2, teacher=teacher,
+        category="ge", timeslots=[{"day": 4, "period": 8}], capacity=60,
+    )
+    # Unlinked, non-GE course in a free slot — must NOT appear.
+    CourseRecord.objects.create(
+        code="MATH1010", name="線性代數", credits=3, teacher=teacher,
+        category="required", timeslots=[{"day": 3, "period": 6}], capacity=40,
+    )
+    _join_structure_with_courses(student, [("CSU0029", True)])
+
     response = client.get("/planner/empty-slots/")
     assert response.status_code == 200
     payload = json.loads(response.context["empty_slots_payload"])
@@ -243,7 +395,46 @@ def test_empty_slots_view_returns_recommendations(client) -> None:
     # which dropped UC-10 recommendations for the afternoon/evening.
     assert response.context["empty_slot_count"] == 72
     rec_codes = [r["code"] for r in response.context["recommendations"]]
-    assert "MATH1010" in rec_codes
+    # Identity required gap ranks before the GE filler.
+    assert rec_codes.index("CSU0029") < rec_codes.index("01UG003")
+    assert "MATH1010" not in rec_codes
+
+
+def test_empty_slots_view_excludes_half_conflicting_courses(client) -> None:
+    """A linked course with one meeting on an occupied period would
+    conflict with the schedule — it must not be recommended."""
+    student = _seed_student_with_courses()
+    teacher = TeacherRecord.objects.first()
+    # Mon 3 is occupied by 資料結構 (CSIE2110); Wed 5 is free. One
+    # meeting clashes → the whole course is out.
+    CourseRecord.objects.create(
+        code="CSU0033", name="作業系統", credits=3, teacher=teacher,
+        category="required",
+        timeslots=[{"day": 1, "period": 3}, {"day": 3, "period": 5}],
+        capacity=40,
+    )
+    _join_structure_with_courses(student, [("CSU0033", True)])
+    response = client.get("/planner/empty-slots/")
+    rec_codes = [r["code"] for r in response.context["recommendations"]]
+    assert "CSU0033" not in rec_codes
+
+
+def test_empty_slots_view_excludes_taken_courses(client) -> None:
+    from apps.core.models import StudentCourseEnrollmentRecord
+
+    student = _seed_student_with_courses()
+    teacher = TeacherRecord.objects.first()
+    ge = CourseRecord.objects.create(
+        code="01UG004", name="音樂鑑賞", credits=2, teacher=teacher,
+        category="ge", timeslots=[{"day": 2, "period": 8}], capacity=60,
+    )
+    StudentCourseEnrollmentRecord.objects.create(
+        student=student, course=ge, semester="113-2",
+        status=StudentCourseEnrollmentRecord.Status.COMPLETED,
+    )
+    response = client.get("/planner/empty-slots/")
+    rec_codes = [r["code"] for r in response.context["recommendations"]]
+    assert "01UG004" not in rec_codes
 
 
 def test_empty_slots_view_with_no_student_returns_unavailable_payload(client) -> None:
@@ -286,18 +477,19 @@ def test_empty_slots_recommendations_carry_reason_string(client) -> None:
     user can tell whether the card is a graduation lever, a sweet
     elective, or just an empty-slot fit. Required courses get the
     "主修必修" tag; high-A+ electives get the "歷史 A+ 率高" tag."""
-    _seed_student_with_courses()
+    student = _seed_student_with_courses()
     teacher = TeacherRecord.objects.first()
-    # Course in an empty slot AND tagged required → expect "主修必修".
+    # Identity-linked required course in an empty slot → expect "主修必修".
     CourseRecord.objects.create(
-        code="MATH1010",
-        name="線性代數",
+        code="CSU0029",
+        name="計算機結構",
         credits=3,
         teacher=teacher,
         category="required",
         timeslots=[{"day": 3, "period": 5}],
         capacity=40,
     )
+    _join_structure_with_courses(student, [("CSU0029", True)])
 
     response = client.get("/planner/empty-slots/")
     assert response.status_code == 200

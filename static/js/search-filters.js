@@ -66,46 +66,35 @@
     updateSlotCount(count);
   }
 
-  function reloadWithParam(key, value) {
-    var url = new URL(window.location.href);
-    var current = url.searchParams.get(key);
-    if (value === null) {
-      url.searchParams.delete(key);
-    } else if (current === String(value)) {
-      url.searchParams.delete(key);
-    } else {
-      url.searchParams.set(key, value);
+  function applyLiveFormState(url) {
+    // Chip / sort navigation rebuilds the URL from window.location, but
+    // the keyword box and the dragged grid cells only reach the server
+    // on form submit — without this merge a chip toggle would silently
+    // drop whatever the user typed or dragged since the last load.
+    // ``searchParams.set`` both URL-encodes and replaces any existing
+    // value, so no duplicate params are produced.
+    var qInput = document.getElementById('search-q-input');
+    if (qInput) {
+      var q = qInput.value.trim();
+      if (q) {
+        url.searchParams.set('q', q);
+      } else {
+        url.searchParams.delete('q');
+      }
     }
-    // Always reset the paginator when filters change so the user lands
-    // on page 1 of the new result set, not an empty out-of-range page.
-    url.searchParams.delete('page');
-    window.location.href = url.toString();
+    var slotsInput = getInputElement('selected_slots_input');
+    if (slotsInput) {
+      if (slotsInput.value) {
+        url.searchParams.set('selected_slots', slotsInput.value);
+      } else {
+        url.searchParams.delete('selected_slots');
+      }
+    }
   }
 
-  function wireChipClicks() {
-    document.querySelectorAll('.chip[data-filter-type]').forEach(function (chip) {
-      chip.style.cursor = 'pointer';
-      chip.addEventListener('click', function () {
-        var type = chip.dataset.filterType;
-        var value = chip.dataset.filterValue;
-        if (!type) return;
-        // 'rating' / 'aplus' / 'workload' all map to a single hidden
-        // input each — toggle ?<type>=<value> as the contract.
-        var paramKey = ({
-          rating: 'min_rating',
-          aplus: 'min_a_plus_pct',
-          workload: 'max_workload',
-        })[type] || type;
-        reloadWithParam(paramKey, value);
-      });
-      chip.addEventListener('keydown', function (e) {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          chip.click();
-        }
-      });
-    });
-  }
+  // The old chip-row wiring (wireChipClicks / reloadWithParam) is gone:
+  // the filter row is now real <select name=...> elements that submit
+  // the GET form natively on change.
 
   function wireSortDropdown() {
     var toggle = document.getElementById('sort-toggle');
@@ -117,6 +106,12 @@
       var hidden = menu.classList.contains('hidden');
       menu.classList.toggle('hidden');
       toggle.setAttribute('aria-expanded', hidden ? 'true' : 'false');
+      if (hidden) {
+        // Just opened — move focus into the listbox so keyboard users
+        // can Tab/Enter through the options.
+        var first = menu.querySelector('[data-sort-value]');
+        if (first) first.focus();
+      }
     });
 
     menu.querySelectorAll('[data-sort-value]').forEach(function (opt) {
@@ -126,8 +121,15 @@
         if (!value) return;
         var url = new URL(window.location.href);
         url.searchParams.set('sort', value);
+        applyLiveFormState(url);
         url.searchParams.delete('page');
         window.location.href = url.toString();
+      });
+      opt.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          opt.click();
+        }
       });
     });
 
@@ -138,6 +140,15 @@
           e.target !== toggle) {
         menu.classList.add('hidden');
         toggle.setAttribute('aria-expanded', 'false');
+      }
+    });
+
+    // Escape closes the menu and returns focus to the toggle.
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && !menu.classList.contains('hidden')) {
+        menu.classList.add('hidden');
+        toggle.setAttribute('aria-expanded', 'false');
+        toggle.focus();
       }
     });
   }
@@ -164,7 +175,6 @@
     if (initial && initial.value) {
       updateSlotCount(initial.value.split(',').filter(Boolean).length);
     }
-    wireChipClicks();
     wireSortDropdown();
     wireClearGrid(opts.grid);
   }

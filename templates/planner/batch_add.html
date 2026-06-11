@@ -3,17 +3,42 @@
 {% block title %}批次加入候選池 · NTNU CourseHub{% endblock %}
 {% block extra_head %}
 <style>
-  .course-row { display: grid; grid-template-columns: 100px 1fr 200px 70px 90px 80px; gap: 12px; align-items: center; padding: 12px; border-top: 1px solid var(--border); font-size: 13.5px; }
+  .batch-head { display: grid; grid-template-columns: 100px 1fr 200px 70px 90px 80px 184px; gap: 12px; padding: 10px 12px; background: var(--bg-subtle); font-size: 11px; color: var(--text-muted); letter-spacing: .04em; font-weight: 600; }
+  .course-row { display: grid; grid-template-columns: 100px 1fr 200px 70px 90px 80px 184px; gap: 12px; align-items: center; padding: 12px; border-top: 1px solid var(--border); font-size: 13.5px; }
   .course-row:hover { background: var(--bg-hover); }
   .course-row[data-conflict="true"] { background: var(--danger-50); }
   [data-theme="dark"] .course-row[data-conflict="true"] { background: rgba(194,65,12,.12); }
+  @media (max-width: 767px) {
+    /* Card-ish two-row layout on phones: the 7-column grid needs
+       1000px+ of width and forced horizontal panning. Line 1 = name +
+       teacher, line 2 = slot / credits / category / enrolled meta,
+       line 3 = full-width touch-friendly action buttons. */
+    .batch-head { display: none; }
+    /* min-width: 0 overrides mobile.css's generic wide-row rule
+       (.course-row { min-width: 720px }) that would otherwise force
+       horizontal panning; same specificity, but this sheet loads later. */
+    .course-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 12px 14px; min-width: 0; }
+    .course-row .course-code { display: none; }
+    .course-row .course-main { flex: 1 1 100%; }
+    .course-row .course-slot,
+    .course-row .course-credits,
+    .course-row .course-cat,
+    .course-row .course-enrolled { flex: 0 0 auto; text-align: left; }
+    /* The desktop column header gives the bare number its meaning;
+       on the phone meta line we suffix the unit instead. */
+    .course-row .course-credits::after { content: " 學分"; font-weight: 400; color: var(--text-muted); }
+    .course-row .course-actions { flex: 1 1 100%; text-align: left; margin-top: 4px; }
+    .course-row .course-actions .course-actions-inner { display: flex; width: 100%; gap: 8px; }
+    .course-row .course-actions form,
+    .course-row .course-actions .btn { flex: 1 1 0; }
+    .course-row .course-actions .btn { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; }
+  }
 </style>
 {% endblock %}
 {% block content %}
 <div class="max-w-[1280px] mx-auto px-6 py-6">
   <div class="flex items-baseline justify-between mb-1">
     <h1 class="text-[24px] font-bold tracking-tight">批次加入候選池</h1>
-    <span class="text-xs" style="color: var(--text-muted); font-family: var(--font-mono);">UC-1 支援</span>
   </div>
   <p class="text-sm mb-5" style="color: var(--text-muted)">瀏覽未加入的課程，與目前課表衝堂的會被標示。</p>
 
@@ -25,6 +50,31 @@
     </div>
   {% else %}
 
+  {% if request.GET.enrolled %}
+    <div class="app-card p-3 mb-3" style="background: var(--success-50); border-color: var(--success-500);">
+      <p class="text-[13px]" style="color: var(--success-700)">已將 {{ request.GET.enrolled }} 加入本學期已選課程，可至「我的課表」查看。</p>
+    </div>
+  {% endif %}
+  {% if request.GET.enroll_error %}
+    <div class="app-card p-3 mb-3" style="background: var(--danger-50, #fef2f2); border-color: var(--danger-500);">
+      <p class="text-[13px]" style="color: var(--danger-700)">{{ request.GET.enroll_error }}</p>
+    </div>
+  {% endif %}
+  {% if request.GET.candidate_added %}
+    <div class="app-card p-3 mb-3" style="background: var(--success-50); border-color: var(--success-500);">
+      <p class="text-[13px]" style="color: var(--success-700)">已將 {{ request.GET.candidate_added }} 加入候選池，可至 <a href="{% url 'planner:planner' %}" style="color: var(--primary-700)">我的課表</a> 查看。</p>
+    </div>
+  {% endif %}
+  {% if request.GET.candidate_error %}
+    <div class="app-card p-3 mb-3" style="background: var(--danger-50, #fef2f2); border-color: var(--danger-500);">
+      <p class="text-[13px]" style="color: var(--danger-700)">{{ request.GET.candidate_error }}</p>
+    </div>
+  {% endif %}
+
+  <form method="get" action="{% url 'planner:batch-add' %}" class="mb-3">
+    {% include "components/_course_filters.html" %}
+  </form>
+
   <div class="flex items-center gap-2 mb-3 px-1">
     <span class="text-xs" style="color: var(--text-muted)">
       顯示 {{ total_count }} 門可加入課程
@@ -33,26 +83,54 @@
   </div>
 
   <div class="app-card overflow-hidden" style="padding: 0;">
-    <div style="display: grid; grid-template-columns: 100px 1fr 200px 70px 90px 80px; gap: 12px; padding: 10px 12px; background: var(--bg-subtle); font-size: 11px; color: var(--text-muted); letter-spacing: .04em; font-weight: 600;">
+    <div class="batch-head">
       <div>課號</div>
       <div>課名 · 教師</div>
       <div>時段</div>
       <div class="text-right">學分</div>
       <div class="text-right">類別</div>
       <div class="text-right">人數</div>
+      <div class="text-right">加入</div>
     </div>
-    {% for row in rows %}
+    {% for row in page_obj %}
       <div class="course-row" data-conflict="{{ row.is_conflict|yesno:'true,false' }}">
-        <span class="text-xs font-mono" style="color: var(--text-muted)">{{ row.code }}</span>
-        <div>
-          <a href="{% url 'reviews:detail' course_code=row.code %}" class="font-medium hover:underline">{{ row.name }}</a>
+<span class="course-code text-xs font-mono" style="color: var(--text-muted)">{{ row.code }}</span>
+        <div class="course-main">
+          <a href="{% url 'reviews:detail' course_code=row.code %}" class="u-clamp-2 font-medium hover:underline" title="{% if row.annotation %}{{ row.annotation }}{% else %}{{ row.name }}{% endif %}">{{ row.name }}</a>
           <span style="color: var(--text-soft); margin-left: 6px;">{{ row.teacher }}</span>
           {% if row.is_conflict %}<span class="badge badge-conflict ml-2">衝堂</span>{% endif %}
         </div>
-        <span class="text-xs" style="color: var(--text-muted)">{{ row.slot_label }}</span>
-        <span class="text-right font-medium" style="font-variant-numeric: tabular-nums">{{ row.credits }}</span>
-        <span class="text-right text-xs"><span class="badge">{{ row.category }}</span></span>
-        <span class="text-right text-xs" style="color: var(--text-soft); font-variant-numeric: tabular-nums">{{ row.enrolled }}/{{ row.capacity }}</span>
+        <span class="course-slot text-xs" style="color: var(--text-muted)">{{ row.slot_label }}</span>
+        <span class="course-credits text-right font-medium" style="font-variant-numeric: tabular-nums">{{ row.credits }}</span>
+        <span class="course-cat text-right text-xs"><span class="badge">{{ row.category }}</span></span>
+        <span class="course-enrolled text-right text-xs" style="color: var(--text-soft); font-variant-numeric: tabular-nums">{{ row.enrolled }}/{{ row.capacity }}</span>
+        <span class="course-actions text-right">
+          <span class="course-actions-inner inline-flex items-center gap-1.5">
+            {% comment %}直接選課 stays hidden on a conflict (the enroll
+            endpoint would 409 anyway), but 加入候選 is always available —
+            the candidate pool exists to compare arrangements, including
+            ones that swap out the conflicting enrolled course.{% endcomment %}
+            {% if not row.is_conflict %}
+              <form method="post" action="{% url 'planner:enroll' %}" class="inline m-0">
+                {% csrf_token %}
+                <input type="hidden" name="course_code" value="{{ row.code }}">
+                <input type="hidden" name="next" value="{% url 'planner:batch-add' %}{% if next_query %}?{{ next_query }}{% endif %}">
+                <button type="submit" class="btn btn-primary btn-sm">直接選課</button>
+              </form>
+            {% endif %}
+            {% comment %}加入候選 persists into CandidatePoolRecord and
+            302s back to this exact page (next carries ?page=N like the
+            直接選課 form above) — the old ?slot=g1: deep link navigated
+            away to /planner/ and the pool was lost if the redirect
+            chain was abandoned.{% endcomment %}
+            <form method="post" action="{% url 'planner:candidate-add' %}" class="inline m-0">
+              {% csrf_token %}
+              <input type="hidden" name="course_code" value="{{ row.code }}">
+              <input type="hidden" name="next" value="{% url 'planner:batch-add' %}{% if next_query %}?{{ next_query }}{% endif %}">
+              <button type="submit" class="btn btn-secondary btn-sm" title="加入候選池，用於排列組合比較">加入候選</button>
+            </form>
+          </span>
+        </span>
       </div>
     {% empty %}
       <div class="p-6 text-center">
@@ -60,6 +138,18 @@
       </div>
     {% endfor %}
   </div>
+
+  {% if page_obj.paginator.num_pages > 1 %}
+    <div class="flex items-center justify-center gap-3 mt-4">
+      {% if page_obj.has_previous %}
+        <a href="?{% if page_querystring %}{{ page_querystring }}&amp;{% endif %}page={{ page_obj.previous_page_number }}" class="btn btn-secondary btn-sm">上一頁</a>
+      {% endif %}
+      <span class="text-xs" style="color: var(--text-muted); font-variant-numeric: tabular-nums">第 {{ page_obj.number }} / {{ page_obj.paginator.num_pages }} 頁</span>
+      {% if page_obj.has_next %}
+        <a href="?{% if page_querystring %}{{ page_querystring }}&amp;{% endif %}page={{ page_obj.next_page_number }}" class="btn btn-secondary btn-sm">下一頁</a>
+      {% endif %}
+    </div>
+  {% endif %}
 
   {% endif %}
 </div>

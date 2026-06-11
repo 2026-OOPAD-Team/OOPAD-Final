@@ -8,9 +8,11 @@ can't silently regress:
    killed every other script tag on the page (radar chart, grade chart,
    petition modal).
 
-2. The "加入候選" button must deep-link into PlannerView via the existing
-   ``?slot=g1:<code>`` query-string contract instead of being a no-op
-   ``<button>`` with no handler.
+2. The "加入候選" button must POST to ``planner:candidate-add`` so the
+   course is persisted into the candidate pool — the same pattern every
+   other 加入候選 entry point uses — instead of being a no-op
+   ``<button>`` with no handler or the legacy ``?slot=g1:<code>``
+   deep link.
 
 3. The "我要評分" link must point at the per-course write URL so the
    ``course_code`` is pre-filled when the student lands on the form.
@@ -54,15 +56,20 @@ def test_course_detail_does_not_reference_dead_mock_global(client) -> None:
     assert "MOCK.reviews" not in html
 
 
-def test_add_to_candidate_button_links_to_planner_with_slot_query(client) -> None:
+def test_add_to_candidate_button_posts_to_candidate_add(client) -> None:
     course = _seed_course()
     response = client.get(f"/reviews/{course.code}/")
     html = response.content.decode("utf-8")
 
-    # PlannerView consumes ``?slot=<bucket>:<code>`` to seed the candidate
-    # pool — see ``PlannerView.get_context_data`` ``slot_request_pairs``.
-    # The 加入候選 affordance must point at that URL contract.
-    assert f"/planner/?slot=g1:{course.code}" in html
+    # 加入候選 POSTs to CandidateAddView, which persists the course into
+    # CandidatePoolRecord and 302s back to ``next``. The legacy
+    # ``?slot=g1:<code>`` deep link into PlannerView is retired.
+    assert 'action="/planner/candidates/add/"' in html
+    assert (
+        f'<input type="hidden" name="course_code" value="{course.code}">'
+        in html
+    )
+    assert f"/planner/?slot=g1:{course.code}" not in html
     assert "加入候選" in html
 
 

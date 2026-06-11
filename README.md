@@ -12,7 +12,7 @@ CSC0005 OOAD 期末專案。Web Application、5 人團隊、20 個 Use Cases、D
 | Django + Domain 骨架 | 完成（tag `v0.1.0-foundation`）|
 | 跨群介面契約測試 | 完成（`tests/contracts/`，3 contracts kept）|
 | 前端 Templates porting | 完成（32 桌機高保真 + 28 mobile + 6 共用元件 + 0 stub）|
-| 輔助頁（auth / onboarding / notifications）| 完成（`/login/`、`/onboarding/`、`/notifications/`）|
+| 輔助頁（auth / notifications）| 完成（`/login/`、`/notifications/`）；`/onboarding/` 為設計頁（未開放） |
 | 各群 UC 實作 | 待組員填空 |
 
 ## 結構

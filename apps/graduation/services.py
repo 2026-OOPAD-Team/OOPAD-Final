@@ -1,3 +1,4 @@
+from apps.core import semester as current_semester
 from apps.core.models import StudentCourseEnrollmentRecord, StudentRecord
 from apps.graduation.models import (
     CourseOfferingRecord,
@@ -86,6 +87,35 @@ def load_student_taken_credits(student: StudentRecord) -> dict[str, int]:
     }
 
 
+def load_student_bucket_overrides(student: StudentRecord) -> dict[str, str]:
+    """課程 → 學分桶 prefix overrides from the student's identity rules.
+
+    Real 課程架構 imports link each course to a specific rule. A linked
+    course must accrue into THAT rule's bucket — longest-prefix matching
+    alone misfiles CSU-coded electives (e.g. 作業系統 CSU0033, linked to
+    the CSC-prefixed 系選修 rule) into the 系必修 bucket. Required links
+    win when a course is linked to several rules.
+    """
+    if not student.pk:
+        return {}
+    links = (
+        RequirementCourseRecord.objects
+        .filter(rule__requirement__student_identities__student=student)
+        .select_related("rule", "course")
+        .order_by("course__code")
+    )
+    overrides: dict[str, str] = {}
+    required_codes: set[str] = set()
+    for link in links:
+        code = link.course.code
+        if link.is_required:
+            overrides[code] = link.rule.code_prefix
+            required_codes.add(code)
+        elif code not in required_codes:
+            overrides[code] = link.rule.code_prefix
+    return overrides
+
+
 def required_course_codes_for_student(student: StudentRecord) -> frozenset[str]:
     """Course codes that are *required* by any identity the student holds.
 
@@ -148,11 +178,21 @@ def build_graduation_plan(
         .filter(student=student, status=StudentCourseEnrollmentRecord.Status.COMPLETED)
         .values_list("course__code", flat=True)
     )
+    # ENROLLED rows (this term's courses, currently being taken) count
+    # as scheduled work for feasibility, exactly like PLANNED rows —
+    # otherwise a required course the student is sitting in right now
+    # gets flagged 尚未排入 as a risk.
     planned_course_semesters = {
         record.course.code: record.semester
         for record in (
             StudentCourseEnrollmentRecord.objects
-            .filter(student=student, status=StudentCourseEnrollmentRecord.Status.PLANNED)
+            .filter(
+                student=student,
+                status__in=[
+                    StudentCourseEnrollmentRecord.Status.PLANNED,
+                    StudentCourseEnrollmentRecord.Status.ENROLLED,
+                ],
+            )
             .select_related("course")
         )
     }
@@ -300,3 +340,312 @@ def recommend_programs_for_student(
         completed_course_codes=completed_course_codes,
         planned_course_codes=planned_course_codes,
     )
+
+
+# ---------------------------------------------------------------------------
+# Target-semester math shared by UC-7 feasibility and UC-4 compare
+# ---------------------------------------------------------------------------
+
+# Tab definitions for a "typical" 4-year track. Each entry is
+# (grade_year, term, label_prefix) where label_prefix is the Chinese
+# academic-class label. Grade 5 means the term sits one year past the
+# senior year, i.e. delayed graduation.
+FEASIBILITY_TAB_DEFS: tuple[tuple[int, int, str], ...] = (
+    (3, 2, "大三下"),
+    (4, 1, "大四上"),
+    (4, 2, "大四下"),
+    (5, 1, "延畢一學期"),
+)
+
+
+def _format_semester(year: int, term: int) -> str:
+    return f"{year}-{term}"
+
+
+def compute_feasibility_tabs(
+    grade: int,
+    current_semester: tuple[int, int] = current_semester.TUPLE,
+) -> list[dict]:
+    """Derive target-semester tabs from student grade + current term.
+
+    Given the student is currently in grade ``G`` during academic year
+    ``Y`` term ``T``, term ``(g, t)`` of a 4-year track corresponds to
+    semester ``(Y - G + g, t)``.
+    """
+    current_year, current_term = current_semester
+    safe_grade = max(1, grade)
+    tabs: list[dict] = []
+    for tab_grade, term, label_prefix in FEASIBILITY_TAB_DEFS:
+        year = current_year - safe_grade + tab_grade
+        semester = _format_semester(year, term)
+        is_past = (year, term) < (current_year, current_term)
+        is_current = (year, term) == (current_year, current_term)
+        tabs.append({
+            "semester": semester,
+            "label": f"{label_prefix} ({semester})",
+            "label_short": label_prefix,
+            "is_past": is_past,
+            "is_current": is_current,
+        })
+    return tabs
+
+
+def default_target_semester(grade: int) -> str:
+    """Pick the first non-past tab as the default graduation target."""
+    tabs = compute_feasibility_tabs(grade)
+    for tab in tabs:
+        if not tab["is_past"]:
+            return tab["semester"]
+    return tabs[-1]["semester"]
+
+
+def semesters_until(
+    target_semester: str,
+    current: tuple[int, int] = current_semester.TUPLE,
+) -> int:
+    """Regular semesters from the current term to ``target_semester``."""
+    ty, tt = semester_key(target_semester)
+    cy, ct = current
+    return max(0, (ty - cy) * 2 + (tt - ct))
+
+
+def sync_credit_buckets_from_completions(student: StudentRecord) -> None:
+    """Recompute ``StudentCreditBucketRecord`` from COMPLETED enrollments.
+
+    The graduation tracker reads earned credits from the bucket table,
+    so manual edits on the 修課紀錄 page must flow through here or the
+    dashboard would keep showing stale numbers. Buckets follow the
+    ``code_prefix`` values of the student's joined identity rules with
+    longest-prefix matching — the same bucketing the tracker itself
+    applies to hypothetical versions.
+    """
+    from domain.graduation.tracker import (
+        _find_bucket_prefix,
+        _gather_rule_prefixes,
+    )
+
+    if not student.pk:
+        return
+    prefixes: set[str] = set()
+    for identity in load_student_identities(student):
+        prefixes |= _gather_rule_prefixes(identity.get_rules())
+    overrides = load_student_bucket_overrides(student)
+
+    totals: dict[str, int] = {}
+    completed = (
+        StudentCourseEnrollmentRecord.objects
+        .filter(
+            student=student,
+            status=StudentCourseEnrollmentRecord.Status.COMPLETED,
+        )
+        .select_related("course")
+    )
+    for enrollment in completed:
+        bucket = overrides.get(enrollment.course.code) or _find_bucket_prefix(
+            enrollment.course.code, prefixes,
+        )
+        if bucket is None:
+            continue
+        credits = (
+            enrollment.credits_earned
+            if enrollment.credits_earned is not None
+            else enrollment.course.credits
+        )
+        totals[bucket] = totals.get(bucket, 0) + credits
+
+    StudentCreditBucketRecord.objects.filter(student=student).delete()
+    StudentCreditBucketRecord.objects.bulk_create([
+        StudentCreditBucketRecord(
+            student=student, code_prefix=prefix, earned_credits=earned,
+        )
+        for prefix, earned in sorted(totals.items())
+    ])
+
+
+def import_structure_entry(
+    parsed: dict,
+    *,
+    dept_code: str,
+    sst: str = "U1",
+    year: int,
+    cssgno: str = "",
+    common_prefix: str = "01UG",
+) -> dict:
+    """Import one parsed 課程架構表 into the graduation rule tables.
+
+    ``parsed`` is ``tools.scrapers.course_structure.parse_structure_pdf``
+    output (live or from the committed JSON dump). Shared by the
+    ``import_course_structure`` command and ``seed_data`` so neither
+    needs pdfplumber at run time.
+
+    Returns a summary dict: ``{"code", "name", "created", "rules":
+    [(name, prefix, min, course_count)], "linked", "missing",
+    "skipped_free"}``. Raises ``ValueError`` when the structure has no
+    usable 系必修 section (some units publish atypical layouts).
+    """
+    from apps.core.models import CourseRecord
+
+    sst_identity = {
+        "U1": GraduationRequirementRecord.IdentityType.MAJOR,
+        "U2": GraduationRequirementRecord.IdentityType.DOUBLE_MAJOR,
+        "U3": GraduationRequirementRecord.IdentityType.MINOR,
+    }
+    sst_label = {"U2": "雙主修", "U3": "輔系"}
+
+    # Sections are picked BY NAME because the layouts differ: U1 tables
+    # run 校共同必修/系必修/系選修/自由選修, while 雙主修(U2)/輔系(U3)
+    # tables are a two-section 必修課程/選修課程 shape.
+    section_list = parsed["sections"]
+    required_section = next(
+        (
+            s for s in section_list
+            if "必修" in s["name"] and "共同" not in s["name"]
+            and "自由" not in s["name"] and s["courses"]
+        ),
+        None,
+    )
+    if required_section is None:
+        raise ValueError("必修 section missing or empty")
+    elective_section = next(
+        (
+            s for s in section_list
+            if "選修" in s["name"] and "必修" not in s["name"]
+            and "自由" not in s["name"] and s is not required_section
+            and s["courses"]
+        ),
+        None,
+    )
+    common_section = next(
+        (s for s in section_list if "共同必修" in s["name"]), None,
+    )
+    free_section = next(
+        (s for s in section_list if "自由選修" in s["name"]), None,
+    )
+
+    def letter_prefix(code: str) -> str:
+        letters = []
+        for ch in code:
+            if ch.isalpha():
+                letters.append(ch)
+            else:
+                break
+        return "".join(letters)
+
+    from collections import Counter
+
+    # Dominant letter prefix — mixed-prefix departments (教育系 etc.)
+    # have no common prefix, so the most frequent one keys the bucket.
+    # Linked courses accrue by link overrides regardless, so the prefix
+    # only routes UNLINKED courses and keys the bucket.
+    required_prefix_counts = Counter(
+        letter_prefix(c["code"]) for c in required_section["courses"]
+    )
+    required_prefix_counts.pop("", None)
+    if not required_prefix_counts:
+        raise ValueError("could not derive a 必修 code prefix")
+    required_prefix = required_prefix_counts.most_common(1)[0][0]
+
+    # Division-scoped structures get a cssgno-qualified code and the
+    # 組別 name in the display label so e.g. 衛教系's two 學群 stay apart.
+    code = f"{dept_code}-{sst}-{year}"
+    if cssgno:
+        code = f"{code}-{cssgno[:8]}"
+    division = parsed.get("division_name", "")
+    division_label = f"（{division}）" if division else ""
+    requirement, created = GraduationRequirementRecord.objects.update_or_create(
+        code=code,
+        defaults={
+            "identity_type": sst_identity.get(
+                sst, GraduationRequirementRecord.IdentityType.MAJOR,
+            ),
+            "name": (
+                f"{parsed['department_name']}{sst_label.get(sst, '')}"
+                f"課程架構({year}){division_label}"
+            )[:64],
+            "academic_year": parsed["applicable_year"] or year,
+            "total_required_credits": int(
+                parsed["graduation_min_credits"] or 0,
+            ),
+        },
+    )
+
+    rule_plan: list[tuple[str, str, float, list[dict], bool]] = [
+        (
+            required_section["name"], required_prefix,
+            required_section["min_credits"],
+            required_section["courses"], True,
+        ),
+    ]
+    if elective_section is not None:
+        elective_counts = Counter(
+            letter_prefix(c["code"]) for c in elective_section["courses"]
+        )
+        elective_counts.pop(required_prefix, None)
+        elective_counts.pop("", None)
+        if elective_counts:
+            elective_prefix = elective_counts.most_common(1)[0][0]
+        else:
+            # Every elective shares the required prefix. Use a synthetic
+            # bucket key (the '#' can never prefix-match a course code):
+            # linked courses route into it via the link overrides, and
+            # the two rules keep separate buckets instead of double
+            # counting.
+            elective_prefix = f"{required_prefix}#E"
+        rule_plan.append((
+            elective_section["name"], elective_prefix,
+            elective_section["min_credits"],
+            elective_section["courses"], False,
+        ))
+    if common_section is not None:
+        rule_plan.append((
+            common_section["name"], common_prefix,
+            common_section["min_credits"], [], False,
+        ))
+
+    (
+        RequirementRuleRecord.objects
+        .filter(requirement=requirement)
+        .exclude(name__in=[name for name, *_ in rule_plan])
+        .delete()
+    )
+
+    linked = 0
+    missing: list[str] = []
+    for name, prefix, min_credits, courses, is_required in rule_plan:
+        rule, _ = RequirementRuleRecord.objects.update_or_create(
+            requirement=requirement,
+            name=name,
+            defaults={
+                "code_prefix": prefix,
+                "min_credits": int(min_credits),
+            },
+        )
+        for course_data in courses:
+            course = CourseRecord.objects.filter(
+                code=course_data["code"],
+            ).first()
+            if course is None:
+                missing.append(course_data["code"])
+                continue
+            RequirementCourseRecord.objects.update_or_create(
+                rule=rule,
+                course=course,
+                defaults={"is_required": is_required},
+            )
+            linked += 1
+
+    return {
+        "code": requirement.code,
+        "name": requirement.name,
+        "created": created,
+        "rules": [
+            (name, prefix, min_credits, len(courses))
+            for name, prefix, min_credits, courses, _req in rule_plan
+        ],
+        "linked": linked,
+        "missing": sorted(set(missing)),
+        "skipped_free": (
+            f"{free_section['name']} {free_section['min_credits']} 學分"
+            if free_section is not None else ""
+        ),
+    }

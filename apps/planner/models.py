@@ -71,3 +71,32 @@ class FuturePlanRecord(models.Model):
 
     def __str__(self) -> str:
         return f"FuturePlan({self.student.student_id})"
+
+
+class CandidatePoolRecord(models.Model):
+    """UC-3 persisted candidate pool.
+
+    One row per student; the pool itself lives as JSON because it is a
+    small ordered list of (bucket, course code) pairs and we never query
+    inside it. Updated atomically on every add / remove.
+
+    Before this record existed the pool lived only in ``?slot=`` query
+    params parsed by ``PlannerView`` — navigating away dropped the whole
+    pool. The candidate-add / candidate-remove endpoints write here, and
+    ``PlannerView`` merges these entries with any ``?slot=`` deep-link
+    pairs on render.
+    """
+
+    student = models.OneToOneField(
+        StudentRecord,
+        on_delete=models.CASCADE,
+        related_name="candidate_pool",
+    )
+    entries = models.JSONField(default=list, blank=True)
+    # entries shape: [{"bucket": "g1", "code": "CSU0018"}, ...] — an
+    # ordered, (bucket, code)-deduplicated list matching the
+    # ``candidate_buckets`` payload the React planner consumes.
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self) -> str:
+        return f"CandidatePool({self.student.student_id})"

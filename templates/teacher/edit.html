@@ -13,6 +13,32 @@
   .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px;}
   .save-bar { position: sticky; bottom: 0; background: var(--bg-elevated); border-top: 1px solid var(--border); padding: 12px 24px; display: flex; align-items: center; gap: 12px; z-index: 10;}
   .teacher-banner { background: linear-gradient(90deg, var(--accent-50), var(--bg-elevated)); border: 1px solid rgba(217,144,30,.3); padding: 10px 16px; border-radius: var(--radius); font-size: 12.5px;}
+  /* Timeslot-grid hint: mouse wording by default, touch wording on
+     coarse-pointer devices where right-click is unavailable. */
+  .hint-touch { display: none; }
+  @media (hover: none) and (pointer: coarse) {
+    .hint-mouse { display: none; }
+    .hint-touch { display: inline; }
+  }
+  /* Phone layout: the site renders a fixed 65px bottom tabbar, so lift
+     the sticky save bar above it with a small visible gap, and let the
+     tab row scroll sideways instead of crushing the labels. */
+  @media (max-width: 767px) {
+    .save-bar {
+      bottom: calc(65px + 8px + env(safe-area-inset-bottom));
+    }
+    .edit-tabs {
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      flex-wrap: nowrap;
+      scrollbar-width: none;
+    }
+    .edit-tabs::-webkit-scrollbar { display: none; }
+    .edit-tabs button {
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
+  }
 </style>
 {% endblock %}
 {% block content %}
@@ -27,24 +53,44 @@
     />
     <div class="teacher-banner mb-3">🎓 <strong>教師端</strong> · 你正在編輯由你開設的課程；學生看到的版本將同步更新。</div>
 
+    {% if form_error %}
+      <div class="mb-3 p-3 rounded" role="alert" style="border: 1px solid var(--danger-500); background: var(--danger-50); color: var(--danger-700); font-size: 13px;">
+        {{ form_error }}
+      </div>
+    {% endif %}
+    {% if request.GET.numeric_kept %}
+      <div class="mb-3 p-3 rounded" role="alert" style="border: 1px solid rgba(217,144,30,.5); background: var(--accent-50); color: var(--accent-700); font-size: 13px;">
+        部分數值欄位的格式不正確，系統已保留原本的數值；其他欄位已照常儲存。
+      </div>
+    {% endif %}
+
     <div class="flex items-baseline justify-between mb-1">
       <div>
         <p class="text-[11px] font-mono mb-0.5" style="color: var(--text-muted)">
-          {% if is_create %}新課程 · 113-1{% else %}{{ course_code }} · 113-1{% endif %}
+          {% if is_create %}新課程 · {{ semester_label }}{% else %}{{ course_code }} · {{ semester_label }}{% endif %}
         </p>
         <h1 class="text-[22px] font-bold tracking-tight">
           {% if is_create %}建立新課程{% else %}{{ course.name }}{% endif %}
         </h1>
       </div>
       <div class="flex items-baseline gap-3">
-        <span class="text-xs font-mono" style="color: var(--text-muted)">N12 · UC-18</span>
-        <span
-          id="autosave-time"
-          class="badge"
-          style="background: var(--success-50); color: var(--success-700)"
-        >
-          ● 尚未儲存
-        </span>
+        {% if request.GET.saved %}
+          <span
+            id="save-state"
+            class="badge"
+            style="background: var(--success-50); color: var(--success-700)"
+          >
+            ✓ 已儲存
+          </span>
+        {% else %}
+          <span
+            id="save-state"
+            class="badge"
+            style="background: var(--bg-subtle); color: var(--text-muted)"
+          >
+            ● 尚未儲存
+          </span>
+        {% endif %}
       </div>
     </div>
     {% comment %}
@@ -54,7 +100,7 @@
     Tab navigation between sub-views is not wired in MVP — only the
     "基本資訊" pane exists — so the rest stay disabled-looking.
     {% endcomment %}
-    <div class="flex gap-2 mt-3 mb-4 text-[13px]" style="border-bottom: 1px solid var(--border)">
+    <div class="edit-tabs flex gap-2 mt-3 mb-4 text-[13px]" style="border-bottom: 1px solid var(--border)">
       <button type="button" class="px-3 py-2 font-medium" style="border-bottom: 2px solid var(--primary-500); color: var(--primary-700)">基本資訊</button>
       <button type="button" class="px-3 py-2" style="color: var(--text-soft); cursor: default;" disabled aria-disabled="true" title="尚未開放">課綱 / 進度</button>
       <button type="button" class="px-3 py-2" style="color: var(--text-soft); cursor: default;" disabled aria-disabled="true" title="尚未開放">評分方式</button>
@@ -69,18 +115,18 @@
         <div class="grid-2">
           <div>
             <label class="field-label">中文課名 *</label>
-            <input class="form-input w-full" name="name" value="{% if course %}{{ course.name }}{% endif %}"/>
+            <input class="form-input w-full" name="name" value="{{ form_values.name }}"/>
           </div>
           <div>
             <label class="field-label">英文課名 *</label>
-            <input class="form-input w-full" name="english_name" value="{% if course %}{{ course.english_name }}{% endif %}"/>
+            <input class="form-input w-full" name="english_name" value="{{ form_values.english_name }}"/>
           </div>
           <div>
             <label class="field-label">課號</label>
             <input
               class="form-input w-full"
               name="code"
-              value="{% if course %}{{ course_code }}{% endif %}"
+              value="{{ form_values.code }}"
               style="font-family: var(--font-mono); background: var(--bg-subtle);"
               {% if not is_create %}readonly{% endif %}
             />
@@ -88,7 +134,7 @@
           </div>
           <div>
             <label class="field-label">學分數 *</label>
-            <input class="form-input w-full" type="number" name="credits" value="{% if course %}{{ course.credits }}{% else %}3{% endif %}"/>
+            <input class="form-input w-full" type="number" name="credits" value="{{ form_values.credits }}"/>
           </div>
         </div>
       </div>
@@ -96,26 +142,32 @@
       <!-- Section 2: TimeSlot Grid -->
       <div class="form-section">
         <h2 class="text-[15px] font-semibold mb-1">上課時間</h2>
-        <p class="text-[12px] mb-4" style="color: var(--text-muted)">點選 / 拖曳框格設定時段；右鍵清除單格、Shift + 右鍵清除全部。</p>
+        <div class="flex items-center justify-between gap-3 mb-4">
+          <p class="text-[12px]" style="color: var(--text-muted)">
+            <span class="hint-mouse">點選 / 拖曳框格設定時段；右鍵清除單格、Shift + 右鍵清除全部。</span>
+            <span class="hint-touch">點選格子設定時段 · 長按已選格子可清除</span>
+          </p>
+          <button type="button" class="btn btn-secondary btn-sm" id="ts-clear-all-btn" style="flex-shrink: 0;">清除全部</button>
+        </div>
         <div class="grid-2 items-start">
           <div>
             <div id="ts-mount"></div>
           </div>
           <div>
             <label class="field-label">教室 *</label>
-            <input class="form-input w-full" name="classroom" value="{% if course %}{{ course.classroom }}{% endif %}"/>
+            <input class="form-input w-full" name="classroom" value="{{ form_values.classroom }}"/>
             <label class="field-label mt-3">已選時段摘要</label>
             <div class="space-y-1.5" id="ts-summary"></div>
 
             <label class="field-label mt-3">適用週次</label>
             <select class="form-input w-full" id="applicable-weeks-select">
-            <option value="1-18" {% if course.applicable_weeks == "1-18" or not course %}selected{% endif %}>
+            <option value="1-18" {% if form_values.applicable_weeks == "1-18" or not form_values.applicable_weeks %}selected{% endif %}>
               第 1-18 週 (全學期)
             </option>
-            <option value="1-9" {% if course.applicable_weeks == "1-9" %}selected{% endif %}>
+            <option value="1-9" {% if form_values.applicable_weeks == "1-9" %}selected{% endif %}>
               第 1-9 週 (上半學期)
             </option>
-             <option value="custom" {% if course and course.applicable_weeks != "1-18" and course.applicable_weeks != "1-9" %}selected{% endif %}>
+             <option value="custom" {% if form_values.applicable_weeks and form_values.applicable_weeks != "1-18" and form_values.applicable_weeks != "1-9" %}selected{% endif %}>
               自訂...
             </option>
           </select>
@@ -123,7 +175,7 @@
               type="hidden"
               name="applicable_weeks"
               id="applicable-weeks-input"
-              value="{% if course %}{{ course.applicable_weeks }}{% else %}1-18{% endif %}"
+              value="{{ form_values.applicable_weeks|default:'1-18' }}"
             />
 
             <div id="custom-weeks-block" class="mt-2" style="display: none;">
@@ -133,7 +185,7 @@
                 type="text"
                 id="custom-weeks-input"
                 placeholder="例如：第 3-12 週、單週、雙週、期中後"
-                value="{% if course and course.applicable_weeks != '1-18' and course.applicable_weeks != '1-9' %}{{ course.applicable_weeks }}{% endif %}"
+                value="{% if form_values.applicable_weeks and form_values.applicable_weeks != '1-18' and form_values.applicable_weeks != '1-9' %}{{ form_values.applicable_weeks }}{% endif %}"
               />
               <p class="field-help">選擇「自訂...」時會儲存這裡輸入的週次。</p>
             </div>
@@ -147,7 +199,7 @@
         <div class="grid grid-cols-3 gap-4">
           <div>
             <label class="field-label">修課上限 *</label>
-            <input class="form-input w-full" type="number" name="capacity" value="{% if course %}{{ course.capacity }}{% else %}0{% endif %}"/>
+            <input class="form-input w-full" type="number" name="capacity" value="{{ form_values.capacity }}"/>
           </div>
           <div>
             <label class="field-label">本系保留名額</label>
@@ -155,7 +207,7 @@
               class="form-input w-full"
               type="number"
               name="reserved_capacity"
-              value="{% if course %}{{ course.reserved_capacity }}{% else %}0{% endif %}"
+              value="{{ form_values.reserved_capacity }}"
             />
           </div>
           <div>
@@ -164,13 +216,13 @@
               class="form-input w-full"
               type="number"
               name="external_capacity"
-              value="{% if course %}{{ course.external_capacity }}{% else %}0{% endif %}"
+              value="{{ form_values.external_capacity }}"
             />
           </div>
         </div>
         <label class="field-label mt-4">加簽規則</label>
         <div class="space-y-2 text-[13px]">
-          {% with selected_add_rule=course.add_rule|default:"不接受加簽" %}
+          {% with selected_add_rule=form_values.add_rule|default:"不接受加簽" %}
             <label class="flex items-center gap-2">
               <input
                 type="radio"
@@ -220,15 +272,15 @@
         <div class="grid-2">
           <div>
             <label class="field-label">教師 e-mail *</label>
-            <input class="form-input w-full" name="contact_email" value="{% if course %}{{ course.contact_email }}{% endif %}" style="font-family: var(--font-mono)"/>
+            <input class="form-input w-full" name="contact_email" value="{{ form_values.contact_email }}" style="font-family: var(--font-mono)"/>
           </div>
           <div>
             <label class="field-label">辦公室</label>
-            <input class="form-input w-full" name="office" value="{% if course %}{{ course.office }}{% endif %}"/>
+            <input class="form-input w-full" name="office" value="{{ form_values.office }}"/>
           </div>
           <div style="grid-column: 1 / -1;">
             <label class="field-label">Office Hours</label>
-            <input class="form-input w-full" name="office_hours" value="{% if course %}{{ course.office_hours }}{% endif %}"/>
+            <input class="form-input w-full" name="office_hours" value="{{ form_values.office_hours }}"/>
           </div>
         </div>
       </div>
@@ -242,9 +294,7 @@
   name="description"
   rows="8"
   style="font-family: var(--font-mono); font-size: 12.5px; line-height: 1.6;"
->{% if course %}{{ course.description }}{% else %}## 課程目標
-
-請輸入課程目標、先修課程、教科書與評分方式。{% endif %}</textarea>
+>{{ form_values.description }}</textarea>
       </div>
     </div>
 
@@ -254,7 +304,7 @@
         {% if is_create %}
           建立後將儲存課程資訊
         {% else %}
-          按下儲存後更新課程資訊
+          按下儲存後更新課程資訊，異動將通知修課學生
         {% endif %}
       </span>
       <div class="ml-auto flex gap-2">
@@ -263,15 +313,15 @@
         course so the teacher sees what students see. For a brand
         new course (is_create=True) there's no detail URL yet, so
         we hide the link in that case.
+
+        儲存草稿 was removed: there is no draft model — the button
+        posted to the same handler as 儲存 and committed (+ notified
+        students) immediately, which made the label a lie.
         {% endcomment %}
         {% if course %}
           <a class="btn btn-ghost" href="{% url 'reviews:detail' course_code=course.code %}" target="_blank" rel="noopener">預覽學生視角 ↗</a>
         {% endif %}
-        <button class="btn btn-secondary" type="submit" name="action" value="draft">
-          儲存草稿
-        </button>
-
-        <button class="btn btn-primary" type="submit" name="action" value="publish">
+        <button class="btn btn-primary" type="submit">
           {% if is_create %}建立課程{% else %}儲存{% endif %}
         </button>
       </div>
@@ -304,9 +354,18 @@ const grid = window.TimeSlotGrid({
   selected: initialTimeslots,
   cellH: 24,
 });
+// First serialisation becomes the baseline; later divergence means the
+// teacher touched the grid (which never fires change events itself).
+let timeslotsBaseline = null;
+
 function refreshSummary() {
   const sel = grid.getSelected();
   timeslotsInput.value = JSON.stringify(sel);
+  if (timeslotsBaseline === null) {
+    timeslotsBaseline = timeslotsInput.value;
+  } else if (timeslotsInput.value !== timeslotsBaseline) {
+    markUnsaved();
+  }
   const days = ['一','二','三','四','五'];
   const PERIODS = ['1','2','3','4','5','6','7','8','9','10'];
   const html = sel.map(s => `<div class="text-[12.5px]" style="background: var(--bg-subtle); padding: 6px 10px; border-radius: 6px;">週${days[s.d]} 第 ${s.p.sort((a,b)=>PERIODS.indexOf(a)-PERIODS.indexOf(b)).join(',')} 節</div>`).join('');
@@ -314,6 +373,16 @@ function refreshSummary() {
 }
 refreshSummary();
 setInterval(refreshSummary, 500);
+
+// 清除全部 button — touch-friendly stand-in for Shift+right-click.
+// Sync the summary right away instead of waiting for the 500ms poll.
+const tsClearAllBtn = document.getElementById('ts-clear-all-btn');
+if (tsClearAllBtn) {
+  tsClearAllBtn.addEventListener('click', () => {
+    grid.clearAll();
+    refreshSummary();
+  });
+}
 
 const applicableWeeksSelect = document.getElementById('applicable-weeks-select');
 const applicableWeeksInput = document.getElementById('applicable-weeks-input');
@@ -343,24 +412,26 @@ if (customWeeksInput) {
 }
 
 syncApplicableWeeks();
-function updateAutosaveTime() {
-  const autosaveTime = document.getElementById('autosave-time');
+// Honest save-state indicator — there is no autosave on this page, so
+// editing a field only flips the badge to "有未儲存的變更". A successful
+// save redirects back with ?saved=1, which renders the green "已儲存"
+// badge server-side.
+function markUnsaved() {
+  const saveState = document.getElementById('save-state');
 
-  if (!autosaveTime) {
+  if (!saveState) {
     return;
   }
 
-  const now = new Date();
-  const hour = String(now.getHours()).padStart(2, '0');
-  const minute = String(now.getMinutes()).padStart(2, '0');
-
-  autosaveTime.textContent = `● 自動儲存於 ${hour}:${minute}`;
+  saveState.textContent = '● 有未儲存的變更';
+  saveState.style.background = 'var(--accent-50)';
+  saveState.style.color = 'var(--accent-700)';
 }
 
 const editableFields = document.querySelectorAll('input, textarea, select');
 
 editableFields.forEach((field) => {
-  field.addEventListener('change', updateAutosaveTime);
+  field.addEventListener('change', markUnsaved);
 });
 </script>
 {% endblock %}

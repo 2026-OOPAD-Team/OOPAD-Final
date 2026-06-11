@@ -1,11 +1,19 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}行事曆同步 · NTNU CourseHub{% endblock %}
+{% block extra_head %}
+<style>
+  /* Two-card layout: 1.5fr / 1fr on desktop, stacked on phones. */
+  .cal-grid { display: grid; gap: 1rem; grid-template-columns: 1.5fr 1fr; }
+  @media (max-width: 767px) {
+    .cal-grid { grid-template-columns: 1fr; }
+  }
+</style>
+{% endblock %}
 {% block content %}
 <div class="max-w-[1100px] mx-auto px-6 py-5">
   <div class="flex items-baseline justify-between mb-1">
     <h1 class="text-[22px] font-bold tracking-tight">行事曆同步</h1>
-    <span class="text-xs font-mono" style="color: var(--text-muted)">UC-16</span>
   </div>
   <p class="text-sm mb-4" style="color: var(--text-muted)">
     把目前修課中的課表匯出成標準
@@ -23,17 +31,18 @@
       登入後再回到這個頁面。
     </div>
   {% else %}
-    <div class="grid gap-4" style="grid-template-columns: 1.5fr 1fr;">
+    <div class="cal-grid">
       <div class="app-card p-5">
         <p class="text-[14px] font-semibold mb-2">本學期修課</p>
         <p class="text-[12.5px]" style="color: var(--text-muted)">
-          以下 {{ course_count }} 門課會被一起匯出。對應 version_id：
-          <code>{{ version.version_id }}</code>
+          以下 {{ course_count }} 門課會被一起匯出。
         </p>
 
         <ul class="mt-3 space-y-1 text-[13px]">
-          {% for code in version.course_codes %}
-            <li>{{ code }}</li>
+          {% for row in course_rows %}
+            <li class="u-clamp-2">
+              <span class="font-mono" style="color: var(--text-muted)">{{ row.code }}</span>{% if row.name %} {{ row.name }}{% endif %}
+            </li>
           {% empty %}
             <li style="color: var(--text-muted)">沒有 PLANNED / ENROLLED 的課程。</li>
           {% endfor %}
@@ -62,7 +71,7 @@
       <div class="app-card p-5">
         <p class="text-[14px] font-semibold mb-2">怎麼匯入</p>
         <ol class="list-decimal pl-5 text-[12.5px] space-y-1.5" style="color: var(--text-muted)">
-          <li>按右側「下載 .ics」</li>
+          <li>點「下載 .ics」按鈕</li>
           <li>到
             <a class="underline" target="_blank" rel="noopener"
                href="https://calendar.google.com/calendar/u/0/r/settings/export">
@@ -71,7 +80,7 @@
           <li>選你剛剛下載的 .ics → 選要匯到哪個日曆 → 匯入</li>
         </ol>
         <p class="text-[11px] mt-3" style="color: var(--text-soft)">
-          匯入是單向操作；之後 Django 端課表變動時要重新匯出 + 匯入。
+          匯入是單向操作；之後課表有變動時，請重新下載並再次匯入。
           採用 RFC 5545 標準 + 每週 18 週的 <code>RRULE</code> 重複事件。
         </p>
       </div>
@@ -82,7 +91,6 @@
         <div class="flex items-baseline justify-between mb-3">
           <p class="text-[14px] font-semibold">最近一次預覽</p>
           <span class="text-[11px]" style="color: var(--text-muted)">
-            adapter: <code>{{ sync_result.adapter }}</code> ·
             {{ sync_result.event_count }} 個事件
           </span>
         </div>

@@ -6,10 +6,17 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 
 from django.db import transaction
-from django.http import JsonResponse
+from django.http import (
+    HttpRequest,
+    HttpResponse,
+    HttpResponseRedirect,
+    JsonResponse,
+)
 from django.urls import reverse
+from django.utils.http import urlencode
 from django.views import View
 
 # ``resolve_authenticated_student`` is aliased to the old local name so the
@@ -24,12 +31,12 @@ from apps.core.views import (
     resolve_authenticated_student as _resolve_student_record,
 )
 from apps.planner.services import (
-    build_future_planner_for_student,
     build_planner_for_student,
     empty_slots_for_student,
     enrollment_simulator,
-    slot_recommender_for_student,
 )
+
+logger = logging.getLogger(__name__)
 
 # Short-form label for the active term, surfaced on planner pages where
 # the long ``CURRENT_SEMESTER_LABEL`` ("114 學年度 · 春季學期") in
@@ -97,7 +104,11 @@ def _catalog_react_shape() -> list[dict]:
     catalog (the EditView active-course resolver still uses it).
     """
     return [
-        _course_react_shape(course_record_to_domain(r))
+        {
+            **_course_react_shape(course_record_to_domain(r)),
+            # Hover info for chips/cells; the display name is clean.
+            "annotation": r.name_annotation,
+        }
         for r in CourseRecord.objects.select_related("teacher").all()
     ]
 
@@ -115,7 +126,10 @@ def _catalog_react_shape_for_codes(codes) -> list[dict]:
     if not code_set:
         return []
     return [
-        _course_react_shape(course_record_to_domain(r))
+        {
+            **_course_react_shape(course_record_to_domain(r)),
+            "annotation": r.name_annotation,
+        }
         for r in CourseRecord.objects.select_related("teacher").filter(
             code__in=code_set,
         )
@@ -142,78 +156,6 @@ def _student_enrolled_codes(student_record: StudentRecord | None) -> list[str]:
         .order_by("course__code")
         .values_list("course__code", flat=True)
     )
-
-
-def _completed_codes(student_record: StudentRecord | None) -> list[str]:
-    from apps.core.models import StudentCourseEnrollmentRecord
-
-    if student_record is None or not student_record.pk:
-        return []
-    return list(
-        StudentCourseEnrollmentRecord.objects.filter(
-            student=student_record,
-            status=StudentCourseEnrollmentRecord.Status.COMPLETED,
-        )
-        .values_list("course__code", flat=True)
-    )
-
-
-def _suggest_candidate_buckets(
-    student_record: StudentRecord | None,
-    *,
-    bucket_count: int = 3,
-    per_bucket: int = 2,
-) -> list[dict]:
-    """Seed the candidate-pool UI with a few electives the student hasn't taken.
-
-    Each bucket groups 2 elective candidates the student could pick between.
-    For the demo we don't actually slot-segment them — the React app's
-    grouping is for "pick one of these per slot" UX and the bucket label
-    surfaces the slot label of the first candidate.
-    """
-    if student_record is None or not student_record.pk:
-        return []
-
-    seen = set(_student_enrolled_codes(student_record)) | set(
-        _completed_codes(student_record)
-    )
-    pool = (
-        CourseRecord.objects.select_related("teacher")
-        .filter(category__in=["elective", "ge"])
-        .exclude(code__in=seen)
-        .order_by("code")
-    )
-    buckets: list[dict] = []
-    pool_iter = iter(pool)
-    for idx in range(bucket_count):
-        candidates: list[dict] = []
-        for record in pool_iter:
-            if len(candidates) >= per_bucket:
-                break
-            candidates.append(_course_react_shape(course_record_to_domain(record)))
-        if not candidates:
-            break
-        # Bucket label = the slot string of the first candidate so the UI
-        # has something to anchor on; user can re-pick within the bucket.
-        first_slots = candidates[0].get("slots", [])
-        if first_slots:
-            day_names = ["一", "二", "三", "四", "五"]
-            label_slot = first_slots[0]
-            d_label = day_names[label_slot["d"]] if label_slot["d"] < 5 else "?"
-            p_min, p_max = min(label_slot["p"]), max(label_slot["p"])
-            p_label = (
-                str(p_min) if p_min == p_max else f"{p_min}–{p_max}"
-            )
-            label = f"週{d_label} {p_label} 節"
-        else:
-            label = f"候選 {idx + 1}"
-        buckets.append({
-            "id": f"g{idx + 1}",
-            "label": label,
-            "candidates": [c["code"] for c in candidates],
-            "picked": None,
-        })
-    return buckets
 
 
 # ---------------------------------------------------------------------------
@@ -262,44 +204,111 @@ class PlannerView(MobileAwareView):
 
         planner = build_planner_for_student(student_record)
 
-        # Resolve query-string candidate codes against the catalog so we
-        # can register them on the planner. Scoped lookup keeps this from
-        # materializing the full 13K-row catalog.
-        slot_request_codes = []
+        # Candidate pool = persisted entries FIRST, then ?slot= pairs.
+        # The pool used to live ONLY in the query string, so navigating
+        # to any plain /planner/ URL silently dropped it — now the
+        # CandidatePoolRecord written by the candidate-add/-remove
+        # endpoints is the durable source and the query string layers
+        # deep-link extras on top.
+        from apps.planner.models import CandidatePoolRecord
+
+        pool_record = (
+            CandidatePoolRecord.objects.filter(student=student_record).first()
+            if student_record.pk
+            else None
+        )
+        persisted_pairs: list[tuple[str, str]] = [
+            (entry["bucket"], entry["code"])
+            for entry in _normalized_pool_entries(
+                pool_record.entries if pool_record else [],
+            )
+        ]
         slot_request_pairs: list[tuple[str, str]] = []
         for raw in self.request.GET.getlist("slot"):
             if ":" not in raw:
                 continue
             bucket, code = raw.split(":", 1)
             slot_request_pairs.append((bucket, code))
-            slot_request_codes.append(code)
+        merged_pairs: list[tuple[str, str]] = []
+        for pair in (*persisted_pairs, *slot_request_pairs):
+            if pair not in merged_pairs:
+                merged_pairs.append(pair)
+
+        # Resolve the merged candidate codes against the catalog so we
+        # can register them on the planner. Scoped lookup keeps this from
+        # materializing the full 13K-row catalog.
+        slot_request_codes = [code for _bucket, code in merged_pairs]
         slot_course_lookup = {
             r.code: course_record_to_domain(r)
             for r in CourseRecord.objects
             .select_related("teacher")
             .filter(code__in=slot_request_codes)
         } if slot_request_codes else {}
-        for bucket, code in slot_request_pairs:
+        valid_pairs: list[tuple[str, str]] = []
+        for bucket, code in merged_pairs:
             course = slot_course_lookup.get(code)
             if course is None:
                 continue
+            valid_pairs.append((bucket, code))
             with contextlib.suppress(ValueError):
                 planner.add_candidate(bucket, course)
 
-        # If the URL didn't populate any candidates, suggest some defaults
-        # so the demo page doesn't look empty.
-        if planner._candidates:
-            candidate_buckets = [
-                {
-                    "id": slot,
-                    "label": slot,
-                    "candidates": [c.code for c in courses],
-                    "picked": None,
-                }
-                for slot, courses in sorted(planner._candidates.items())
+        # Persist the merged pool back. INTENTIONAL GET side effect:
+        # visiting a shared ?slot= deep link folds those pairs into the
+        # viewer's own saved pool, so the combination keeps surviving
+        # navigation afterwards. Already-persisted entries are kept even
+        # when their code currently fails to resolve in the catalog — a
+        # temporarily-shrunk catalog (e.g. mid re-import) must not erase
+        # the pool. Such entries are only skipped at render time above
+        # and reappear once the course exists again. NEW ?slot= pairs
+        # are persisted only when they resolve, so junk deep links still
+        # never enter storage. A plain GET whose merge equals the stored
+        # list (the overwhelmingly common case) skips the write entirely.
+        if student_record.pk:
+            valid_pair_set = set(valid_pairs)
+            storage_pairs: list[tuple[str, str]] = list(persisted_pairs)
+            for pair in merged_pairs:
+                if pair not in storage_pairs and pair in valid_pair_set:
+                    storage_pairs.append(pair)
+            new_entries = [
+                {"bucket": bucket, "code": code}
+                for bucket, code in storage_pairs
             ]
-        else:
-            candidate_buckets = _suggest_candidate_buckets(student_record)
+            stored_entries = list(pool_record.entries or []) if pool_record else []
+            should_write = (
+                new_entries != stored_entries
+                if pool_record is not None
+                else bool(new_entries)
+            )
+            if should_write:
+                with transaction.atomic():
+                    record, _created = (
+                        CandidatePoolRecord.objects
+                        .select_for_update()
+                        .get_or_create(
+                            student=student_record,
+                            defaults={"entries": new_entries},
+                        )
+                    )
+                    if record.entries != new_entries:
+                        record.entries = new_entries
+                        record.save(update_fields=["entries", "updated_at"])
+
+        # The candidate pool only holds what the user explicitly added
+        # (批次加入 / 可行性頁 deep links via ?slot=). No auto-filled
+        # suggestions here — course recommendation is UC-10's 空堂推薦
+        # page, and the previous default seeding surfaced whatever
+        # sorted first by course code (華語 sections on the real
+        # catalog), which read as a broken recommender.
+        candidate_buckets = [
+            {
+                "id": slot,
+                "label": slot,
+                "candidates": [c.code for c in courses],
+                "picked": None,
+            }
+            for slot, courses in sorted(planner._candidates.items())
+        ]
 
         versions = planner.generate_combinations()
         version_dicts = [
@@ -348,6 +357,13 @@ class PlannerView(MobileAwareView):
                 "enrolled_codes": enrolled_codes,
                 "candidate_buckets": candidate_buckets,
                 "versions": version_dicts,
+                # UC-3 step 4 — the React combo cards POST here to persist
+                # a combination as a TimetableVersionRecord.
+                "save_version_url": reverse("planner:version-save"),
+                "my_schedules_url": reverse("planner:my-schedules"),
+                # 直接選課 — candidate chips POST here to enroll a course
+                # onto this term's schedule without the compare flow.
+                "enroll_url": reverse("planner:enroll"),
             },
             ensure_ascii=False,
         )
@@ -419,9 +435,10 @@ class CompareView(MobileAwareView):  # UC-4
     """UC-4: side-by-side comparison of saved TimetableVersions.
 
     Loads the student's persisted versions (via ``load_planner_versions``)
-    and computes a real summary per plan. If the student has fewer than
-    two saved versions we synthesize a couple of demo plans on top of
-    their current enrollment so the page has something to display.
+    and computes a real summary per plan. A student with no saved
+    versions gets ``plans: []`` while ``available`` stays true — the
+    React side renders an honest empty state instead of the synthesized
+    demo plans this view used to fabricate.
     """
 
     template_name = "planner/compare.html"
@@ -450,64 +467,18 @@ class CompareView(MobileAwareView):  # UC-4
         base_codes = _student_enrolled_codes(student_record)
         saved_versions = load_planner_versions(student_record)
 
-        # Build the "plans" list. Each plan has a name, course list, and
-        # a summary. If the student has saved versions, use them; else
-        # synthesize 2 demo plans by adding/swapping a few electives to
-        # their current enrollment so the comparison page is never empty.
+        # Build the "plans" list from the student's saved versions. Each
+        # plan has a name, course list, and a summary. With no saved
+        # versions the list stays empty — the React side renders an
+        # honest empty-state card instead of synthesized demo plans.
         plans: list[dict] = []
-        if saved_versions:
-            for idx, version in enumerate(saved_versions[:3]):
-                plans.append({
-                    "id": version.version_id,
-                    "name": f"方案 {idx + 1} · {version.version_id}",
-                    "course_codes": list(version.course_codes),
-                    "is_base": idx == 0,
-                })
-        else:
-            # The student has not saved any versions yet, so there is
-            # nothing real to compare. Rather than render an empty page,
-            # synthesize three illustrative variations of the current
-            # enrollment (base, base + 2 electives, base − 1 + 1 elective)
-            # so UC-4's side-by-side compare UI has something to show
-            # during a demo. Each plan name is prefixed "示意" so the
-            # viewer knows these are synthesized, not user-saved.
-            #
-            # Scoped fetch (LIMIT 4) replaces a previous full-catalog
-            # walk: the page used to materialize 13K rows just to pick
-            # 2-4 elective codes, which dominated the 2.5 MB payload.
-            elective_pool = list(
-                CourseRecord.objects
-                .filter(category="elective")
-                .exclude(code__in=base_codes)
-                .order_by("code")
-                .values_list("code", flat=True)[:4]
-            )
-            plans = [
-                {
-                    "id": "plan-a",
-                    "name": "示意方案 A · 衝刺 (base + 2 electives)",
-                    "course_codes": base_codes + elective_pool[:2],
-                    "is_base": False,
-                    "is_synthetic": True,
-                },
-                {
-                    "id": "plan-b",
-                    "name": "示意方案 B · 基準 (current enrollment)",
-                    "course_codes": list(base_codes),
-                    "is_base": True,
-                    "is_synthetic": True,
-                },
-                {
-                    "id": "plan-c",
-                    "name": "示意方案 C · 保守 (−1 + 1 elective)",
-                    "course_codes": (
-                        base_codes[:-1] + elective_pool[:1]
-                        if base_codes else elective_pool[:1]
-                    ),
-                    "is_base": False,
-                    "is_synthetic": True,
-                },
-            ]
+        for idx, version in enumerate(saved_versions[:3]):
+            plans.append({
+                "id": version.version_id,
+                "name": f"方案 {idx + 1} · {version.version_id}",
+                "course_codes": list(version.course_codes),
+                "is_base": idx == 0,
+            })
 
         # Build a trimmed catalog that covers only the codes referenced
         # by any plan (base + every variant). Pre-fix CompareView emitted
@@ -520,9 +491,10 @@ class CompareView(MobileAwareView):  # UC-4
         all_courses = _catalog_react_shape_for_codes(relevant_codes)
         course_lookup = {c["code"]: c for c in all_courses}
 
-        # Use the plan flagged is_base (or the first one) as the diff
-        # reference. Each plan summary computes its delta against base.
-        base_plan = next((p for p in plans if p["is_base"]), plans[0] if plans else None)
+        # The first saved version (always flagged is_base) is the diff
+        # reference; with no plans the current enrollment stands in so
+        # the payload's ``base_codes`` stays meaningful.
+        base_plan = plans[0] if plans else None
         ref_codes = list(base_plan["course_codes"]) if base_plan else base_codes
         for plan in plans:
             plan["summary"] = _plan_summary(
@@ -530,6 +502,49 @@ class CompareView(MobileAwareView):  # UC-4
                 plan_codes=plan["course_codes"],
                 course_lookup=course_lookup,
             )
+
+        # Spec dimensions (d) + step 3 for UC-4: per-identity graduation
+        # deficit impact and a 延畢 risk marker. A missing graduation
+        # config must degrade to grad_available=False, never 500 the page.
+        # Skipped entirely when there are no plans to annotate.
+        if plans:
+            try:
+                from apps.graduation.services import (
+                    default_target_semester,
+                    semesters_until,
+                )
+                from apps.planner.services import graduation_impact_for_codes
+
+                base_report = graduation_impact_for_codes(student_record, ref_codes)
+                semesters_left = semesters_until(
+                    default_target_semester(student_record.grade),
+                )
+                for plan in plans:
+                    report = graduation_impact_for_codes(
+                        student_record, plan["course_codes"],
+                    )
+                    deficits = report["per_identity"]
+                    base_deficits = base_report["per_identity"]
+                    plan["summary"]["grad_available"] = report["available"]
+                    plan["summary"]["deficits"] = deficits
+                    plan["summary"]["deficit_delta"] = {
+                        name: deficit - base_deficits.get(name, 0)
+                        for name, deficit in deficits.items()
+                    }
+                    # Honest heuristic for the spec's 延畢標示: can the total
+                    # remaining deficit still fit before the default target
+                    # semester at the planner's 25-credit/term ceiling?
+                    total_deficit = sum(deficits.values())
+                    plan["summary"]["delay_risk"] = (
+                        report["available"] and total_deficit > semesters_left * 25
+                    )
+            except Exception:
+                logger.exception("UC-4 graduation impact computation failed")
+                for plan in plans:
+                    plan["summary"]["grad_available"] = False
+                    plan["summary"]["deficits"] = {}
+                    plan["summary"]["deficit_delta"] = {}
+                    plan["summary"]["delay_risk"] = False
 
         context["plans"] = plans
         context["compare_payload"] = json.dumps(
@@ -633,6 +648,10 @@ class EditView(MobileAwareView):
                 "summary": summary,
                 "added": added,
                 "removed": removed,
+                # Full snapshot so the client-side stepper can re-render
+                # the schedule grid for any history step, not just the
+                # latest one.
+                "course_codes": sorted(current_codes),
                 "is_current": idx == len(planner._undo_stack) - 1,
             })
             prev_codes = current_codes
@@ -649,10 +668,27 @@ class EditView(MobileAwareView):
         ]
         total_credits = sum(c["credits"] for c in active_courses)
 
+        # Catalog slice covering every code referenced by ANY history
+        # step, so the Undo/Redo stepper can rebuild past grids without
+        # shipping the full catalog to the page.
+        all_history_codes: set[str] = set(active_codes)
+        for entry in history:
+            all_history_codes.update(entry["course_codes"])
+        courses_by_code = {
+            code: catalog_lookup[code]
+            for code in sorted(all_history_codes)
+            if code in catalog_lookup
+        }
+
+        # A 1-step history has nothing meaningful to undo to (the bottom
+        # memento is the pre-save snapshot), so gate on > 1 instead of
+        # the stack merely being non-empty.
+        can_undo = len(history) > 1
+
         context["version_id"] = version_id
         context["history"] = history
-        context["can_undo"] = bool(planner._undo_stack)
-        context["can_redo"] = bool(planner._redo_stack)
+        context["can_undo"] = can_undo
+        context["can_redo"] = False
         context["active_version_id"] = planner._active_version_id
         context["total_credits"] = total_credits
         context["course_count"] = len(active_courses)
@@ -663,9 +699,10 @@ class EditView(MobileAwareView):
                 "history": history,
                 "active_version_id": planner._active_version_id,
                 "active_courses": active_courses,
+                "courses_by_code": courses_by_code,
                 "total_credits": total_credits,
-                "can_undo": bool(planner._undo_stack),
-                "can_redo": bool(planner._redo_stack),
+                "can_undo": can_undo,
+                "can_redo": False,
             },
             ensure_ascii=False,
         )
@@ -813,30 +850,28 @@ class FuturePlannerView(MobileAwareView):
                 "current_plan": {str(i): [] for i in range(8)},
                 "editable_keys": [],
                 "save_url": reverse("planner:future-save"),
+                "search_url": reverse("planner:future-search"),
                 "credit_summary": context["credit_summary"],
             }, ensure_ascii=False)
             return context
         context["available"] = True
 
-        planner = build_future_planner_for_student(student_record)
-
         # 1. 準備 8 個學期的標籤
         semesters = list(SEMESTER_LABELS)
 
-        # 2. 智慧推薦演算法：整合畢業需求與個人化過濾
-        from django.db.models import Count
+        # 2. 推薦預排課程 — sourced from what the student actually has to
+        #    take: required-course gaps of their JOINED identities first,
+        #    then their own department's required / elective courses.
+        #    The previous pipeline asked the 學程 recommender (suggesting
+        #    courses for programs the student never joined) and topped up
+        #    with order_by("?") random catalog rows labelled 歷年同屆熱門 —
+        #    on the real 4475-course catalog that read as pure noise.
+        from django.db.models import Count, Q
 
         from apps.core.models import CourseOffering, CourseRecord
-        from apps.graduation.services import recommend_programs_for_student
+        from apps.graduation.services import required_course_codes_for_student
 
-        # A. 獲取畢業缺額課程 (最優先推薦)
-        recommendations = recommend_programs_for_student(student_record, max_missing_courses=10)
-        missing_required_codes = set()
-        for rec in recommendations:
-            for mc in rec.missing_courses:
-                missing_required_codes.add(mc.code)
-
-        # B. 獲取開課統計 (用於預測學期)
+        # A. 開課統計 (用於預測學期)
         offering_stats = (
             CourseOffering.objects.values("course_code", "term")
             .annotate(count=Count("id"))
@@ -848,7 +883,7 @@ class FuturePlannerView(MobileAwareView):
             if c not in term_lookup or item["count"] > term_lookup[c]["count"]:
                 term_lookup[c] = {"term": t, "count": item["count"]}
 
-        # C. 組合建議清單
+        # B. 已修 / 已排課程不再推薦
         from apps.core.models import StudentCourseEnrollmentRecord
         if student_record.pk:
             taken_codes = set(
@@ -861,31 +896,87 @@ class FuturePlannerView(MobileAwareView):
         else:
             taken_codes = set()
 
-        # 優先抓取符合畢業需求的課程
-        suggested_records = []
+        # B2. Codes the student already dragged into the saved draft.
+        #     Selection must exclude these UP FRONT: the previous order
+        #     capped the pool at 8 first and only filtered placed chips
+        #     at the end, so once the student placed all 8 the tray
+        #     stayed empty forever even though the 課程架構 still held
+        #     dozens of candidates (tester report).
+        saved_plan = _resolve_saved_plan(student_record)
+        saved_codes: set[str] = set()
+        for codes in saved_plan.values():
+            saved_codes.update(codes)
+        already_planned = taken_codes | saved_codes
+
+        # C. 最優先：學生已加入身分別（主修/雙主修/輔系/學程）規則裡
+        #    還沒修也還沒排的必修課。
+        missing_required_codes = (
+            required_course_codes_for_student(student_record)
+            - already_planned
+        )
+        suggested_records: list[CourseRecord] = []
         if missing_required_codes:
             suggested_records = list(
                 CourseRecord.objects.select_related("teacher")
                 .filter(code__in=missing_required_codes)
-                .exclude(code__in=taken_codes)[:8]
+                .order_by("code")[:8]
             )
 
-        # 如果必修建議不足 8 門，則補充熱門課程 (暫時移除 department 過濾以避免 FieldError)
-        if len(suggested_records) < 8:
-            fill_count = 8 - len(suggested_records)
-            existing_ids = [r.id for r in suggested_records]
-            extra_records = (
+        def _fill_suggestions(queryset, cap: int = 8) -> None:
+            existing = {record.code for record in suggested_records}
+            for record in queryset:
+                if len(suggested_records) >= cap:
+                    return
+                if record.code in existing:
+                    continue
+                suggested_records.append(record)
+                existing.add(record.code)
+
+        # C2. 課程架構上連結的選修課 — the same source UC-10's 空堂推薦
+        #     draws from, so the tray keeps offering curriculum-linked
+        #     courses after the required gaps are all placed.
+        from apps.graduation.models import (
+            RequirementCourseRecord,
+            StudentIdentityRecord,
+        )
+        identity_ids = list(
+            StudentIdentityRecord.objects
+            .filter(student=student_record)
+            .values_list("requirement_id", flat=True)
+        )
+        elective_link_codes: set[str] = set()
+        if identity_ids:
+            elective_link_codes = set(
+                RequirementCourseRecord.objects
+                .filter(
+                    rule__requirement_id__in=identity_ids,
+                    is_required=False,
+                )
+                .values_list("course__code", flat=True)
+            ) - already_planned
+        if elective_link_codes and len(suggested_records) < 8:
+            _fill_suggestions(
                 CourseRecord.objects.select_related("teacher")
-                .exclude(code__in=taken_codes)
-                .exclude(id__in=existing_ids)
-                .order_by("?")[:fill_count] # 暫時用隨機保底
+                .filter(code__in=elective_link_codes)
+                .order_by("code")
             )
-            suggested_records.extend(list(extra_records))
 
-        # Department label for the viewer (used to flag "same department"
-        # picks). Falls back to empty string for the anonymous demo stub
-        # so the comparison silently never matches.
+        # D. 補本系課程（教師系所或課號前綴符合）：必修優先、再選修。
+        #    不足 8 門就少列幾門 — 不再用全目錄隨機課湊數。
         student_dept = (student_record.department or "").strip()
+
+        if student_dept and len(suggested_records) < 8:
+            dept_pool = (
+                CourseRecord.objects.select_related("teacher")
+                .filter(
+                    Q(teacher__department=student_dept)
+                    | Q(code__startswith=student_dept),
+                )
+                .exclude(code__in=already_planned)
+                .order_by("code")
+            )
+            _fill_suggestions(dept_pool.filter(category="required"))
+            _fill_suggestions(dept_pool.exclude(category="required"))
 
         predictions = []
         for r in suggested_records:
@@ -893,25 +984,23 @@ class FuturePlannerView(MobileAwareView):
             if not predicted:
                 predicted = "1" if r.id % 2 == 0 else "2"
 
-            teacher_dept = (
-                (r.teacher.department or "").strip() if r.teacher else ""
-            )
             is_required_gap = r.code in missing_required_codes
-            # Reason precedence: graduation-required gap > same-department
-            # affinity > generic "popular among peers" fallback. The
-            # string is rendered as a one-line subtitle under the chip in
-            # future-planner.js so the student can tell why the system
-            # picked, e.g., "刑罰思想史" alongside CSIE-core titles.
+            # Reason precedence mirrors the selection order; the string
+            # renders as the chip subtitle in future-planner.js so the
+            # student can tell why each course was picked.
             if is_required_gap:
-                reason = "補主修必修缺口"
-            elif student_dept and teacher_dept == student_dept:
-                reason = "你的本系課程"
+                reason = "補畢業必修缺額"
+            elif r.code in elective_link_codes:
+                reason = "課程架構選修"
+            elif r.category == "required":
+                reason = "本系必修"
             else:
-                reason = "歷年同屆熱門"
+                reason = "本系選修"
 
             predictions.append({
                 "code": r.code,
-                "name": r.name,
+                "name": r.display_name,
+                "annotation": r.name_annotation,
                 "credits": r.credits,
                 "category": r.get_category_display(),
                 "semester": predicted,
@@ -920,18 +1009,59 @@ class FuturePlannerView(MobileAwareView):
                 "reason": reason,
             })
 
-        # 3. 序列化當前計畫 (確保 Key 是字串，符合 JSON 標準)
+        # 3. Place real enrollments into their ACTUAL semester columns.
+        #    The previous code placed courses by enumeration index
+        #    ((grade-1)*2 + idx%2), which mislabeled which semester each
+        #    course belonged to and dropped COMPLETED rows entirely — so
+        #    the grid never matched the 累計學分 header and the placement
+        #    "看起來不合理" (tester feedback). Now each non-dropped
+        #    enrollment lands in the column for its real semester, relative
+        #    to the student's admission year: COMPLETED / ENROLLED fill the
+        #    past + current columns (static), PLANNED rows fill their
+        #    planned future column (editable).
         current_plan: dict[str, list[dict]] = {str(i): [] for i in range(8)}
-        for idx, course in enumerate(planner.student.enrolled_courses):
-            # 根據學生年級 (grade) 決定放在哪個學期
-            # 假設 grade=2 (大二)，則分配在 0-3 學期
-            sem_base = (student_record.grade - 1) * 2
-            sem_idx = str(min(max(0, sem_base + (idx % 2)), 7))
-            current_plan[sem_idx].append({
-                "code": course.code,
-                "name": course.name,
-                "credits": course.credits,
-                "prereqs": course.prereqs,
+        real_enrollments: list = []
+        if student_record.pk:
+            real_enrollments = list(
+                StudentCourseEnrollmentRecord.objects
+                .filter(student=student_record)
+                .exclude(status=StudentCourseEnrollmentRecord.Status.DROPPED)
+                .select_related("course")
+                .order_by("semester")
+            )
+
+        def _sem_year_term(code: str) -> tuple[int, int] | None:
+            try:
+                year_s, term_s = code.split("-", 1)
+                return int(year_s), int(term_s)
+            except (ValueError, AttributeError):
+                return None
+
+        # Admission year = earliest enrolled semester's year; fall back to
+        # deriving it from the student's grade against the current term.
+        admission_year = current_semester.YEAR - max(0, student_record.grade - 1)
+        for e in real_enrollments:
+            yt = _sem_year_term(e.semester)
+            if yt is not None:
+                admission_year = min(admission_year, yt[0])
+
+        for e in real_enrollments:
+            yt = _sem_year_term(e.semester)
+            if yt is None:
+                continue
+            year, term = yt
+            # term 1 = autumn (offset 0), term 2 = spring and term 3 =
+            # summer both fold onto offset 1 of that academic year.
+            col = (year - admission_year) * 2 + (1 if term >= 2 else 0)
+            col = min(max(0, col), 7)
+            bucket = current_plan.setdefault(str(col), [])
+            if any(c["code"] == e.course.code for c in bucket):
+                continue
+            bucket.append({
+                "code": e.course.code,
+                "name": e.course.display_name,
+                "credits": e.course.credits,
+                "prereqs": e.course.prereq_codes,
             })
 
         # 4. Merge any FuturePlanRecord rows the student saved earlier.
@@ -939,7 +1069,8 @@ class FuturePlannerView(MobileAwareView):
         #    columns must always reflect real enrollment data so we
         #    don't paper over the truth with a stale draft.
         editable_keys = _editable_semester_keys(student_record.grade)
-        saved_plan = _resolve_saved_plan(student_record)
+        # ``saved_plan`` was resolved up front (B2) so the suggestion
+        # pool could exclude already-placed codes before capping.
         if saved_plan:
             saved_codes: set[str] = set()
             for codes in saved_plan.values():
@@ -962,7 +1093,7 @@ class FuturePlannerView(MobileAwareView):
                         continue
                     placed.append({
                         "code": record.code,
-                        "name": record.name,
+                        "name": record.display_name,
                         "credits": record.credits,
                         "prereqs": record.prereq_codes,
                     })
@@ -989,6 +1120,7 @@ class FuturePlannerView(MobileAwareView):
             "current_plan": current_plan,
             "editable_keys": editable_keys,
             "save_url": reverse("planner:future-save"),
+            "search_url": reverse("planner:future-search"),
             "credit_summary": context["credit_summary"],
         }, ensure_ascii=False)
         return context
@@ -1146,6 +1278,631 @@ class FuturePlanSaveView(View):
         })
 
 
+class FutureCourseSearchView(View):  # supporting UC-9
+    """GET JSON catalog search feeding the future-planner tray.
+
+    The recommendation tray only ever offers up to 8 curriculum-derived
+    chips, so the page needs a way to pull arbitrary catalog courses
+    into the plan (tester report: no search box to drag courses from).
+    Matches on course code, course name, or teacher name; the response
+    rows carry the same fields a tray chip needs so the front-end can
+    append them to ``state.recommendations`` directly.
+    """
+
+    http_method_names = ["get"]
+
+    MAX_RESULTS = 12
+
+    def get(self, request, *args, **kwargs):
+        student_record = _resolve_student_record(request)
+        if student_record is None:
+            return JsonResponse(
+                {"results": [], "error": "authentication required"},
+                status=403,
+            )
+        query = (request.GET.get("q") or "").strip()
+        if not query:
+            return JsonResponse({"results": []})
+
+        from django.db.models import Q
+
+        matches = (
+            CourseRecord.objects.select_related("teacher")
+            .filter(
+                Q(code__icontains=query)
+                | Q(name__icontains=query)
+                | Q(teacher__name__icontains=query)
+            )
+            .order_by("code")[: self.MAX_RESULTS]
+        )
+        results = [
+            {
+                "code": record.code,
+                "name": record.display_name,
+                "annotation": record.name_annotation,
+                "credits": record.credits,
+                "category": record.get_category_display(),
+                "prereqs": record.prereq_codes,
+                "teacher": record.teacher.name if record.teacher else "",
+            }
+            for record in matches
+        ]
+        return JsonResponse({"results": results})
+
+
+class RecordsView(MobileAwareView):
+    """過往修課紀錄管理 — manual editing of the enrollment history.
+
+    Lists every ``StudentCourseEnrollmentRecord`` for the logged-in
+    student and supports adding / deleting rows. Edits resync the
+    graduation credit buckets so the UC-6 dashboard and UC-7
+    feasibility reflect the change immediately. PDF import of
+    transcripts is future work — only manual editing ships now.
+    """
+
+    template_name = "planner/records.html"
+
+    SEMESTER_RE = r"^\d{3}-[1-3]$"
+
+    def get_context_data(self, **kwargs):
+        from apps.core.models import StudentCourseEnrollmentRecord
+
+        context = super().get_context_data(**kwargs)
+        student_record = _resolve_student_record(self.request)
+        if student_record is None or not student_record.pk:
+            context["available"] = False
+            context["rows"] = []
+            return context
+        context["available"] = True
+        context["rows"] = list(
+            StudentCourseEnrollmentRecord.objects
+            .filter(student=student_record)
+            .select_related("course")
+            .order_by("-semester", "course__code")
+        )
+        context["status_choices"] = StudentCourseEnrollmentRecord.Status.choices
+        context["saved"] = self.request.GET.get("saved", "")
+        context["error"] = self.request.GET.get("error", "")
+        context["current_code"] = current_semester.CODE
+        return context
+
+    def post(self, request, *args, **kwargs):
+        import re
+
+        from apps.core.models import StudentCourseEnrollmentRecord
+        from apps.graduation.services import (
+            sync_credit_buckets_from_completions,
+        )
+
+        student_record = _resolve_student_record(request)
+        if student_record is None or not student_record.pk:
+            return HttpResponseRedirect(
+                f"{reverse('core:login')}?next={reverse('planner:records')}"
+            )
+
+        def back(**params):
+            return HttpResponseRedirect(
+                f"{reverse('planner:records')}?{urlencode(params)}"
+            )
+
+        action = request.POST.get("action", "add")
+
+        if action == "delete":
+            deleted, _ = (
+                StudentCourseEnrollmentRecord.objects
+                .filter(
+                    pk=request.POST.get("record_id"),
+                    student=student_record,  # ownership guard
+                )
+                .delete()
+            )
+            if not deleted:
+                return back(error="找不到要刪除的紀錄")
+            sync_credit_buckets_from_completions(student_record)
+            return back(saved="已刪除一筆修課紀錄")
+
+        semester = (request.POST.get("semester") or "").strip()
+        course_code = (request.POST.get("course_code") or "").strip().upper()
+        status = (request.POST.get("status") or "").strip()
+
+        if not re.match(self.SEMESTER_RE, semester):
+            return back(error="學期格式錯誤，請用「113-1」這樣的格式")
+        if status not in StudentCourseEnrollmentRecord.Status.values:
+            return back(error="無效的狀態")
+        course = CourseRecord.objects.filter(code=course_code).first()
+        if course is None:
+            return back(error=f"找不到課程代碼 {course_code or '(空白)'}")
+
+        is_completed = (
+            status == StudentCourseEnrollmentRecord.Status.COMPLETED
+        )
+        StudentCourseEnrollmentRecord.objects.update_or_create(
+            student=student_record,
+            course=course,
+            semester=semester,
+            defaults={
+                "status": status,
+                "credits_earned": course.credits if is_completed else None,
+            },
+        )
+        sync_credit_buckets_from_completions(student_record)
+        return back(saved=f"已記錄 {semester} {course.name}")
+
+
+def _validated_next_url(request: HttpRequest, default: str) -> str:
+    """Same-origin ``next`` redirect target for form POST flows.
+
+    Shared by EnrollView and the candidate-pool endpoints so the
+    open-redirect guard lives in exactly one place. Falls back to
+    ``default`` when ``next`` is absent or fails the same-origin check.
+    """
+    from django.utils.http import url_has_allowed_host_and_scheme
+
+    candidate = request.POST.get("next", "")
+    if candidate and url_has_allowed_host_and_scheme(
+        candidate, allowed_hosts={request.get_host()},
+    ):
+        return candidate
+    return default
+
+
+def _merge_query_params(url: str, params: dict[str, str]) -> str:
+    """Merge banner params into ``url``, query-aware.
+
+    The redirect target may already carry a query string (e.g.
+    ``/planner/batch-add/?page=3`` from the paginated list), so the
+    banner params are merged via urllib.parse instead of blindly
+    appending ``?...`` — that used to produce two ``?`` and dump the
+    user back on page 1.
+    """
+    from urllib.parse import parse_qsl, urlsplit, urlunsplit
+    from urllib.parse import urlencode as _urlencode
+
+    parts = urlsplit(url)
+    query = dict(parse_qsl(parts.query, keep_blank_values=True))
+    query.update(params)
+    return urlunsplit(parts._replace(query=_urlencode(query)))
+
+
+class EnrollView(View):
+    """POST /planner/enroll/ — 直接選課.
+
+    Adds a course straight onto this term's 已選課程清單 as an ENROLLED
+    ``StudentCourseEnrollmentRecord``; 加入候補 (the candidate pool)
+    remains the separate compare-then-pick flow. Accepts a JSON body
+    ``{"course_code": "..."}`` from the React planner or a form-encoded
+    ``course_code`` (+ optional ``next``) from server-rendered pages.
+    Timeslot conflicts with the current schedule are rejected with the
+    conflicting course named, mirroring UC-2.
+    """
+
+    http_method_names = ["post"]
+
+    def post(self, request, *args, **kwargs):
+        from apps.core.models import StudentCourseEnrollmentRecord
+
+        wants_json = "application/json" in (request.content_type or "")
+        student_record = _resolve_student_record(request)
+        if student_record is None or not student_record.pk:
+            if wants_json:
+                return JsonResponse(
+                    {"ok": False, "error": "authentication required"},
+                    status=403,
+                )
+            return HttpResponseRedirect(
+                f"{reverse('core:login')}?next={reverse('planner:batch-add')}"
+            )
+
+        if wants_json:
+            try:
+                body = json.loads(request.body.decode("utf-8") or "{}")
+            except (ValueError, UnicodeDecodeError):
+                return JsonResponse(
+                    {"ok": False, "error": "invalid JSON body"}, status=400,
+                )
+            course_code = (body.get("course_code") or "").strip()
+        else:
+            course_code = (request.POST.get("course_code") or "").strip()
+
+        def fail(message: str, status: int):
+            if wants_json:
+                return JsonResponse(
+                    {"ok": False, "error": message}, status=status,
+                )
+            return HttpResponseRedirect(self._next_url_with_params(
+                request, {"enroll_error": message},
+            ))
+
+        record = (
+            CourseRecord.objects.select_related("teacher")
+            .filter(code=course_code)
+            .first()
+        )
+        if record is None:
+            return fail(f"未知課程代碼: {course_code or '(空白)'}", 400)
+
+        active_statuses = [
+            StudentCourseEnrollmentRecord.Status.PLANNED,
+            StudentCourseEnrollmentRecord.Status.ENROLLED,
+        ]
+        active = (
+            StudentCourseEnrollmentRecord.objects
+            .filter(student=student_record, status__in=active_statuses)
+            .select_related("course")
+        )
+        if any(e.course.code == record.code for e in active):
+            # Idempotent: re-enrolling something already on the schedule
+            # is a no-op success, not an error.
+            if wants_json:
+                return JsonResponse({
+                    "ok": True, "course_code": record.code,
+                    "already_enrolled": True,
+                })
+            return HttpResponseRedirect(self._next_url_with_params(
+                request, {"enrolled": record.code},
+            ))
+
+        # UC-2 conflict gate: a course that overlaps the current schedule
+        # can't be enrolled directly — the candidate-pool compare flow is
+        # the place to resolve that.
+        occupied: dict[tuple, str] = {}
+        for e in active:
+            for slot in (e.course.timeslots or []):
+                occupied[(slot.get("day"), slot.get("period"))] = e.course.name
+        for slot in (record.timeslots or []):
+            clash = occupied.get((slot.get("day"), slot.get("period")))
+            if clash:
+                return fail(f"與「{clash}」衝堂，無法直接選課", 409)
+
+        StudentCourseEnrollmentRecord.objects.get_or_create(
+            student=student_record,
+            course=record,
+            semester=current_semester.CODE,
+            defaults={
+                "status": StudentCourseEnrollmentRecord.Status.ENROLLED,
+            },
+        )
+        if wants_json:
+            return JsonResponse({
+                "ok": True,
+                "course_code": record.code,
+                "semester": current_semester.CODE,
+            })
+        return HttpResponseRedirect(self._next_url_with_params(
+            request, {"enrolled": record.code},
+        ))
+
+    @staticmethod
+    def _next_url(request: HttpRequest) -> str:
+        """Same-origin redirect target for the form flow (default: batch-add)."""
+        return _validated_next_url(request, reverse("planner:batch-add"))
+
+    @classmethod
+    def _next_url_with_params(cls, request: HttpRequest, params: dict[str, str]) -> str:
+        """Merge banner params into the ``next`` URL, query-aware."""
+        return _merge_query_params(cls._next_url(request), params)
+
+
+# ---------------------------------------------------------------------------
+# UC-3 — persisted candidate pool endpoints
+# ---------------------------------------------------------------------------
+
+DEFAULT_CANDIDATE_BUCKET = "g1"
+
+
+def _candidate_wants_json(request: HttpRequest) -> bool:
+    """JSON contract trigger: fetch posts send ``Accept: application/json``."""
+    accept = request.headers.get("Accept") or ""
+    return (
+        "application/json" in accept
+        or "application/json" in (request.content_type or "")
+    )
+
+
+def _candidate_request_fields(request: HttpRequest) -> tuple[str, str]:
+    """Extract ``(course_code, bucket)`` from a form- or JSON-encoded POST."""
+    if "application/json" in (request.content_type or ""):
+        try:
+            body = json.loads(request.body.decode("utf-8") or "{}")
+        except (ValueError, UnicodeDecodeError):
+            body = {}
+        course_code = str(body.get("course_code") or "").strip()
+        bucket = str(body.get("bucket") or "").strip()
+    else:
+        course_code = (request.POST.get("course_code") or "").strip()
+        bucket = (request.POST.get("bucket") or "").strip()
+    return course_code, bucket
+
+
+def _normalized_pool_entries(raw: object) -> list[dict]:
+    """Sanitize a stored ``CandidatePoolRecord.entries`` list.
+
+    Drops malformed rows and deduplicates (bucket, code) pairs while
+    preserving order, so junk that ever lands in the JSON column can't
+    propagate into the planner payload.
+    """
+    entries: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+    for entry in raw if isinstance(raw, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        bucket = str(entry.get("bucket") or "").strip()
+        code = str(entry.get("code") or "").strip()
+        if not bucket or not code or (bucket, code) in seen:
+            continue
+        seen.add((bucket, code))
+        entries.append({"bucket": bucket, "code": code})
+    return entries
+
+
+def _pool_buckets_payload(entries: list[dict]) -> list[dict]:
+    """Pool entries → the ``planner_payload.candidate_buckets`` shape."""
+    by_bucket: dict[str, list[str]] = {}
+    for entry in entries:
+        by_bucket.setdefault(entry["bucket"], []).append(entry["code"])
+    return [
+        {"id": bucket, "label": bucket, "candidates": codes, "picked": None}
+        for bucket, codes in sorted(by_bucket.items())
+    ]
+
+
+class _CandidatePoolEndpointBase(View):
+    """Shared plumbing for the candidate add / remove POST endpoints.
+
+    Contract (mirrored by the React planner and the server-rendered
+    forms):
+
+    - form POST → 302 to the validated same-origin ``next`` (default
+      ``planner:planner``) with a banner param appended query-aware
+    - fetch POST with ``Accept: application/json`` → JSON
+      ``{"ok": true, "buckets": [...]}`` in the
+      ``planner_payload.candidate_buckets`` shape
+    - anonymous → login redirect (form) / 403 ``{"ok": false,
+      "reason": "anonymous"}`` (json)
+    """
+
+    http_method_names = ["post"]
+
+    def post(self, request, *args, **kwargs):
+        wants_json = _candidate_wants_json(request)
+        student_record = _resolve_student_record(request)
+        if student_record is None or not student_record.pk:
+            if wants_json:
+                return JsonResponse(
+                    {"ok": False, "reason": "anonymous"}, status=403,
+                )
+            # Send the user back to the page they clicked 加入候選 on
+            # after logging in, not to a hardcoded planner page — the
+            # POSTed "next" is same-origin-validated before reuse.
+            origin = _validated_next_url(request, reverse("planner:planner"))
+            return HttpResponseRedirect(
+                f"{reverse('core:login')}?{urlencode({'next': origin})}"
+            )
+
+        course_code, bucket = _candidate_request_fields(request)
+        if not course_code:
+            return self._fail(request, wants_json, "缺少課程代碼", 400)
+        return self.handle(
+            request,
+            wants_json=wants_json,
+            student_record=student_record,
+            course_code=course_code,
+            bucket=bucket,
+        )
+
+    def handle(self, request: HttpRequest, **kwargs) -> HttpResponse:  # pragma: no cover — abstract
+        raise NotImplementedError
+
+    @staticmethod
+    def _fail(
+        request: HttpRequest, wants_json: bool, message: str, status: int,
+    ) -> HttpResponse:
+        if wants_json:
+            return JsonResponse(
+                {"ok": False, "error": message}, status=status,
+            )
+        return HttpResponseRedirect(_merge_query_params(
+            _validated_next_url(request, reverse("planner:planner")),
+            {"candidate_error": message},
+        ))
+
+    @staticmethod
+    def _succeed(
+        request: HttpRequest, wants_json: bool, entries: list[dict],
+        banner: dict[str, str],
+    ) -> HttpResponse:
+        if wants_json:
+            return JsonResponse(
+                {"ok": True, "buckets": _pool_buckets_payload(entries)},
+            )
+        return HttpResponseRedirect(_merge_query_params(
+            _validated_next_url(request, reverse("planner:planner")),
+            banner,
+        ))
+
+
+class CandidateAddView(_CandidatePoolEndpointBase):
+    """POST /planner/candidates/add/ — persist a course into the pool.
+
+    Fields: ``course_code`` (required), ``bucket`` (optional, default
+    ``g1``), ``next`` (optional same-origin redirect). Unknown course
+    codes bounce back with ``?candidate_error=…`` (form) or a 400 JSON
+    body — never a 500. (bucket, code) pairs are deduplicated, so the
+    add is idempotent.
+    """
+
+    def handle(self, request, *, wants_json, student_record, course_code,
+               bucket):
+        from apps.planner.models import CandidatePoolRecord
+
+        bucket = bucket or DEFAULT_CANDIDATE_BUCKET
+        if not CourseRecord.objects.filter(code=course_code).exists():
+            return self._fail(
+                request, wants_json, f"未知課程代碼: {course_code}", 400,
+            )
+
+        # Serialize concurrent pool edits (two tabs adding at once) the
+        # same way FuturePlanSaveView does: lock the row inside the
+        # transaction so the JSON list update isn't last-write-wins.
+        with transaction.atomic():
+            record, _created = (
+                CandidatePoolRecord.objects.select_for_update().get_or_create(
+                    student=student_record, defaults={"entries": []},
+                )
+            )
+            entries = _normalized_pool_entries(record.entries)
+            if not any(
+                e["bucket"] == bucket and e["code"] == course_code
+                for e in entries
+            ):
+                entries.append({"bucket": bucket, "code": course_code})
+            record.entries = entries
+            record.save(update_fields=["entries", "updated_at"])
+        return self._succeed(
+            request, wants_json, entries, {"candidate_added": course_code},
+        )
+
+
+class CandidateRemoveView(_CandidatePoolEndpointBase):
+    """POST /planner/candidates/remove/ — drop a course from the pool.
+
+    Fields: ``course_code`` (required), ``bucket`` (optional — when
+    omitted the code is removed from EVERY bucket), ``next`` (optional
+    same-origin redirect). Removing an absent code is an idempotent
+    no-op success, and the code is intentionally NOT validated against
+    the catalog: a course deleted from the catalog must still be
+    removable from the pool.
+    """
+
+    def handle(self, request, *, wants_json, student_record, course_code,
+               bucket):
+        from apps.planner.models import CandidatePoolRecord
+
+        with transaction.atomic():
+            record, _created = (
+                CandidatePoolRecord.objects.select_for_update().get_or_create(
+                    student=student_record, defaults={"entries": []},
+                )
+            )
+            entries = [
+                e for e in _normalized_pool_entries(record.entries)
+                if not (
+                    e["code"] == course_code
+                    and (not bucket or e["bucket"] == bucket)
+                )
+            ]
+            record.entries = entries
+            record.save(update_fields=["entries", "updated_at"])
+        return self._succeed(
+            request, wants_json, entries, {"candidate_removed": course_code},
+        )
+
+
+class VersionSaveView(View):
+    """POST endpoint that persists a UC-3 combination as a saved version.
+
+    Body (JSON)::
+
+        {"name": "方案 1", "course_codes": ["CSIE2030", "MATH2010"]}
+
+    This is UC-3's previously-missing step 4: the React planner builds
+    conflict-free combinations client-side, and this endpoint turns one
+    of them into a ``TimetableVersionRecord`` so UC-4 compare, UC-5
+    version history, and the my-schedules page have real data to show.
+
+    Returns ``{"ok": true, "version_id": "...", ...}`` on success.
+    Anonymous users get HTTP 403. Django's default CSRF protection
+    applies — the front-end sends ``X-CSRFToken`` from the cookie.
+    """
+
+    http_method_names = ["post"]
+
+    MAX_COURSES = 15
+
+    def post(self, request, *args, **kwargs):
+        student_record = _resolve_student_record(request)
+        if student_record is None or not student_record.pk:
+            return JsonResponse(
+                {"ok": False, "error": "authentication required"},
+                status=403,
+            )
+
+        try:
+            body = json.loads(request.body.decode("utf-8") or "{}")
+        except (ValueError, UnicodeDecodeError):
+            return JsonResponse(
+                {"ok": False, "error": "invalid JSON body"}, status=400,
+            )
+
+        raw_codes = body.get("course_codes")
+        if not isinstance(raw_codes, list) or not raw_codes:
+            return JsonResponse(
+                {"ok": False, "error": "course_codes must be a non-empty list"},
+                status=400,
+            )
+        codes: list[str] = []
+        for code in raw_codes:
+            if not isinstance(code, str) or not code.strip():
+                return JsonResponse(
+                    {"ok": False, "error": "course_codes entries must be strings"},
+                    status=400,
+                )
+            cleaned = code.strip()
+            if cleaned not in codes:  # de-dup, keep order
+                codes.append(cleaned)
+        if len(codes) > self.MAX_COURSES:
+            return JsonResponse(
+                {"ok": False, "error": f"最多 {self.MAX_COURSES} 門課"},
+                status=400,
+            )
+        valid = set(
+            CourseRecord.objects.filter(code__in=codes).values_list(
+                "code", flat=True,
+            )
+        )
+        unknown = [c for c in codes if c not in valid]
+        if unknown:
+            return JsonResponse(
+                {"ok": False, "error": f"未知課程代碼: {', '.join(unknown)}"},
+                status=400,
+            )
+
+        raw_name = body.get("name")
+        name = raw_name.strip()[:64] if isinstance(raw_name, str) else ""
+
+        from apps.planner.models import TimetableVersionRecord
+
+        with transaction.atomic():
+            existing = (
+                TimetableVersionRecord.objects
+                .select_for_update()
+                .filter(student=student_record)
+            )
+            existing_ids = set(existing.values_list("version_id", flat=True))
+            n = len(existing_ids) + 1
+            version_id = f"v{n}"
+            while version_id in existing_ids:
+                n += 1
+                version_id = f"v{n}"
+            record = TimetableVersionRecord.objects.create(
+                student=student_record,
+                version_id=version_id,
+                name=name or f"方案 {n}",
+                semester=current_semester.CODE,
+                course_codes=codes,
+                # First saved version becomes the active baseline so the
+                # compare / edit-history pages have an anchor.
+                is_active=not existing_ids,
+            )
+        return JsonResponse({
+            "ok": True,
+            "version_id": record.version_id,
+            "name": record.name,
+            "my_schedules_url": reverse("planner:my-schedules"),
+            "compare_url": reverse("planner:compare"),
+        })
+
+
 # ---------------------------------------------------------------------------
 # UC-10 — empty-slot recommendations
 # ---------------------------------------------------------------------------
@@ -1233,18 +1990,93 @@ class EmptySlotsView(MobileAwareView):
 
         planner = build_planner_for_student(student_record)
         empty_slots = empty_slots_for_student(planner.student)
-        recommender = slot_recommender_for_student(planner.student)
-        all_recommendations = recommender.recommend(planner.student, empty_slots)
 
-        # Cap the recommendation list. A student with ~3 enrolled courses
-        # has ~72 empty slots, and SlotRecommender returns every catalog
-        # course whose slots overlap any of them — hundreds of cards
-        # rendered on one page, which is both visually unhelpful and
-        # pushed the payload over 3 MB on production. The recommender
-        # already sorts by rating descending, so the top 30 are the
-        # best-rated candidates.
+        # Candidate pools, most relevant first, replacing the old
+        # full-catalog scan (any catalog course touching any free period
+        # passed — half-conflicting ones included — "ranked" by the
+        # domain rating stub, i.e. effectively unranked):
+        #   1. required-course gaps from the joined identities' real
+        #      課程架構 links
+        #   2. the structures' elective links (本系/學程 electives)
+        #   3. 通識 filler
+        # SlotRecommender now keeps only courses whose EVERY meeting
+        # fits the free slots, so every card is a conflict-free add.
+        from apps.core.models import StudentCourseEnrollmentRecord
+        from apps.graduation.models import RequirementCourseRecord
+        from domain.tools.slot_recommender import SlotRecommender
+
+        taken_codes = set(
+            StudentCourseEnrollmentRecord.objects
+            .filter(student=student_record)
+            .exclude(status=StudentCourseEnrollmentRecord.Status.DROPPED)
+            .values_list("course__code", flat=True)
+        )
+        links = (
+            RequirementCourseRecord.objects
+            .filter(rule__requirement__student_identities__student=student_record)
+            .values_list("course__code", "is_required")
+        )
+        required_gap_codes = {c for c, req in links if req} - taken_codes
+        elective_link_codes = (
+            {c for c, req in links if not req} - taken_codes - required_gap_codes
+        )
+
+        def _fitting(queryset) -> list:
+            courses = [
+                course_record_to_domain(r)
+                for r in queryset.select_related("teacher")
+            ]
+            recommender = SlotRecommender(course_catalog=courses)
+            return recommender.recommend(planner.student, empty_slots)
+
+        tier_required = _fitting(
+            CourseRecord.objects.filter(code__in=required_gap_codes),
+        )
+        tier_elective = _fitting(
+            CourseRecord.objects.filter(code__in=elective_link_codes),
+        )
+        picked_codes = (
+            taken_codes
+            | {c.code for c in tier_required}
+            | {c.code for c in tier_elective}
+        )
+        tier_ge = _fitting(
+            CourseRecord.objects
+            .filter(category="ge")
+            .exclude(code__in=picked_codes),
+        )
+
+        # Rank each tier by REAL review averages (the domain
+        # ``get_avg_rating`` is a 0.0 stub), ties broken by code for a
+        # stable page.
+        from django.db.models import Avg, Q
+
+        from apps.reviews.models import ReviewRecord
+
+        candidate_codes = [
+            c.code for tier in (tier_required, tier_elective, tier_ge)
+            for c in tier
+        ]
+        rating_by_code = {
+            row["course__code"]: row["avg"]
+            for row in (
+                ReviewRecord.objects
+                .filter(course__code__in=candidate_codes)
+                .values("course__code")
+                .annotate(avg=Avg("rating", filter=Q(rating__gt=0)))
+            )
+        }
+
+        def _rank(tier: list) -> list:
+            return sorted(
+                tier,
+                key=lambda c: (-(rating_by_code.get(c.code) or 0.0), c.code),
+            )
+
         _RECOMMENDATION_CAP = 30
-        recommendations = all_recommendations[:_RECOMMENDATION_CAP]
+        recommendations = (
+            _rank(tier_required) + _rank(tier_elective) + _rank(tier_ge)
+        )[:_RECOMMENDATION_CAP]
 
         # Build a {course_code: bucket_name} lookup so each card can
         # show "補 <bucket> 缺口" when the catalog course is what the
@@ -1317,11 +2149,24 @@ class SimulateView(MobileAwareView):
         context = super().get_context_data(**kwargs)
         student_record = _resolve_student_record(self.request)
 
+        # Anonymous visitors get a login prompt like every other planner
+        # page (this view previously rendered the jargon-laden empty
+        # state with no way forward).
+        if student_record is None or not student_record.pk:
+            context["available"] = False
+            context["report_rows"] = []
+            context["report_count"] = 0
+            context["simulate_payload"] = json.dumps(
+                {"available": False, "reports": []}, ensure_ascii=False,
+            )
+            return context
+        context["available"] = True
+
         # Targets default to the union of the student's PLANNED + ENROLLED
         # courses — the "what's my chance for everything I'm trying to take"
         # answer. Override via ?course=<code> repeated.
         target_codes = self.request.GET.getlist("course")
-        if not target_codes and student_record is not None:
+        if not target_codes:
             target_codes = _student_enrolled_codes(student_record)
 
         # Scope the simulator's historical-data build to just the target
@@ -1349,7 +2194,8 @@ class SimulateView(MobileAwareView):
             record = course_lookup.get(r.course_code)
             report_rows.append({
                 "course_code": r.course_code,
-                "course_name": record.name if record else r.course_code,
+                "course_name": record.display_name if record else r.course_code,
+                "annotation": record.name_annotation if record else "",
                 # Credits column on simulate.html used to render "—" because
                 # the row dict literally lacked the key. Surface the real
                 # value from CourseRecord so the table matches the rest of
@@ -1363,6 +2209,12 @@ class SimulateView(MobileAwareView):
 
         context["report_rows"] = report_rows
         context["report_count"] = len(report_rows)
+        # Spec step 1 inputs 課程清單 + 自己的身分; the identity half is
+        # auto-resolved from the login, so surface it read-only for
+        # transparency.
+        context["identity_label"] = (
+            f"{student_record.department} {student_record.grade} 年級"
+        )
         context["simulate_payload"] = json.dumps(
             {"available": True, "reports": report_rows},
             ensure_ascii=False,
@@ -1447,9 +2299,22 @@ class EmailView(MobileAwareView):  # UC-15
         # instructor-less course doesn't 500 the email-petition page.
         _t = target_record.teacher
         context["teacher_name"] = _t.name if _t else "未定教師"
-        context["teacher_email"] = _t.email if _t else ""
+        # Scraped NTNU courses carry a synthetic placeholder address
+        # (<sha1>@scraped.ntnu.edu.tw) minted by import_data when the real
+        # email isn't published. Showing that hash in the To: line reads
+        # like a leftover variable, so blank it — the template degrades to
+        # a name-only recipient.
+        _email = _t.email if _t else ""
+        _is_placeholder = "@scraped." in _email
+        context["teacher_email"] = "" if _is_placeholder else _email
         context["subject"] = subject
         context["body"] = body
+        # Drop the placeholder hash from the mailto recipient too, so the
+        # "在 Mail 開啟" button opens a blank-recipient draft rather than
+        # one addressed to <hash>@scraped.* . Demo courses keep their real
+        # address and are unaffected.
+        if _is_placeholder and _email:
+            mailto_url = mailto_url.replace(_email, "", 1)
         context["mailto_url"] = mailto_url
         return context
 
@@ -1472,6 +2337,16 @@ def _slot_summary_for_record(record) -> str:
         if day is None or period_code is None:
             continue
         parts.append(f"週{day_map.get(day, day)}{period_code}")
+    return " · ".join(parts) if parts else "—"
+
+
+def _slot_summary_for_domain(course) -> str:
+    """Compact slot string for a domain course row."""
+    day_map = {1: "一", 2: "二", 3: "三", 4: "四", 5: "五", 6: "六", 7: "日"}
+    parts = [
+        f"週{day_map.get(slot.day, slot.day)}{slot.period_code or slot.period}"
+        for slot in course.timeslots
+    ]
     return " · ".join(parts) if parts else "—"
 
 
@@ -1564,7 +2439,8 @@ class MySchedulesView(MobileAwareView):  # supporting
             avg_rating = 0.0  # placeholder until reviews-driven rating lands
             enrolled_rows.append({
                 "code": course.code,
-                "name": course.name,
+                "name": course.display_name,
+                "annotation": course.name_annotation,
                 "teacher": course.teacher.name if course.teacher else "—",
                 "category": _category_label(course.category),
                 "credits": course.credits,
@@ -1675,14 +2551,38 @@ class BatchAddView(MobileAwareView):  # supporting
 
     Replaces the hardcoded mock toolbar with the real catalog
     (filtered to courses not yet on the student's schedule) and a
-    live conflict flag per row.
+    live conflict flag per row. The 篩選 dropdown row is the same
+    machinery as UC-1 search (``apply_catalog_filters`` /
+    ``build_filter_selects``), so 系所/類型/學分/評分/A+ 率/負擔/學校
+    behave identically on both pages.
+
+    Rows are paginated (30 per page) — the unpaginated list rendered
+    every addable course in one page (~34000px tall on production),
+    which was unusable on phones. ``total_count`` /
+    ``non_conflict_count`` stay computed over the FULL filtered set so
+    the header keeps showing real totals regardless of the current
+    page.
     """
     template_name = "planner/batch_add.html"
 
+    PAGE_SIZE = 30
+
+    FILTER_PARAMS = (
+        "department", "category", "credits", "min_rating",
+        "min_a_plus_pct", "max_workload", "school",
+    )
+
     def get_context_data(self, **kwargs):
-        from django.db.models import Count, Q
+        from urllib.parse import urlencode
+
+        from django.core.paginator import Paginator
 
         from apps.core.models import StudentCourseEnrollmentRecord
+        from apps.courses.views import (
+            _annotated_courses_with_stats,
+            apply_catalog_filters,
+            build_filter_selects,
+        )
 
         context = super().get_context_data(**kwargs)
         student_record = _resolve_student_record(self.request)
@@ -1691,6 +2591,7 @@ class BatchAddView(MobileAwareView):  # supporting
             context["available"] = False
             context["rows"] = []
             context["total_count"] = 0
+            context["page_obj"] = None
             return context
 
         already_codes = set(
@@ -1704,49 +2605,77 @@ class BatchAddView(MobileAwareView):  # supporting
         student = _student_with_enrollments(student_record)
         existing_domain_courses = list(student.enrolled_courses)
 
-        # Pull the catalog with capacity + enrolled counts annotated.
-        records = (
-            CourseRecord.objects
-            .select_related("teacher")
-            .annotate(
-                live_enrolled=Count(
-                    "enrollments",
-                    filter=Q(enrollments__status__in=[
-                        StudentCourseEnrollmentRecord.Status.PLANNED,
-                        StudentCourseEnrollmentRecord.Status.ENROLLED,
-                    ]),
-                ),
-            )
-            # Show only courses the student isn't already on so the
-            # batch-add list is actually useful.
-            .exclude(code__in=already_codes)
-            .order_by("code")[:200]
+        # The catalog comes from the shared UC-1 pipeline: domain
+        # courses plus the per-code stats dict that backs the rating /
+        # A+ / workload filters and the 人數 column. Only courses the
+        # student isn't already on are addable.
+        domain_courses, course_stats = _annotated_courses_with_stats()
+        params = {
+            key: (self.request.GET.get(key) or "").strip()
+            for key in self.FILTER_PARAMS
+        }
+        addable = [c for c in domain_courses if c.code not in already_codes]
+        filtered = sorted(
+            apply_catalog_filters(addable, params, course_stats),
+            key=lambda c: c.code,
         )
 
         rows = []
-        for record in records:
-            candidate_course = course_record_to_domain(record)
+        for course in filtered:
+            stats = course_stats.get(course.code, {})
             is_conflict = any(
-                candidate_course.conflicts(existing)
+                course.conflicts(existing)
                 for existing in existing_domain_courses
             )
             rows.append({
-                "code": record.code,
-                "name": record.name,
-                "teacher": record.teacher.name if record.teacher else "—",
-                "credits": record.credits,
-                "category": _category_label(record.category),
-                "slot_label": _slot_summary_for_record(record),
-                "capacity": record.capacity,
-                "enrolled": record.live_enrolled,
+                "code": course.code,
+                "name": course.name,
+                "annotation": stats.get("annotation", ""),
+                "teacher": course.teacher.name,
+                "credits": course.credits,
+                "category": course.category_label(),
+                "slot_label": _slot_summary_for_domain(course),
+                "capacity": stats.get("capacity", 0),
+                "enrolled": stats.get("enrolled", 0),
                 "is_conflict": is_conflict,
             })
 
+        # Paginate AFTER computing the totals: the header text
+        # (顯示 X 門可加入課程 · 不衝堂 Y 門) must reflect the whole
+        # addable set, not just the slice on screen. ``get_page``
+        # clamps junk / out-of-range page numbers to a valid page
+        # instead of raising.
+        paginator = Paginator(rows, self.PAGE_SIZE)
+        page_obj = paginator.get_page(self.request.GET.get("page"))
+
+        active_filters = {k: v for k, v in params.items() if v}
+        # 直接選課 posts ``next`` back here; carry the active filters
+        # and the current page so the redirect lands on the list the
+        # student was looking at. Page 1 with no filters stays a bare
+        # URL (pinned by tests).
+        next_params = dict(active_filters)
+        if page_obj.number > 1:
+            next_params["page"] = page_obj.number
+        # Pagination links re-emit the filters plus any enroll banner
+        # params; the page number itself is appended per-link in the
+        # template.
+        banner_params = {
+            key: self.request.GET[key]
+            for key in ("enrolled", "enroll_error")
+            if self.request.GET.get(key)
+        }
+
         context["available"] = True
         context["rows"] = rows
+        context["page_obj"] = page_obj
         context["total_count"] = len(rows)
         context["non_conflict_count"] = sum(
             1 for r in rows if not r["is_conflict"]
+        )
+        context["filter_selects"] = build_filter_selects(params)
+        context["next_query"] = urlencode(next_params)
+        context["page_querystring"] = urlencode(
+            {**active_filters, **banner_params},
         )
         return context
 

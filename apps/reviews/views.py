@@ -9,10 +9,11 @@ from typing import TYPE_CHECKING
 
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
-from django.db.models import Avg, Count
-from django.http import HttpResponseRedirect
+from django.db.models import Avg, Count, F
+from django.http import HttpResponseRedirect, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.urls import reverse_lazy
+from django.views import View
 
 # ``resolve_authenticated_student`` is aliased so the call sites lower in
 # this file stay stable. The helper centralises the rule that anonymous
@@ -139,7 +140,8 @@ class ReviewsFeedView(MobileAwareView):
         for r in page_obj.object_list:
             cards.append({
                 "code": r.code,
-                "name": r.name,
+                "name": r.display_name,
+                "annotation": r.name_annotation,
                 "teacher": teacher_full_label(r),
                 "credits": r.credits,
                 "category": r.get_category_display(),
@@ -201,7 +203,8 @@ class WantedBoardView(MobileAwareView):
         for record in candidates:
             rows.append({
                 "code": record.code,
-                "name": record.name,
+                "name": record.display_name,
+                "annotation": record.name_annotation,
                 "teacher": record.teacher.name if record.teacher else "—",
                 "credits": record.credits,
                 "category": _wanted_category_label(record.category),
@@ -266,6 +269,9 @@ class WriteReviewView(LoginRequiredMixin, MobileAwareView):
                 and course_record.teacher.email == self.request.user.username
             ):
                 self_review_blocked = True
+        context["course_annotation"] = (
+            course_record.name_annotation if course_record else ""
+        )
 
         form_values = context.get("form_values") or {}
         # Pre-shape so the template can iterate without custom filters.
@@ -289,7 +295,9 @@ class WriteReviewView(LoginRequiredMixin, MobileAwareView):
             "course_code": code,
             "course": course_record,
             "mode": mode,
-            "score_choices": list(range(0, 6)),
+            # 1–5 only: a 0 "score" is indistinguishable from a missing
+            # radio group, so the form no longer offers it (see post()).
+            "score_choices": list(range(1, 6)),
             "dim_meta": dim_meta,
             "section_meta": section_meta,
             "semester_value": form_values.get("semester", current_semester.CODE),
@@ -333,7 +341,17 @@ class WriteReviewView(LoginRequiredMixin, MobileAwareView):
         except (ValueError, TypeError):
             return self._rerender(
                 request, code, mode,
-                form_error="四維評分必須為 0–5 的整數。",
+                form_error="四維評分必須為 1–5 的整數。",
+            )
+
+        # The form labels the 4-dim rubric as required, but an untouched
+        # radio group posts nothing and the "0" default above silently
+        # published a bogus 0/0/0/0 review. Reject anything below 1 so a
+        # missing dimension can't masquerade as a real score.
+        if min(tq, cd, wl, gs) < 1:
+            return self._rerender(
+                request, code, mode,
+                form_error="請完成 4 維評分（每項 1–5 分）。",
             )
 
         semester = request.POST.get("semester", "").strip()
@@ -390,6 +408,41 @@ class WriteReviewView(LoginRequiredMixin, MobileAwareView):
         return self.render_to_response(context)
 
 
+class ReviewHelpfulView(View):
+    """POST /reviews/helpful/<id>/ — mark a review as 有幫助 (UC-13).
+
+    JSON endpoint consumed by the 👍 button on the course detail page.
+    Login is required; anonymous callers get a 403 JSON body (a login
+    redirect would be swallowed silently by ``fetch``). One vote per
+    review per session: voted ids are tracked in the session, so a
+    second click returns the current count without incrementing.
+    """
+
+    def post(self, request, review_id: int):
+        if not request.user.is_authenticated:
+            return JsonResponse(
+                {"ok": False, "error": "請先登入後再標記有幫助。"},
+                status=403,
+            )
+        review = get_object_or_404(ReviewRecord, pk=review_id)
+        voted_ids = request.session.get("helpful_voted_review_ids", [])
+        if review_id in voted_ids:
+            return JsonResponse({
+                "ok": True,
+                "helpful": review.helpful,
+                "already_voted": True,
+            })
+        # F() expression keeps the increment atomic under concurrency.
+        ReviewRecord.objects.filter(pk=review_id).update(helpful=F("helpful") + 1)
+        review.refresh_from_db(fields=["helpful"])
+        request.session["helpful_voted_review_ids"] = [*voted_ids, review_id]
+        return JsonResponse({
+            "ok": True,
+            "helpful": review.helpful,
+            "already_voted": False,
+        })
+
+
 class CourseDetailView(MobileAwareView):
     """P15: course detail — UC-11 ratings, UC-12 grades, UC-13 reviews list,
     UC-15 petition modal.
@@ -406,6 +459,9 @@ class CourseDetailView(MobileAwareView):
             code=kwargs["course_code"],
         )
         course = course_record_to_domain(course_record)
+        # 通識 admission-cohort note (empty for most courses) — the page
+        # header shows the clean name and hovers this.
+        context["course_annotation"] = course_record.name_annotation
 
         enrolled_count = course_record.enrollments.filter(
             status__in=[
@@ -460,6 +516,15 @@ class CourseDetailView(MobileAwareView):
             for tpl in generator.get_predefined_templates()
         ]
 
+        # Mirror the planner email view: real-catalog teachers carry a
+        # synthetic ``<sha1>@scraped.<school>.edu.tw`` placeholder minted
+        # by import_data when the real address isn't published. Blank it
+        # so petition.js shows its "信箱缺漏" notice instead of opening a
+        # mailto draft addressed to a dead hash address.
+        teacher_email = course.teacher.email or ""
+        if "@scraped." in teacher_email:
+            teacher_email = ""
+
         petition_config = {
             "modalId": "petitionModal",
             "openBtnId": "open-petition-btn",
@@ -470,7 +535,7 @@ class CourseDetailView(MobileAwareView):
             "tabClass": ".template-tab",
             "maxChars": generator.MAX_CHARS,
             "data": {
-                "teacherEmail": course.teacher.email,
+                "teacherEmail": teacher_email,
                 "teacherName": course.teacher.name,
                 "courseName": course.name,
                 "courseCode": course.code,

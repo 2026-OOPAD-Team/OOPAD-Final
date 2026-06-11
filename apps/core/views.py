@@ -107,6 +107,18 @@ class LoginView(MobileAwareView):
     """
     template_name = "core/login.html"
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        # Surface the post-login destination so the form can carry it
+        # through the POST (and through a failed-attempt re-render —
+        # previously the error re-render dropped ?next= and a corrected
+        # second attempt landed on the default home page).
+        context.setdefault(
+            "next",
+            self.request.POST.get("next") or self.request.GET.get("next") or "",
+        )
+        return context
+
     def post(self, request, *args, **kwargs):
         # The login form historically used ``name="email"``; accept both
         # for compat. Treat the value literally as a Django username.
@@ -125,6 +137,13 @@ class LoginView(MobileAwareView):
             return self._render_error(request, "帳號或密碼錯誤。")
 
         login(request, user)
+        # Honour the 7 天內保持登入 checkbox: checked → 7-day session,
+        # unchecked → expire when the browser closes. The checkbox was
+        # previously decorative (never read).
+        if request.POST.get("remember"):
+            request.session.set_expiry(7 * 24 * 3600)
+        else:
+            request.session.set_expiry(0)
         # Only honour a ``next`` target that points back at our own host.
         # Without this guard ``/login/?next=https://evil.com`` would bounce
         # the freshly-authenticated user off-site (open redirect / phishing
@@ -269,6 +288,19 @@ class NotificationsView(MobileAwareView):
         return context
 
 
+class MeView(MobileAwareView):
+    """Personal hub — the mobile tabbar's 個人 destination.
+
+    A simple responsive list of account-level entries (notifications,
+    calendar sync, themes, course records) plus a logout form. The page
+    renders its own anonymous state — a login CTA card — instead of
+    redirecting, so the tabbar tab never bounces guests through a
+    redirect chain. Teachers see the same page minus student-only rows.
+    The layout is a single centered column, so no ``_m`` template.
+    """
+    template_name = "core/me.html"
+
+
 def _notification_time_label(created_at, now) -> str:
     """Render the timestamp the way the notifications card expects.
 
@@ -282,3 +314,19 @@ def _notification_time_label(created_at, now) -> str:
     if delta_days == 1:
         return f"昨天 {created_at.strftime('%H:%M')}"
     return f"{created_at.month} 月 {created_at.day} 日"
+
+
+def csrf_failure(request, reason: str = ""):
+    """Friendly replacement for Django's bare 「禁止 (403)」 CSRF page.
+
+    The common trigger here is the token-rotation race: logging in (or
+    switching accounts) in one tab rotates the CSRF cookie, so a form
+    rendered earlier in another tab carries a stale token. base.html
+    re-syncs tokens at submit time, but a cleared cookie can still land
+    here — explain the situation and offer a way back instead of a
+    debugging hint.
+    """
+    import logging
+
+    logging.getLogger(__name__).warning("CSRF failure: %s (%s)", reason, request.path)
+    return render(request, "core/csrf_failure.html", status=403)

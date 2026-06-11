@@ -115,9 +115,12 @@ _CATEGORY_MAP = {
 def course_record_to_domain(record: CourseRecord) -> BaseCourse:
     cls = _CATEGORY_MAP[record.category]
     school = getattr(record, "school", "ntnu") or "ntnu"
+    # Domain courses carry the display name; the 通識 admission-cohort
+    # annotation stays on the ORM row (``CourseRecord.name_annotation``)
+    # and surfaces as hover info where the UI wants it.
     return cls(
         code=record.code,
-        name=record.name,
+        name=record.display_name,
         credits=record.credits,
         timeslots=tuple(_timeslot_from_dict(d, default_school=school) for d in record.timeslots),
         prereqs=tuple(record.prereq_codes),

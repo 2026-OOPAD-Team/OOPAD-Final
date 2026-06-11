@@ -20,9 +20,45 @@ from apps.graduation.views import (
     _build_target_options,
     _compute_feasibility_tabs,
     _default_target_semester,
+    _semesters_until,
+    _snap_to_offered_target,
 )
 
 pytestmark = pytest.mark.django_db
+
+
+# ---------------------------------------------------------------------------
+# Tester feedback: a "115-3 第三學期" summer suggestion that is not one of
+# the four selectable target tabs read as a numeric error. The suggestion
+# must snap up to the next OFFERED (term 1/2) tab.
+# ---------------------------------------------------------------------------
+
+
+def test_snap_rounds_summer_term_to_next_offered_tab() -> None:
+    # 大二下 student (grade 2): tabs are 115-2 / 116-1 / 116-2 / 117-1.
+    # A raw summer 115-3 must snap up to the first offered tab >= it = 116-1.
+    assert _snap_to_offered_target("115-3", grade=2) == "116-1"
+
+
+def test_snap_keeps_an_already_offered_semester() -> None:
+    assert _snap_to_offered_target("116-1", grade=2) == "116-1"
+
+
+def test_snap_never_returns_a_term_3() -> None:
+    for raw in ("114-3", "115-3", "116-3", "117-3"):
+        snapped = _snap_to_offered_target(raw, grade=2)
+        assert snapped is None or not snapped.endswith("-3")
+
+
+def test_snap_none_passthrough() -> None:
+    assert _snap_to_offered_target(None, grade=2) is None
+
+
+def test_semesters_until_counts_regular_terms() -> None:
+    # CURRENT_SEMESTER is 114-2.
+    assert _semesters_until("114-2") == 0
+    assert _semesters_until("115-2") == 2
+    assert _semesters_until("116-1") == 3
 
 
 def _setup_feasibility_case() -> None:
@@ -97,6 +133,39 @@ def test_feasibility_view_exposes_backend_context(rf) -> None:
     assert context["feasibility_summary"]["blocker_count"] == 2
     assert context["risks"][0].course_code == "CSIE4070"
     assert context["credit_deficits"] == [{"identity_name": "AI 學程", "deficit": 3}]
+
+
+def test_apply_plan_url_carries_risk_courses(rf) -> None:
+    # 套用建議排課 must deep-link the risk courses into the planner via the
+    # ``?slot=<bucket>:<code>`` bootstrap instead of a bare planner link.
+    _setup_feasibility_case()
+    request = rf.get("/graduation/feasibility/?target=113-1")
+    request.is_mobile = False
+    view = FeasibilityView()
+    view.setup(request)
+
+    context = view.get_context_data()
+
+    assert context["risks"]
+    assert "slot=" in context["apply_plan_url"]
+    assert "CSIE4070" in context["apply_plan_url"]
+
+
+def test_apply_plan_url_plain_when_no_risks(rf) -> None:
+    # A student with no course requirements has no risks; the button then
+    # just navigates to the planner without query params.
+    StudentRecord.objects.create(
+        student_id="41143207s", name="無風險", department="CSIE", grade=3,
+    )
+    request = rf.get("/graduation/feasibility/")
+    request.is_mobile = False
+    view = FeasibilityView()
+    view.setup(request)
+
+    context = view.get_context_data()
+
+    assert not context["risks"]
+    assert "slot=" not in context["apply_plan_url"]
 
 
 def test_feasibility_page_renders_backend_data(client) -> None:

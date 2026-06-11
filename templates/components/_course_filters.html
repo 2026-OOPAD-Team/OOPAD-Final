@@ -1,0 +1,36 @@
+{% comment %}
+Shared 篩選 dropdown row (系所/類型/學分/評分/A+ 率/負擔/學校).
+Context: ``filter_selects`` from apps.courses.views.build_filter_selects.
+Each select submits its enclosing GET form on change, which also resets
+pagination (page isn't a form field). 不限 = empty value = filter off.
+{% endcomment %}
+<style>
+  .filter-select {
+    padding: 5px 26px 5px 9px; border-radius: var(--radius);
+    border: 1.5px solid var(--border); background: var(--bg-elevated);
+    color: var(--text); font-size: 12.5px; cursor: pointer;
+    appearance: auto;
+  }
+  .filter-select:focus { outline: none; border-color: var(--primary-700); }
+  .filter-select[data-active="true"] {
+    border-color: var(--primary-700); background: var(--primary-50);
+    color: var(--primary-700); font-weight: 600;
+  }
+</style>
+<div class="flex flex-wrap items-center gap-2 hot" data-hot="filter-selects">
+  <span class="text-xs font-semibold mr-1" style="color: var(--text-muted)">篩選：</span>
+  {% for sel in filter_selects %}
+    <label class="inline-flex items-center gap-1.5 text-xs" style="color: var(--text-muted)">
+      {{ sel.label }}
+      <select name="{{ sel.name }}" class="filter-select"
+              aria-label="{{ sel.label }}篩選"
+              onchange="this.dataset.active = String(!!this.value); this.form.requestSubmit();"
+              {% for opt in sel.options %}{% if opt.selected %}data-active="true"{% endif %}{% endfor %}>
+        <option value="">不限</option>
+        {% for opt in sel.options %}
+          <option value="{{ opt.value }}" {% if opt.selected %}selected{% endif %}>{{ opt.label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+  {% endfor %}
+</div>

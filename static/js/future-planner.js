@@ -4,6 +4,9 @@
 // student drag recommendation chips into editable semester columns,
 // debounces an autosave to /planner/future/save/, and surfaces
 // prerequisite violations as red borders on offending course chips.
+// A debounced catalog search (/planner/future/search/) feeds extra
+// courses into the tray so the plan is not limited to the 8
+// curriculum-derived recommendations.
 //
 // State shape (kept in memory only):
 //
@@ -41,6 +44,7 @@
     recommendations: (payload.predictions || []).map(p => ({
       code: p.code,
       name: p.name,
+      annotation: p.annotation || '',
       credits: p.credits || 0,
       category: p.category || '',
       reason: p.reason || '',
@@ -48,8 +52,13 @@
       prereqs: p.prereqs || [],
     })),
     saveUrl: payload.save_url || '/planner/future/save/',
+    searchUrl: payload.search_url || '/planner/future/search/',
     available: payload.available !== false,
   };
+
+  // Catalog search results (raw rows from /planner/future/search/).
+  // Kept outside `state` because they are transient UI, not plan data.
+  let searchResults = [];
 
   // Seed plan from server snapshot. Server emits { "0": [{code,...}], ... }
   // already including past/current real enrollment + any saved future
@@ -127,7 +136,7 @@
           data-source="plan"
           data-source-idx="${i}">
           ${closeBtn}
-          <span class="font-medium hover:underline cursor-pointer" data-act="open" data-code="${escapeHtml(c.code)}">${escapeHtml(c.name)}</span>
+          <span class="font-medium hover:underline cursor-pointer" data-act="open" data-code="${escapeHtml(c.code)}" title="${escapeHtml(c.annotation || '')}">${escapeHtml(c.name)}</span>
           <span class="meta">${escapeHtml(c.code)}${!editable ? ' · 🔒' : ''}</span>
         </div>`;
       }).join('');
@@ -175,7 +184,7 @@
         data-anchor="${escapeHtml(c.code)}"
         data-code="${escapeHtml(c.code)}"
         data-source="tray">
-        <span class="font-medium hover:underline cursor-pointer" data-act="open" data-code="${escapeHtml(c.code)}">${escapeHtml(c.name)}</span>
+        <span class="font-medium hover:underline cursor-pointer" data-act="open" data-code="${escapeHtml(c.code)}" title="${escapeHtml(c.annotation || '')}">${escapeHtml(c.name)}</span>
         <span class="meta">${escapeHtml(c.code)} ${c.is_required ? '· 必修' : ''}</span>
         ${reasonLine}
       </div>`;
@@ -183,12 +192,120 @@
   }
 
   function rerender() {
+    // Every rerender replaces the chip nodes wholesale, so a pending
+    // tap selection would point at detached elements — drop it first.
+    clearTapSelection();
     renderColumns();
     renderTray();
+    renderSearchResults();
     drawLines();
   }
 
+  // ------- catalog search -----------------------------------------------
+  // The tray only ever holds up to 8 curriculum-derived chips, so the
+  // search box lets the student pull ANY catalog course into the tray;
+  // from there the normal drag / tap-to-move flow applies.
+
+  let searchTimer = null;
+  let searchSeq = 0;
+
+  function knownCodes() {
+    const set = new Set();
+    Object.values(state.plan).forEach(list => list.forEach(c => set.add(c.code)));
+    state.recommendations.forEach(c => set.add(c.code));
+    return set;
+  }
+
+  function setSearchStatus(text, isError) {
+    const el = document.getElementById('future-search-status');
+    if (!el) return;
+    el.textContent = text || '';
+    el.style.color = isError ? 'var(--danger-500, #ef4444)' : 'var(--text-muted)';
+  }
+
+  function renderSearchResults() {
+    const box = document.getElementById('future-search-results');
+    if (!box) return;
+    if (!searchResults.length) {
+      box.style.display = 'none';
+      box.innerHTML = '';
+      return;
+    }
+    const placed = knownCodes();
+    box.style.display = 'flex';
+    box.innerHTML = searchResults.map(r => {
+      const inPlan = placed.has(r.code);
+      const button = inPlan
+        ? '<span class="text-[11px]" style="color: var(--text-soft); white-space: nowrap;">已在計畫或托盤</span>'
+        : `<button type="button" class="btn btn-secondary btn-sm" data-act="search-add" data-code="${escapeHtml(r.code)}">加入托盤</button>`;
+      const teacher = r.teacher ? ` · ${escapeHtml(r.teacher)}` : '';
+      return `<div class="flex items-center justify-between gap-3 px-3 py-2 rounded-lg" style="background: var(--bg-elevated); border: 1px solid var(--border);">
+        <div class="min-w-0">
+          <span class="font-medium text-[13px]" title="${escapeHtml(r.annotation || r.name)}">${escapeHtml(r.name)}</span>
+          <span class="text-[11px]" style="color: var(--text-muted); font-family: var(--font-mono);"> ${escapeHtml(r.code)}</span>
+          <div class="text-[11px]" style="color: var(--text-soft);">${escapeHtml(r.category || '')} · ${r.credits || 0} 學分${teacher}</div>
+        </div>
+        ${button}
+      </div>`;
+    }).join('');
+  }
+
+  function runSearch(q) {
+    const seq = ++searchSeq;
+    setSearchStatus('搜尋中…');
+    fetch(`${state.searchUrl}?q=${encodeURIComponent(q)}`, { credentials: 'same-origin' })
+      .then(resp => resp.json())
+      .then(data => {
+        if (seq !== searchSeq) return; // stale response, a newer query is out
+        searchResults = (data && data.results) || [];
+        renderSearchResults();
+        setSearchStatus(searchResults.length ? `${searchResults.length} 筆結果` : '沒有符合的課程');
+      })
+      .catch(() => {
+        if (seq !== searchSeq) return;
+        setSearchStatus('搜尋失敗，請稍後再試', true);
+      });
+  }
+
+  function onSearchInput(e) {
+    const q = e.target.value.trim();
+    clearTimeout(searchTimer);
+    if (!q) {
+      searchSeq += 1; // invalidate any in-flight response
+      searchResults = [];
+      renderSearchResults();
+      setSearchStatus('');
+      return;
+    }
+    searchTimer = setTimeout(() => runSearch(q), 300);
+  }
+
+  function addSearchResultToTray(code) {
+    const row = searchResults.find(r => r.code === code);
+    if (!row) return;
+    if (knownCodes().has(code)) {
+      showToast('這門課已經在計畫或托盤中', 'info');
+      renderSearchResults();
+      return;
+    }
+    state.recommendations.push({
+      code: row.code,
+      name: row.name,
+      annotation: row.annotation || '',
+      credits: row.credits || 0,
+      category: row.category || '',
+      reason: '搜尋加入',
+      is_required: false,
+      prereqs: row.prereqs || [],
+    });
+    rerender();
+    showToast(`已將 ${row.name} 加入托盤，拖曳或點選即可排入學期`, 'ok');
+  }
+
   // ------- drag/drop ---------------------------------------------------
+  // HTML5 drag & drop covers mouse users; the tap-to-move section below
+  // covers touch screens (where dragstart/drop never fire). Both paths
+  // funnel into the same performMove() so state + autosave stay in sync.
 
   let dragState = null;
 
@@ -208,8 +325,20 @@
     } else {
       dragState = { code, from: 'tray' };
     }
+    // A real drag takes over: cancel any pending tap selection and flag
+    // the drag so the click some browsers synthesize right after the
+    // drag ends does not get misread as a tap-to-select.
+    clearTapSelection();
+    wasDragged = true;
     e.dataTransfer.effectAllowed = 'move';
     try { e.dataTransfer.setData('text/plain', code); } catch (_) { /* noop */ }
+  }
+
+  function onDragEnd() {
+    dragState = null;
+    // Re-arm tap handling on the next tick so the trailing click event
+    // (if the browser emits one) still sees wasDragged === true.
+    setTimeout(() => { wasDragged = false; }, 0);
   }
 
   function onDragOver(e) {
@@ -220,19 +349,22 @@
     e.dataTransfer.dropEffect = 'move';
   }
 
-  function applyMove(toTarget /* {kind:'semester', idx} | {kind:'tray'} */) {
-    if (!dragState) return;
-    const code = dragState.code;
+  // Shared by the drop handler and the tap-to-move handler.
+  // move:     {code, from: 'plan'|'tray', fromIdx?}
+  // toTarget: {kind:'semester', idx} | {kind:'tray'}
+  function performMove(move, toTarget) {
+    if (!move) return;
+    const code = move.code;
 
     // Pull from source.
     let course = null;
-    if (dragState.from === 'plan') {
-      const arr = state.plan[String(dragState.fromIdx)] || [];
+    if (move.from === 'plan') {
+      const arr = state.plan[String(move.fromIdx)] || [];
       const idx = arr.findIndex(c => c.code === code);
       if (idx >= 0) {
         course = arr.splice(idx, 1)[0];
       }
-    } else if (dragState.from === 'tray') {
+    } else if (move.from === 'tray') {
       const idx = state.recommendations.findIndex(c => c.code === code);
       if (idx >= 0) {
         // Re-shape the recommendation entry to a plan entry; both
@@ -248,17 +380,14 @@
         };
       }
     }
-    if (!course) {
-      dragState = null;
-      return;
-    }
+    if (!course) return;
 
     // Push to destination.
     if (toTarget.kind === 'semester') {
       const destIdx = String(toTarget.idx);
       if (!isEditableSemester(toTarget.idx)) {
         // Drop on read-only column = revert.
-        revertDragSource(course);
+        revertMoveSource(move, course);
       } else {
         state.plan[destIdx] = state.plan[destIdx] || [];
         // Guard against duplicate inside the same column (rare — only
@@ -267,7 +396,7 @@
         if (!state.plan[destIdx].some(c => c.code === course.code)) {
           state.plan[destIdx].push(course);
         } else {
-          revertDragSource(course);
+          revertMoveSource(move, course);
         }
       }
     } else if (toTarget.kind === 'tray') {
@@ -287,16 +416,15 @@
       });
     }
 
-    dragState = null;
     rerender();
     queueSave();
   }
 
-  function revertDragSource(course) {
+  function revertMoveSource(move, course) {
     // Used when the drop target was invalid; we already spliced the
     // course out of its source, so re-insert it.
-    if (dragState.from === 'plan') {
-      const idx = String(dragState.fromIdx);
+    if (move.from === 'plan') {
+      const idx = String(move.fromIdx);
       state.plan[idx] = state.plan[idx] || [];
       state.plan[idx].push(course);
     } else {
@@ -317,12 +445,105 @@
     const dropTarget = e.target.closest('[data-drop]');
     if (!dropTarget) return;
     e.preventDefault();
+    const move = dragState;
+    dragState = null;
     const kind = dropTarget.dataset.drop;
     if (kind === 'semester') {
-      applyMove({ kind: 'semester', idx: Number(dropTarget.dataset.idx) });
+      performMove(move, { kind: 'semester', idx: Number(dropTarget.dataset.idx) });
     } else if (kind === 'tray') {
-      applyMove({ kind: 'tray' });
+      performMove(move, { kind: 'tray' });
     }
+    // performMove() rerenders the canvas, detaching the drag source
+    // node; Chrome then fires dragend at the detached node, which never
+    // bubbles up to the document-level onDragEnd. Re-arm the flag here
+    // as well so a successful drop cannot leave wasDragged stuck true
+    // and eat the user's next click. The synthesized post-drag click
+    // (if the browser emits one) fires before this timeout runs, so
+    // the guard in onClick still swallows it.
+    setTimeout(() => { wasDragged = false; }, 0);
+  }
+
+  // ------- tap-to-move (touch fallback) ---------------------------------
+  // HTML5 drag & drop does not fire on touch screens at all, so we offer
+  // an equivalent two-tap flow: tap a course card to select it, then tap
+  // a semester column (or the recommendation tray) to move it there.
+  // Plain click events fire for both touch and mouse, so desktop users
+  // get this as a bonus without losing drag & drop.
+
+  let tapSelection = null; // {code, from: 'plan'|'tray', fromIdx?}
+  let wasDragged = false;  // true between dragstart and just after dragend
+
+  function clearTapSelection() {
+    tapSelection = null;
+    document.querySelectorAll('.course-chip.tap-selected')
+      .forEach(el => el.classList.remove('tap-selected'));
+    document.querySelectorAll('.tap-target')
+      .forEach(el => el.classList.remove('tap-target'));
+  }
+
+  function selectChip(chip, move) {
+    clearTapSelection();
+    tapSelection = move;
+    chip.classList.add('tap-selected');
+    // Highlight every valid destination so the second tap is obvious.
+    document.querySelectorAll('[data-drop="semester"]')
+      .forEach(el => el.classList.add('tap-target'));
+    if (move.from !== 'tray') {
+      const tray = document.getElementById('predictions');
+      if (tray) tray.classList.add('tap-target');
+    }
+  }
+
+  function handleTap(e) {
+    // 1) Tapping a movable course chip toggles / switches the selection.
+    const chip = e.target.closest('.course-chip');
+    if (chip && chip.dataset.code) {
+      const source = chip.dataset.source;
+      if (source === 'plan' && !isEditableSemester(Number(chip.dataset.sourceIdx))) {
+        return; // locked (past/current) chips cannot be picked up
+      }
+      const sameChip = tapSelection
+        && tapSelection.code === chip.dataset.code
+        && tapSelection.from === source
+        && (source !== 'plan' || String(tapSelection.fromIdx) === chip.dataset.sourceIdx);
+      if (sameChip) {
+        clearTapSelection();
+        return;
+      }
+      selectChip(chip, source === 'plan'
+        ? { code: chip.dataset.code, from: 'plan', fromIdx: chip.dataset.sourceIdx }
+        : { code: chip.dataset.code, from: 'tray' });
+      return;
+    }
+
+    // 2) With a chip selected, tapping a destination performs the move.
+    if (!tapSelection) return;
+    let dropTarget = e.target.closest('[data-drop]');
+    if (!dropTarget) {
+      // Be forgiving: a tap anywhere on a column (header included)
+      // counts as targeting that column's drop zone.
+      const col = e.target.closest('.term-col');
+      if (col) dropTarget = col.querySelector('[data-drop]');
+    }
+    if (dropTarget) {
+      const move = tapSelection;
+      clearTapSelection();
+      const kind = dropTarget.dataset.drop;
+      if (kind === 'semester') {
+        const idx = Number(dropTarget.dataset.idx);
+        if (move.from === 'plan' && Number(move.fromIdx) === idx) return; // no-op
+        performMove(move, { kind: 'semester', idx });
+      } else if (kind === 'tray' && move.from !== 'tray') {
+        performMove(move, { kind: 'tray' });
+      }
+      return;
+    }
+    // Tapping anywhere else cancels the pending selection.
+    clearTapSelection();
+  }
+
+  function onKeyDown(e) {
+    if (e.key === 'Escape' && tapSelection) clearTapSelection();
   }
 
   // ------- save (debounced) --------------------------------------------
@@ -471,9 +692,37 @@
   function drawLines() {
     const svg = document.getElementById('prereq-svg');
     if (!svg) return;
-    const root = svg.parentElement.getBoundingClientRect();
-    svg.setAttribute('width', root.width);
-    svg.setAttribute('height', root.height);
+    const scroller = svg.parentElement; // .future-terms-scroll (overflow-x: auto)
+
+    // The SVG overlay is position:absolute inside the scroller, so it
+    // scrolls WITH the content: its (0,0) is the content origin, not the
+    // visible box. Two things follow:
+    //   1. the canvas must span the scroll CONTENT (scrollWidth/Height),
+    //      otherwise lines past the first viewport-width get clipped on
+    //      phones where the 280px columns overflow horizontally;
+    //   2. endpoints must be content-space coordinates, i.e. viewport
+    //      offsets plus scrollLeft/scrollTop, or any redraw while the
+    //      user is scrolled lands the lines shifted by the scroll amount.
+    // Collapse the overlay before measuring so a previously enlarged SVG
+    // can never hold the scroll area open after the content shrinks
+    // (e.g. resizing from the scrolled mobile layout back to desktop).
+    svg.style.width = '0px';
+    svg.style.height = '0px';
+    const contentWidth = scroller.scrollWidth;
+    const contentHeight = scroller.scrollHeight;
+    // Matching the content size exactly cannot inflate scrollWidth in a
+    // feedback loop: the overlay starts at the content origin and ends
+    // at the content edge, so it adds no scrollable overflow. The
+    // explicit style is required because the template's inline
+    // width:100%/height:100% would override the attributes alone.
+    svg.style.width = contentWidth + 'px';
+    svg.style.height = contentHeight + 'px';
+    svg.setAttribute('width', contentWidth);
+    svg.setAttribute('height', contentHeight);
+
+    const root = scroller.getBoundingClientRect();
+    const scrollLeft = scroller.scrollLeft;
+    const scrollTop = scroller.scrollTop;
 
     const allCourses = [];
     Object.values(state.plan).forEach(list => allCourses.push(...list));
@@ -491,9 +740,11 @@
       const el = document.querySelector(`#terms [data-anchor="${CSS.escape(anchor)}"]`);
       if (!el) return null;
       const r = el.getBoundingClientRect();
+      // Viewport offset relative to the scroller, shifted into content
+      // space so the point stays glued to its card at any scroll offset.
       return {
-        x: side === 'right' ? r.right - root.left : r.left - root.left,
-        y: r.top + r.height / 2 - root.top,
+        x: (side === 'right' ? r.right : r.left) - root.left + scrollLeft,
+        y: r.top + r.height / 2 - root.top + scrollTop,
       };
     }
 
@@ -535,10 +786,25 @@
   // ------- event delegation -------------------------------------------
 
   function onClick(e) {
+    if (wasDragged) {
+      // Click synthesized at the end of a drag — swallow it so it never
+      // doubles as a tap-to-select.
+      wasDragged = false;
+      return;
+    }
     const act = e.target.closest('[data-act]');
-    if (!act) return;
+    if (!act) {
+      // Not an action button/link — let the tap-to-move flow handle it.
+      handleTap(e);
+      return;
+    }
     const kind = act.dataset.act;
     const code = act.dataset.code;
+    if (kind === 'search-add' && code) {
+      e.stopPropagation();
+      addSearchResultToTray(code);
+      return;
+    }
     if (kind === 'remove' && code) {
       e.stopPropagation();
       // Find the placed course and send it back to the tray.
@@ -570,6 +836,21 @@
       return;
     }
     if (kind === 'open' && code) {
+      // On touch screens the course name is the largest tap target on a
+      // chip, so a naive tap would constantly yank the user into a new
+      // tab instead of picking up the card. For coarse pointers route
+      // the tap into the selection flow when the chip is movable;
+      // hover-capable (mouse) users keep click-name-to-open. Locked
+      // (past/current) chips cannot be selected, so their name still
+      // opens the reviews page on touch too.
+      const chip = act.closest('.course-chip');
+      const movable = chip && chip.dataset.code
+        && (chip.dataset.source !== 'plan'
+          || isEditableSemester(Number(chip.dataset.sourceIdx)));
+      if (movable && window.matchMedia('(hover: none) and (pointer: coarse)').matches) {
+        handleTap(e);
+        return;
+      }
       window.open(`/reviews/${code}/`, '_blank');
     }
   }
@@ -578,12 +859,20 @@
     document.addEventListener('dragstart', onDragStart);
     document.addEventListener('dragover', onDragOver);
     document.addEventListener('drop', onDrop);
+    document.addEventListener('dragend', onDragEnd);
     document.addEventListener('click', onClick);
+    document.addEventListener('keydown', onKeyDown);
 
     // Make the recommendation tray a valid drop target.
     const tray = document.getElementById('predictions');
     if (tray) {
       tray.setAttribute('data-drop', 'tray');
+    }
+
+    // Catalog search box feeding the tray.
+    const searchInput = document.getElementById('future-search-input');
+    if (searchInput) {
+      searchInput.addEventListener('input', onSearchInput);
     }
     window.addEventListener('resize', () => requestAnimationFrame(drawLines));
   }

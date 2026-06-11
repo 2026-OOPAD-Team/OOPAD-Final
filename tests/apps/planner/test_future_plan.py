@@ -29,6 +29,7 @@ from django.urls import reverse
 
 from apps.core.models import (
     CourseRecord,
+    StudentCourseEnrollmentRecord,
     StudentRecord,
     TeacherRecord,
 )
@@ -200,6 +201,49 @@ def test_future_plan_view_loads_saved_plan_into_payload(client):
     # Editable keys cover only future semesters.
     assert "5" in payload["editable_keys"]
     assert "0" not in payload["editable_keys"]
+
+
+def test_current_plan_places_courses_by_real_semester(client):
+    """Tester feedback: the grid placed courses by enumeration index
+    ((grade-1)*2 + idx%2) and dropped COMPLETED rows, so the columns
+    didn't match the semester they were taken. Each enrollment must now
+    land in the column for its real semester, relative to admission year.
+    """
+    student = _make_student(grade=2)
+    _login(client, student)
+    c_fresh = _make_course("CSIE1010", "計算機概論")   # 大一上 (112-1)
+    c_spring = _make_course("CSIE1020", "程式設計")     # 大一下 (112-2)
+    c_soph = _make_course("CSIE2030", "資料結構")       # 大二上 (113-1)
+
+    # Admission inferred from earliest semester = 112.
+    StudentCourseEnrollmentRecord.objects.create(
+        student=student, course=c_fresh, semester="112-1",
+        status=StudentCourseEnrollmentRecord.Status.COMPLETED,
+    )
+    StudentCourseEnrollmentRecord.objects.create(
+        student=student, course=c_spring, semester="112-2",
+        status=StudentCourseEnrollmentRecord.Status.COMPLETED,
+    )
+    StudentCourseEnrollmentRecord.objects.create(
+        student=student, course=c_soph, semester="113-1",
+        status=StudentCourseEnrollmentRecord.Status.ENROLLED,
+    )
+
+    response = client.get(reverse("planner:future"))
+    payload = json.loads(response.context["planner_payload"])
+    plan = payload["current_plan"]
+
+    def codes(col):
+        return [c["code"] for c in plan.get(str(col), [])]
+
+    # 112-1 -> col 0 (大一上), 112-2 -> col 1 (大一下), 113-1 -> col 2 (大二上)
+    assert "CSIE1010" in codes(0)
+    assert "CSIE1020" in codes(1)
+    assert "CSIE2030" in codes(2)
+    # The completed 大一 courses must NOT have been dropped or piled into
+    # the 大二 columns by the old enumeration-index placement.
+    assert "CSIE1010" not in codes(2)
+    assert "CSIE1010" not in codes(3)
 
 
 def test_save_rejects_post_without_csrf_token(client):

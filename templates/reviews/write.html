@@ -19,6 +19,15 @@
   .form-error { background: #ffe4e4; border: 1px solid #f5b8b8; color: var(--danger-700); padding: 10px 14px; border-radius: var(--radius); margin-bottom: 14px; font-size: 13px; }
   .mode-tab { padding: 8px 14px; border-radius: var(--radius); border: 1.5px solid var(--border); cursor: pointer; font-size: 13px; color: var(--text-muted); background: var(--bg-elevated); }
   .mode-tab[data-active="true"] { border-color: var(--primary-700); background: var(--primary-50); color: var(--primary-700); font-weight: 600; }
+  @media (max-width: 767px) {
+    /* Stack the rubric label above its pills so all five fit on a 390px screen. */
+    .rubric-row { grid-template-columns: 1fr; gap: 8px; }
+    .rubric-row .pills { flex-wrap: wrap; }
+    /* Comfortable >=40px touch targets for the 1-5 rating pills. */
+    .scale-pill { min-height: 40px; padding: 6px 16px; display: inline-flex; align-items: center; justify-content: center; }
+    /* Override the inline desktop padding so pills get more horizontal room. */
+    form.app-card { padding: 0 14px !important; }
+  }
 </style>
 {% endblock %}
 {% block content %}
@@ -31,7 +40,6 @@
 
   <div class="flex items-baseline justify-between mb-1">
     <h1 class="text-[24px] font-bold tracking-tight">寫一則評價</h1>
-    <span class="text-xs" style="color: var(--text-muted); font-family: var(--font-mono);">P13 · UC-11 / UC-13</span>
   </div>
   <p class="text-sm mb-5" style="color: var(--text-muted)">
     4 維評分（UC-11）是必填；切到「結構化心得」模式時會另外填 6 段 UC-13 心得。
@@ -44,7 +52,7 @@
           <span class="font-mono text-[11px]" style="color: var(--text-muted)">{{ course.code }}</span>
           <span class="badge">{{ course.get_category_display }}</span>
         </div>
-        <p class="text-[16px] font-semibold mt-0.5">{{ course.name }} · {{ course.teacher.name }}</p>
+        <p class="text-[16px] font-semibold mt-0.5"{% if course_annotation %} title="{{ course_annotation }}"{% endif %}>{{ course.name }} · {{ course.teacher.name }}</p>
       </div>
     </div>
   {% else %}
@@ -57,7 +65,7 @@
     <div class="form-error"><strong>表單有誤：</strong>{{ form_error }}</div>
   {% endif %}
 
-  <div class="flex gap-2 mb-4">
+  <div class="flex flex-wrap gap-2 mb-4">
     <button type="button" class="mode-tab" data-mode-target="rating" {% if mode != 'structured' %}data-active="true"{% endif %}>4 維評分（UC-11）</button>
     <button type="button" class="mode-tab" data-mode-target="structured" {% if mode == 'structured' %}data-active="true"{% endif %}>結構化心得（UC-13）</button>
   </div>
@@ -76,7 +84,7 @@
     </div>
 
     <div class="field-section">
-      <p class="field-label">4 維評分（0–5 分）</p>
+      <p class="field-label">4 維評分（1–5 分，必填）</p>
       <p class="field-hint">負擔越高代表課程越重；給分越高代表給分越甜。</p>
       {% for dim in dim_meta %}
         <div class="rubric-row">
