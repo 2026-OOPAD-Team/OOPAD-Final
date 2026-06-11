@@ -13,6 +13,12 @@
 {% endblock %}
 
 {% block content %}
+{% if joined_name %}
+  <div class="app-card p-3 mb-4" style="background: var(--success-50); border-color: var(--success-500);">
+    <p class="text-[13px]" style="color: var(--success-700)">已加入「{{ joined_name }}」身分別，下方進度已開始追蹤。</p>
+  </div>
+{% endif %}
+
 <div class="tabs mb-4 overflow-x-auto" style="scrollbar-width:none">
   <div class="tabs-tab" data-active="true" data-identity-filter="__all__" style="padding:8px 10px; font-size:13px; flex-shrink:0">全部</div>
   {% for item in identity_progress %}
@@ -32,7 +38,8 @@
     </div>
   {% empty %}
     <div class="app-card p-3 text-center col-span-3">
-      <p class="text-[12px]" style="color:var(--text-muted)">尚未設定身份別畢業規則。</p>
+      <p class="text-[12px]" style="color:var(--text-muted)">尚未設定身分別畢業規則。</p>
+      <p class="text-[12px] mt-1" style="color:var(--text-muted)">請至下方「設定身分別」選擇後開始追蹤。</p>
     </div>
   {% endfor %}
 </div>
@@ -47,6 +54,24 @@
     <p class="text-[11px] opacity-80 mt-1">系統依身份別學分缺額協助排課</p>
   {% endif %}
 </a>
+
+{% if request.user.is_authenticated and available_identity_requirements %}
+  <div class="app-card p-4 mb-4">
+    <p class="text-[14px] font-semibold mb-1.5">設定身分別</p>
+    <p class="text-[12px] mb-3" style="color:var(--text-muted)">
+      選擇主修、雙主修或輔修的畢業規則，系統會分別追蹤各身分別的學分完成度。學程請至「<a href="{% url 'graduation:programs' %}" style="color: var(--primary-700)">學程推薦</a>」頁加入。
+    </p>
+    <form method="post" action="{% url 'graduation:identity-join' %}">
+      {% csrf_token %}
+      <select name="requirement_code" class="w-full mb-2" style="border: 1.5px solid var(--border); border-radius: 10px; background: var(--bg-elevated); color: var(--text); min-height: 44px; font-size: 16px; padding: 0 12px;">
+        {% for req in available_identity_requirements %}
+          <option value="{{ req.code }}">{{ req.get_identity_type_display }}｜{{ req.name }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="btn btn-primary w-full" style="min-height: 44px;">加入身分別</button>
+    </form>
+  </div>
+{% endif %}
 
 {% for item in identity_progress %}
   <div class="app-card p-4 mb-4" data-identity-section data-identity="{{ item.name }}">
