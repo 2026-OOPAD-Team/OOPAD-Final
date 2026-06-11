@@ -3,7 +3,29 @@
 These ORM rows are NOT the source of truth — they are persistence shadows
 of domain objects in `domain/core/`. The conversion lives in services.py.
 """
+import re
+
 from django.db import models
+
+# 通識 catalog names carry an admission-cohort annotation suffix, e.g.
+# 「西洋古典音樂 [ 97-105入學：藝術與美感 ；109起入學：人文藝術 ]」.
+# Stored names keep the suffix (source fidelity); display layers show
+# the base name and surface the annotation as hover info instead.
+_NAME_ANNOTATION_RE = re.compile(
+    r"^(?P<base>.*?)\s*\[\s*(?P<note>[^\]]*入學[^\]]*?)\s*\]\s*$",
+)
+
+
+def split_course_annotation(name: str) -> tuple[str, str]:
+    """Split a catalog course name into (display name, 入學 annotation).
+
+    Names without the bracket annotation come back unchanged with an
+    empty annotation string.
+    """
+    match = _NAME_ANNOTATION_RE.match(name or "")
+    if match is None:
+        return (name or "").strip(), ""
+    return match.group("base").strip(), match.group("note").strip()
 
 
 class TeacherRecord(models.Model):
@@ -90,6 +112,16 @@ class CourseRecord(models.Model):
 
     def __str__(self) -> str:
         return f"{self.code} {self.name}"
+
+    @property
+    def display_name(self) -> str:
+        """Course name without the 通識 admission-cohort annotation."""
+        return split_course_annotation(self.name)[0]
+
+    @property
+    def name_annotation(self) -> str:
+        """The 入學 annotation (empty for most courses); hover info."""
+        return split_course_annotation(self.name)[1]
 
 
 class CourseOffering(models.Model):

@@ -4,7 +4,7 @@
     "builder": "NIXPACKS"
   },
   "deploy": {
-    "preDeployCommand": "uv run python manage.py migrate --noinput && uv run python manage.py createcachetable && uv run python manage.py load_ntnu_fixture && uv run python manage.py seed_data",
+    "preDeployCommand": "uv run python manage.py migrate --noinput && uv run python manage.py createcachetable && uv run python manage.py load_ntnu_fixture && uv run python manage.py seed_data && uv run python manage.py import_course_structure --from-json data/course_structures_115.json",
     "startCommand": "uv run gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 3 --access-logfile -",
     "healthcheckPath": "/login/",
     "healthcheckTimeout": 60,

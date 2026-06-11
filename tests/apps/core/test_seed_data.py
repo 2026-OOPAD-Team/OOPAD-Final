@@ -1,10 +1,25 @@
-"""Smoke test for seed_data management command."""
+"""Smoke tests for the seed_data management command (real-catalog v2).
+
+The seed references REAL NTNU course codes (CSU/CSC/01UG) only; the old
+invented CSIE*/MATH*/GETW* demo catalog is cleaned up on every run.
+"""
 import io
 
 import pytest
 from django.core.management import call_command
 
-from apps.core.models import CourseRecord, StudentRecord, TeacherRecord
+from apps.core.management.commands.seed_data import COURSES, REAL_MAJOR_CODE
+from apps.core.models import (
+    CourseRecord,
+    StudentCourseEnrollmentRecord,
+    StudentRecord,
+    TeacherRecord,
+)
+from apps.graduation.models import (
+    GraduationRequirementRecord,
+    StudentCreditBucketRecord,
+    StudentIdentityRecord,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -13,33 +28,94 @@ def test_seed_data_populates_db() -> None:
     out = io.StringIO()
     call_command("seed_data", stdout=out)
 
-    # Should have populated all three models
     assert TeacherRecord.objects.count() == 10
-    assert CourseRecord.objects.count() == 24
+    assert CourseRecord.objects.count() == len(COURSES)
     assert StudentRecord.objects.count() == 6
 
-    # Verify a known course exists with correct linkage
-    course = CourseRecord.objects.get(code="CSIE2030")
+    # Real catalog identity: 資料結構 is CSU0013, not the old fake CSIE2030.
+    course = CourseRecord.objects.get(code="CSU0013")
     assert course.name == "資料結構"
     assert course.credits == 3
     assert course.category == "required"
-    assert course.teacher.name == "林軒田"
     assert course.timeslots  # non-empty
+    assert not CourseRecord.objects.filter(code__startswith="CSIE").exists()
+    assert not CourseRecord.objects.filter(code__startswith="GETW").exists()
+
+
+def test_demo_students_attach_to_the_real_imported_major() -> None:
+    call_command("seed_data", stdout=io.StringIO())
+    requirement = GraduationRequirementRecord.objects.get(code=REAL_MAJOR_CODE)
+    # Imported from the committed 課程架構 JSON, not hand-written.
+    assert requirement.name == "資訊工程學系課程架構(115)"
+    assert requirement.total_required_credits == 128
+    student = StudentRecord.objects.get(student_id="41143203s")
+    assert StudentIdentityRecord.objects.filter(
+        student=student, requirement=requirement,
+    ).exists()
+    # The pre-v3 hand-written major is gone.
+    assert not GraduationRequirementRecord.objects.filter(
+        code="CSIE-MAJOR-113",
+    ).exists()
+
+
+def test_legacy_handwritten_major_is_cleaned_up() -> None:
+    legacy = GraduationRequirementRecord.objects.create(
+        identity_type=GraduationRequirementRecord.IdentityType.MAJOR,
+        code="CSIE-MAJOR-113", name="資工學系主修",
+        academic_year=113, total_required_credits=128,
+    )
+    student = StudentRecord.objects.create(
+        student_id="zz998", name="舊主修學生", department="CSIE", grade=2,
+    )
+    StudentIdentityRecord.objects.create(student=student, requirement=legacy)
+    call_command("seed_data", stdout=io.StringIO())
+    assert not GraduationRequirementRecord.objects.filter(
+        code="CSIE-MAJOR-113",
+    ).exists()
+
+
+def test_demo_teacher_owns_uc18_courses() -> None:
+    call_command("seed_data", stdout=io.StringIO())
+    for code in ("CSU0018", "CSC0005"):
+        assert CourseRecord.objects.get(code=code).teacher.email == "lin@ntnu.edu.tw"
+
+
+def test_credit_buckets_derive_from_completed_timeline() -> None:
+    call_command("seed_data", stdout=io.StringIO())
+    student = StudentRecord.objects.get(student_id="41143203s")
+    buckets = {
+        b.code_prefix: b.earned_credits
+        for b in StudentCreditBucketRecord.objects.filter(student=student)
+    }
+    # Completed rows: CSU0001+CSU0002+CSU0013 = 9; 01UG003/004/006 = 6.
+    assert buckets == {"CSU": 9, "01UG": 6}
+
+
+def test_current_term_enrollments_are_114_2() -> None:
+    call_command("seed_data", stdout=io.StringIO())
+    enrolled = StudentCourseEnrollmentRecord.objects.filter(
+        status=StudentCourseEnrollmentRecord.Status.ENROLLED,
+    )
+    assert enrolled.exists()
+    assert set(enrolled.values_list("semester", flat=True)) == {"114-2"}
 
 
 def test_seed_data_is_idempotent() -> None:
-    """Running twice should not create duplicates."""
     call_command("seed_data", stdout=io.StringIO())
     first_counts = (
         TeacherRecord.objects.count(),
         CourseRecord.objects.count(),
         StudentRecord.objects.count(),
+        StudentCourseEnrollmentRecord.objects.count(),
+        StudentCreditBucketRecord.objects.count(),
     )
     call_command("seed_data", stdout=io.StringIO())
     second_counts = (
         TeacherRecord.objects.count(),
         CourseRecord.objects.count(),
         StudentRecord.objects.count(),
+        StudentCourseEnrollmentRecord.objects.count(),
+        StudentCreditBucketRecord.objects.count(),
     )
     assert first_counts == second_counts
 
@@ -48,5 +124,33 @@ def test_seed_data_reset_clears_then_repopulates() -> None:
     call_command("seed_data", stdout=io.StringIO())
     call_command("seed_data", "--reset", stdout=io.StringIO())
     assert TeacherRecord.objects.count() == 10
-    assert CourseRecord.objects.count() == 24
+    assert CourseRecord.objects.count() == len(COURSES)
     assert StudentRecord.objects.count() == 6
+
+
+def test_legacy_fake_catalog_is_cleaned_up() -> None:
+    # Simulate a database carrying the pre-v2 invented demo course.
+    legacy = CourseRecord.objects.create(
+        code="CSIE2030", name="資料結構", credits=3, category="required",
+    )
+    student = StudentRecord.objects.create(
+        student_id="zz999", name="舊資料學生", department="CSIE", grade=2,
+    )
+    StudentCourseEnrollmentRecord.objects.create(
+        student=student, course=legacy, semester="113-1",
+        status=StudentCourseEnrollmentRecord.Status.COMPLETED,
+    )
+    call_command("seed_data", stdout=io.StringIO())
+    assert not CourseRecord.objects.filter(code="CSIE2030").exists()
+    assert not StudentCourseEnrollmentRecord.objects.filter(
+        course__code="CSIE2030",
+    ).exists()
+
+
+def test_seed_does_not_overwrite_imported_catalog_rows() -> None:
+    # The importer's row is the source of truth; seeding must not clobber it.
+    CourseRecord.objects.create(
+        code="CSU0013", name="資料結構（進階班）", credits=3, category="required",
+    )
+    call_command("seed_data", stdout=io.StringIO())
+    assert CourseRecord.objects.get(code="CSU0013").name == "資料結構（進階班）"

@@ -1,11 +1,21 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}我的課表總覽 · NTNU CourseHub{% endblock %}
+{% block extra_head %}
+<style>
+  /* Mobile-only: give the enrolled table a real min width so .table-scroll
+     (mobile.css) can scroll it horizontally instead of crushing columns.
+     Desktop keeps the natural w-full layout; an unconditional min-width
+     would be clipped by the outer overflow-hidden wrapper there. */
+  @media (max-width: 767px) {
+    .enrolled-table { min-width: 640px; }
+  }
+</style>
+{% endblock %}
 {% block content %}
 <div class="max-w-[1280px] mx-auto px-6 py-6">
   <div class="flex items-baseline justify-between mb-1">
     <h1 class="text-[24px] font-bold tracking-tight">我的課表總覽</h1>
-    <span class="text-xs" style="color: var(--text-muted); font-family: var(--font-mono);">UC-5</span>
   </div>
   <p class="text-sm mb-5" style="color: var(--text-muted)">已加入課程、儲存的方案與歷史學期，全部在這。</p>
 
@@ -48,7 +58,9 @@
           <h2 class="text-[16px] font-semibold">已加入課程</h2>
         </div>
         <div class="overflow-hidden rounded-md" style="border: 1px solid var(--border)">
-          <table class="w-full text-sm">
+          {# table-scroll (mobile.css): horizontal scroll on phones instead of crushing columns #}
+          <div class="table-scroll">
+          <table class="enrolled-table w-full text-sm">
             <thead style="background: var(--bg-subtle); border-bottom: 1px solid var(--border);">
               <tr>
                 <th class="text-left px-3 py-2.5 text-xs font-semibold" style="color:var(--text-muted); letter-spacing:.04em;">課號</th>
@@ -63,7 +75,7 @@
                 <tr style="border-top: 1px solid var(--border); {% if row.is_conflict %}background: var(--danger-50);{% endif %}">
                   <td class="px-3 py-2.5 text-xs font-mono" style="color: {% if row.is_conflict %}var(--danger-700){% else %}var(--text-muted){% endif %};">{{ row.code }}</td>
                   <td class="px-3 py-2.5">
-                    <a href="{% url 'reviews:detail' course_code=row.code %}" class="font-medium hover:underline">{{ row.name }}</a>
+<a href="{% url 'reviews:detail' course_code=row.code %}" class="font-medium hover:underline u-clamp-2" title="{% if row.annotation %}{{ row.annotation }}{% else %}{{ row.name }}{% endif %}">{{ row.name }}</a>
                     <span style="color: var(--text-soft); margin-left: 6px;">{{ row.teacher }}</span>
                     {% if row.is_conflict %}<span class="badge badge-conflict ml-2">衝堂</span>{% endif %}
                   </td>
@@ -74,6 +86,7 @@
               {% endfor %}
             </tbody>
           </table>
+          </div>
         </div>
       </section>
       {% endif %}
@@ -125,6 +138,9 @@
                     <span>{{ v.course_count }} 門</span>
                   </div>
                 </a>
+                <div class="mt-1 text-right">
+                  <a href="{% url 'planner:email' version_id=v.version_id %}" class="text-[11px]" style="color: var(--primary-700)">產生加簽信 →</a>
+                </div>
               </li>
             {% endfor %}
           </ul>

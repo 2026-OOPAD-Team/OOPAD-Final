@@ -16,28 +16,48 @@
 <div class="max-w-[1400px] mx-auto px-6 py-5">
   <div class="flex items-baseline justify-between mb-1">
     <h1 class="text-[22px] font-bold tracking-tight">登記選課模擬</h1>
-    <span class="text-xs font-mono" style="color: var(--text-muted)">N5 · UC-14</span>
   </div>
   <p class="text-sm mb-4" style="color: var(--text-muted)">
     用過去學期的選課申請人數與容量推估每門課的選到機率。模擬結果僅供參考。
   </p>
 
+  {% if available is False %}
+  <div class="app-card p-6 text-center" style="border: 1px dashed var(--border-strong);">
+    <p class="text-[15px] font-semibold mb-2">請先登入以使用選課模擬</p>
+    <p class="text-[13px]" style="color: var(--text-muted);">
+      模擬會根據你計畫修課清單中的課程，以歷年中籤比例推估選到機率。
+    </p>
+    <div class="mt-4">
+      <a class="btn btn-primary btn-sm" href="{% url 'core:login' %}?next={{ request.path }}">前往登入</a>
+    </div>
+  </div>
+  {% else %}
   <div class="grid gap-5" style="grid-template-columns: 360px 1fr;">
     <aside>
       <div class="app-card p-4">
-        <div class="flex items-baseline justify-between mb-3">
+        <div class="flex items-baseline justify-between mb-1">
           <p class="text-[14px] font-semibold">
             想登記的課程 (<span id="cand-count">{{ report_count }}</span>)
           </p>
         </div>
+        <p class="text-[11px] mb-3" style="color: var(--text-muted)">
+          預設帶入你的計畫與已選課程，可在此增減。
+        </p>
+        <form id="cand-add" class="flex gap-1.5 mb-3">
+          <input id="cand-input" placeholder="輸入課號（例如 CSIE2110）"
+                 class="flex-1 text-[12.5px] px-2.5 py-1.5 rounded"
+                 style="border: 1.5px solid var(--border); background: var(--bg-elevated); color: var(--text); min-width: 0;">
+          <button type="submit" class="btn btn-secondary btn-sm" style="flex-shrink: 0">加入</button>
+        </form>
         <div class="space-y-2" id="cand"></div>
       </div>
 
       <div class="app-card p-4 mt-3">
         <p class="text-[12px] font-semibold mb-2" style="color: var(--text-muted); letter-spacing: .04em">模擬參數</p>
         <div class="space-y-2.5 text-[12.5px]">
-          <div class="flex justify-between"><span>歷史資料來源</span><strong>StudentCourseEnrollmentRecord</strong></div>
-          <div class="flex justify-between"><span>機率模型</span><strong>min(applicants, capacity) / applicants</strong></div>
+          <div class="flex justify-between"><span>身分</span><strong>{{ identity_label }}</strong></div>
+          <div class="flex justify-between"><span>歷史資料來源</span><strong>歷年選課紀錄</strong></div>
+          <div class="flex justify-between"><span>估算方式</span><strong>依歷年中籤比例</strong></div>
         </div>
       </div>
     </aside>
@@ -60,6 +80,7 @@
       </div>
     </main>
   </div>
+  {% endif %}
 </div>
 {% endblock %}
 {% block extra_scripts %}
@@ -76,6 +97,29 @@
     document.getElementById('simulate-payload').textContent || '{}',
   );
   const reports = payload.reports || [];
+  const codes = reports.map((r) => r.course_code);
+
+  // UC-14 spec step 1: the student inputs the list to simulate. The
+  // backend already accepts repeated ?course= overrides; this UI just
+  // rebuilds the query string and reloads. An emptied list navigates to
+  // the bare path, which falls back to the plan-derived default.
+  function go(nextCodes) {
+    const base = window.location.pathname;
+    if (!nextCodes.length) { window.location.href = base; return; }
+    window.location.href = base + '?' +
+      nextCodes.map((c) => 'course=' + encodeURIComponent(c)).join('&');
+  }
+
+  const addForm = document.getElementById('cand-add');
+  if (addForm) {
+    addForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const input = document.getElementById('cand-input');
+      const value = (input.value || '').trim().toUpperCase();
+      if (!value || codes.includes(value)) { input.value = ''; return; }
+      go([...codes, value]);
+    });
+  }
 
   const verdictLabel = {
     safe: '高機率錄取，往年餘額充足。',
@@ -94,14 +138,20 @@
   if (reports.length === 0) {
     cand.innerHTML = `
       <p class="text-[12px]" style="color: var(--text-muted)">
-        還沒有候選課程。試試在 SearchView 上把課加入「計畫修課」清單。
+        還沒有候選課程。先到「課程搜尋」把想修的課加入計畫清單，再回來看中籤機率。
       </p>`;
   } else {
     cand.innerHTML = reports.map((r) => `
       <div class="flex items-center gap-2 p-2 rounded" style="background: var(--bg-subtle)">
         <span class="text-[10.5px] font-mono" style="color: var(--text-muted); min-width: 80px;">${r.course_code}</span>
-        <span class="text-[12.5px] font-medium flex-1">${r.course_name}</span>
+        <span class="text-[12.5px] font-medium flex-1" title="${r.annotation || ''}">${r.course_name}</span>
+        <button type="button" data-remove-code="${r.course_code}" title="自模擬清單移除"
+          style="border: none; background: none; cursor: pointer; color: var(--text-soft); font-size: 14px; padding: 0 4px;">×</button>
       </div>`).join('');
+    cand.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-remove-code]');
+      if (btn) go(codes.filter((c) => c !== btn.dataset.removeCode));
+    });
   }
 
   const rows = document.getElementById('rows');
@@ -120,7 +170,7 @@
           <span style="color: var(--text-soft); font-size: 11px;">${i + 1}</span>
           <span class="font-mono text-[11.5px]" style="color: var(--text-muted)">${r.course_code}</span>
           <div>
-            <p class="font-medium">${r.course_name}</p>
+            <p class="font-medium" title="${r.annotation || ''}">${r.course_name}</p>
           </div>
           <span class="text-right" style="font-variant-numeric: tabular-nums">${r.credits != null ? r.credits : '—'}</span>
           <div>

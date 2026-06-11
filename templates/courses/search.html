@@ -2,19 +2,56 @@
 {% load static %}
 {% block title %}{% if request.GET.no_conflict %}不衝堂課程搜尋{% else %}課程搜尋{% endif %} · NTNU CourseHub{% endblock %}
 
+{% block extra_head %}
+<style>
+  /* .filter-select styles ship with components/_course_filters.html */
+  /* Timeslot-grid hint: mouse wording by default, touch wording on
+     coarse-pointer devices where right-click is unavailable. */
+  .hint-touch { display: none; }
+  @media (hover: none) and (pointer: coarse) {
+    .hint-mouse { display: none; }
+    .hint-touch { display: inline; }
+  }
+  /* ---- phone layout (<768px); inert on desktop ---- */
+  @media (max-width: 767px) {
+    /* The form and its inner wrapper both carry px-6 (48px per side in
+       total) on top of main's own phone padding; drop the duplicates so
+       the timeslot grid and result cards get the full width back. */
+    #search-form,
+    #search-form > div { padding-left: 0; padding-right: 0; }
+    /* Neutralize mobile.css's generic main padding on the nested
+       results <main> so both columns align with the page gutter. */
+    #search-form main { padding-left: 0; padding-right: 0; }
+
+    /* Timeslot grid: day cells are ~60px wide here, so enrolled-course
+       labels (absolutely positioned, inset 0) spill into neighbouring
+       cells. Clip at the cell boundary and shrink the label font; the
+       selected/existing background colors are untouched and cells stay
+       tappable at their full size. */
+    #search-tsg .tsg-cell { overflow: hidden; }
+    #search-tsg .tsg-cell-label { font-size: 9px; padding: 1px; }
+
+    /* Results: two columns are far too narrow on a 390px screen. */
+    #search-results { grid-template-columns: 1fr; }
+    /* col-span-2 would force an implicit 2nd column in the 1-column
+       grid; pin the empty-state card to the single column instead. */
+    #search-results > .col-span-2 { grid-column: 1 / -1; }
+
+    /* Results toolbar (count · sort · 搜尋) overflows 390px when the
+       no-conflict note is shown; let it wrap. */
+    #results-toolbar { flex-wrap: wrap; row-gap: 6px; }
+  }
+</style>
+{% endblock %}
+
 {% block content %}
 <form method="GET" action="{% url 'courses:search' %}" id="search-form" class="max-w-[1280px] mx-auto px-6 py-6">
-  <!-- Hidden inputs that mirror the active chip / grid / sort state.
-       Chip toggles redirect via URL (search-filters.js) so these only
-       come into play when the user types ?q= and presses 搜尋 — the
-       form preserves the rest of the active filters across submit. -->
-  <input type="hidden" name="min_rating" id="min_rating_input" value="{{ request.GET.min_rating|default:'' }}">
-  <input type="hidden" name="min_a_plus_pct" id="min_a_plus_pct_input" value="{{ request.GET.min_a_plus_pct|default:'' }}">
+  <!-- Hidden inputs mirror the grid / conflict / sort state so a form
+       submit (typing ?q= or changing a filter select) preserves them.
+       The category filters themselves are real <select name=...>
+       elements in the filter row below. -->
   <input type="hidden" name="selected_slots" id="selected_slots_input" value="{{ request.GET.selected_slots|default:'' }}">
   <input type="hidden" name="no_conflict" id="no_conflict_input" value="{{ request.GET.no_conflict|default:'' }}">
-  <input type="hidden" name="department" id="department_input" value="{{ request.GET.department|default:'' }}">
-  <input type="hidden" name="credits" id="credits_input" value="{{ request.GET.credits|default:'' }}">
-  <input type="hidden" name="max_workload" id="max_workload_input" value="{{ request.GET.max_workload|default:'' }}">
   <input type="hidden" name="sort" id="sort_input" value="{{ sort_key|default:'rating' }}">
 
   <div class="max-w-[1280px] mx-auto px-6 py-6">
@@ -27,7 +64,6 @@
       {% else %}
         <h1 class="text-[24px] font-bold tracking-tight">課程搜尋</h1>
       {% endif %}
-      <span class="text-xs" style="color: var(--text-muted); font-family: var(--font-mono);">P1 · UC-1</span>
     </div>
     {% if request.GET.no_conflict %}
       <p class="text-sm mb-5" style="color: var(--text-muted)">點選你有空的時段，下方僅顯示與既有課表「完全不衝突」的選擇。</p>
@@ -47,7 +83,13 @@
             </p>
             <button type="button" class="btn btn-ghost btn-sm" id="clear-tsg-btn">清空</button>
           </div>
-          <p class="text-xs mb-3" style="color: var(--text-muted)">點擊或拖曳選範圍 · 右鍵單格清除 · Shift+右鍵全清</p>
+          <div class="flex items-center justify-between gap-2 mb-3">
+            <p class="text-xs" style="color: var(--text-muted)">
+              <span class="hint-mouse">點擊或拖曳選範圍 · 右鍵單格清除 · Shift+右鍵全清</span>
+              <span class="hint-touch">點選格子設定時段 · 長按已選格子可清除</span>
+            </p>
+            <button type="button" class="btn btn-secondary btn-sm" id="tsg-clear-all-btn" style="flex-shrink: 0;">清除全部</button>
+          </div>
           <div id="search-tsg"></div>
           <div class="flex items-center gap-3 mt-3 text-[11px]" style="color: var(--text-muted)">
             <span class="inline-flex items-center gap-1.5"><span style="width:10px;height:10px;background:var(--primary-100); border-radius:2px;"></span>已選</span>
@@ -88,23 +130,28 @@
           </a>
         </div>
 
-        <!-- filter chips -->
-        <div class="flex flex-wrap items-center gap-2 hot" data-hot="filter-chips">
-          <span class="text-xs font-semibold mr-1" style="color: var(--text-muted)">篩選：</span>
-          {% for chip in filter_chips %}
-            <span
-              class="chip"
-              role="button"
-              tabindex="0"
-              {% if chip.selected %}data-selected="true"{% endif %}
-              data-filter-type="{{ chip.type }}"
-              data-filter-value="{{ chip.value|default:'' }}"
-            >{{ chip.label }}</span>
-          {% endfor %}
-        </div>
+        {% include "components/_course_filters.html" %}
+
+        {% comment %}
+        Result banners for the per-card 加入候選 POST: CandidateAddView
+        302s back to this exact URL (filters / page / sort intact via the
+        hidden next field) with ?candidate_added=<code> on success or
+        ?candidate_error=… on failure. Same pattern as batch_add.html's
+        enrolled banner.
+        {% endcomment %}
+        {% if request.GET.candidate_added %}
+          <div class="app-card p-3" style="background: var(--success-50); border-color: var(--success-500);">
+            <p class="text-[13px]" style="color: var(--success-700)">已將 {{ request.GET.candidate_added }} 加入候選池，可至 <a href="{% url 'planner:planner' %}" style="color: var(--primary-700)">我的課表</a> 查看。</p>
+          </div>
+        {% endif %}
+        {% if request.GET.candidate_error %}
+          <div class="app-card p-3" style="background: var(--danger-50, #fef2f2); border-color: var(--danger-500);">
+            <p class="text-[13px]" style="color: var(--danger-700)">{{ request.GET.candidate_error }}</p>
+          </div>
+        {% endif %}
 
         <!-- results header -->
-        <div class="flex items-center justify-between text-sm">
+        <div class="flex items-center justify-between text-sm" id="results-toolbar">
           <span><strong>{{ total_count }}</strong> 門符合條件{% if request.GET.no_conflict %} · <span style="color: var(--text-muted)">已剔除 {{ filtered_out }} 門衝堂</span>{% endif %}</span>
           <div class="flex items-center gap-2 text-xs" style="color: var(--text-muted)">
             <span>排序</span>
@@ -125,6 +172,7 @@
                 {% for opt in sort_options %}
                   <li
                     role="option"
+                    tabindex="0"
                     class="px-3 py-1.5 text-xs cursor-pointer rounded hover:bg-[var(--bg-subtle)]"
                     data-sort-value="{{ opt.value }}"
                     {% if opt.selected %}data-selected="true" style="background: var(--bg-subtle)"{% endif %}
@@ -136,10 +184,14 @@
           </div>
         </div>
 
-        <!-- results -->
-        <div class="grid grid-cols-2 gap-3">
+        <!-- results: the whole card stays clickable through an overlay
+             link; the 直接選課 button sits above it (z-index) so both
+             actions coexist without nesting a button in an anchor. -->
+        <div class="grid grid-cols-2 gap-3" id="search-results" data-enroll-url="{% url 'planner:enroll' %}">
           {% for course in results_cards %}
-            <a href="/reviews/{{ course.code }}/" class="app-card app-card-hover p-4 hot block" data-hot="course-{{ course.code }}">
+            <div class="app-card app-card-hover p-4 hot block" style="position: relative;" data-hot="course-{{ course.code }}">
+              <a href="/reviews/{{ course.code }}/" aria-label="{{ course.name }} 課程詳情"
+                 style="position: absolute; inset: 0; z-index: 0;"></a>
               <div class="flex items-start justify-between mb-1 gap-2">
                 <span class="text-xs font-mono" style="color:var(--text-muted)">{{ course.code }}</span>
                 <div class="flex gap-1 flex-wrap justify-end">
@@ -148,7 +200,11 @@
                   {% endif %}
                 </div>
               </div>
-              <p class="font-semibold text-[15px]">{{ course.name }}</p>
+<!-- u-clamp-2 (defined in mobile.css inside its <768px
+                   media query) caps long gen-ed names at two lines on
+                   phones; the title hovers the 通識 admission note when
+                   present, else the full name for clamped lines. -->
+              <p class="font-semibold text-[15px] u-clamp-2" title="{% if course.annotation %}{{ course.annotation }}{% else %}{{ course.name }}{% endif %}">{{ course.name }}</p>
               <p class="text-xs mt-0.5" style="color:var(--text-muted)">{{ course.teacher_name }} · {{ course.credits }} 學分 · {{ course.category }}</p>
               <p class="text-xs mt-2" style="color: var(--text-muted)">{{ course.timeslots_display }}</p>
               <div class="flex items-center gap-3 mt-3">
@@ -185,7 +241,20 @@
                 <div class="flex-1"></div>
                 <span class="text-[11px] text-right" style="color:var(--text-muted); min-width:fit-content">{{ course.enrolled|default:"0" }}/{{ course.capacity|default:"0" }}</span>
               </div>
-            </a>
+              <div class="flex items-center justify-between gap-2 mt-3 pt-2.5" style="border-top: 1px solid var(--border); position: relative; z-index: 1;">
+                <span class="enroll-note text-[11px] min-w-0" style="color: var(--text-muted);"></span>
+                <div class="flex items-center gap-1.5">
+                  {% comment %}
+                  加入候選 submits the per-card POST form rendered AFTER
+                  the page-wide GET <form> closes (HTML forbids nested
+                  forms — see the candidate-add forms below the layout),
+                  wired up through the HTML5 form="" attribute.
+                  {% endcomment %}
+                  <button type="submit" form="candidate-add-{{ course.code }}" class="btn btn-secondary btn-sm whitespace-nowrap" title="加入候選池，用於排列組合比較">加入候選</button>
+                  <button type="button" class="btn btn-primary btn-sm whitespace-nowrap" data-enroll-code="{{ course.code }}">直接選課</button>
+                </div>
+              </div>
+            </div>
           {% empty %}
             <div class="col-span-2 app-card p-5 text-center">
               <p class="text-sm font-semibold">無符合條件的課程</p>
@@ -218,23 +287,43 @@
             {% endif %}
           </div>
         </nav>
-        {% else %}
-        <!-- empty state alt (after some courses, hint at end) -->
+        {% elif total_count %}
+        <!-- single-page tail card; hidden when there are 0 results so it
+             can't contradict the 無符合條件 empty state above -->
         <div class="app-card p-5 flex items-center gap-4">
           <div style="color: var(--text-soft)">
             <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="12" cy="12" r="9"/><path d="M9 12l2 2 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </div>
           <div class="flex-1">
-            <p class="text-sm font-semibold">這就是全部不衝堂結果</p>
+            <p class="text-sm font-semibold">{% if request.GET.no_conflict %}這就是全部不衝堂結果{% else %}已顯示全部搜尋結果{% endif %}</p>
             <p class="text-xs" style="color: var(--text-muted)">想看更多？嘗試移除一個篩選條件，或調整可用時段。</p>
           </div>
-          <button type="button" class="btn btn-secondary btn-sm">調整時段</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('search-tsg').scrollIntoView({behavior:'smooth', block:'center'})">調整時段</button>
         </div>
         {% endif %}
       </main>
     </div>
   </div>
 </form>
+
+{% comment %}
+Per-card 加入候選 POST forms. The whole search layout above lives inside
+one page-wide GET <form> (timeslot grid + filters), and HTML drops
+nested <form> tags, so these POST to planner:candidate-add from out
+here; each result card's 加入候選 button targets its form via the HTML5
+form="" attribute. The hidden next field carries the current url so
+filters / page / sort survive the 302 round-trip (CandidateAddView
+merges the banner param query-aware) — minus the one-shot
+candidate_added / candidate_error params, which the view strips
+(candidate_next) so a repeat add doesn't re-embed the previous banner.
+{% endcomment %}
+{% for course in results_cards %}
+  <form method="post" action="{% url 'planner:candidate-add' %}" id="candidate-add-{{ course.code }}" hidden>
+    {% csrf_token %}
+    <input type="hidden" name="course_code" value="{{ course.code }}">
+    <input type="hidden" name="next" value="{{ candidate_next }}">
+  </form>
+{% endfor %}
 {% endblock %}
 
 {% block extra_scripts %}
@@ -257,6 +346,65 @@
 })();
 </script>
 <script>
+// 直接選課 on result cards: POST /planner/enroll/ and report inline.
+// Mirrors the planner candidate-chip flow; conflicts / auth errors land
+// in the per-card note instead of an alert.
+(function () {
+  var container = document.getElementById('search-results');
+  if (!container) return;
+  var enrollUrl = container.dataset.enrollUrl;
+
+  function getCookie(name) {
+    var match = document.cookie.match(new RegExp('(^|; )' + name + '=([^;]+)'));
+    return match ? decodeURIComponent(match[2]) : '';
+  }
+
+  container.addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-enroll-code]');
+    if (!btn) return;
+    e.preventDefault();
+    var note = btn.parentElement.querySelector('.enroll-note');
+    btn.disabled = true;
+    btn.textContent = '選課中…';
+    fetch(enrollUrl, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': getCookie('csrftoken'),
+      },
+      body: JSON.stringify({ course_code: btn.dataset.enrollCode }),
+    })
+      .then(function (r) { return r.json().then(function (data) { return { status: r.status, data: data }; }); })
+      .then(function (res) {
+        if (res.data && res.data.ok) {
+          btn.textContent = res.data.already_enrolled ? '已在課表' : '✓ 已選課';
+          btn.classList.remove('btn-primary');
+          btn.classList.add('btn-secondary');
+          if (note) note.textContent = '已加入本學期課表';
+        } else {
+          btn.disabled = false;
+          btn.textContent = '直接選課';
+          if (note) {
+            note.textContent = res.status === 403
+              ? '請先登入後再選課'
+              : (res.data && res.data.error) || '選課失敗，請再試一次';
+            note.style.color = 'var(--danger-600)';
+          }
+        }
+      })
+      .catch(function () {
+        btn.disabled = false;
+        btn.textContent = '直接選課';
+        if (note) {
+          note.textContent = '連線失敗，請再試一次';
+          note.style.color = 'var(--danger-600)';
+        }
+      });
+  });
+})();
+</script>
+<script>
 
 // Initialize TimeSlotGrid with enrolled courses
 let enrolledCoursesData = [];
@@ -268,22 +416,21 @@ try {
   enrolledCoursesData = [];
 }
 
-// Aggregate per day so each entry's ``p`` is an array of periods —
-// matches the shape ``parseSelectedSlotsStr`` emits and what
-// ``TimeSlotGrid``'s ``expandSlots`` iterates over. The previous shape
-// passed a single string for ``p`` which made ``s.p.forEach`` throw
-// synchronously, killing the rest of the inline init (chip wiring,
-// sort dropdown, grid cell listeners).
-const existingSlots = (() => {
-  const byDay = {};
-  (enrolledCoursesData || []).forEach(c => {
-    (c.slots || []).forEach(s => {
-      if (!byDay[s.d]) byDay[s.d] = { d: s.d, p: [], label: c.name };
-      byDay[s.d].p.push(String(s.p));
-    });
-  });
-  return Object.values(byDay);
-})();
+// One overlay entry PER COURSE-SLOT, each carrying ITS OWN course name.
+// Two bugs fixed here vs. the previous per-day aggregation:
+//   1. Bucketing by day kept only the first course's label for the whole
+//      day, so a second course on the same day (環境永續發展 on day 1,
+//      心理學概論 on day 3) lost its label and the first course's name
+//      (資料結構) was smeared across every cell of that day.
+//   2. Day axis off-by-one: course_to_dict emits a 1-based day (Mon=1)
+//      but the grid keys cells by the 0-based column index (Mon=0, see
+//      timeslot-grid.js render), so every enrolled slot painted one
+//      column to the right. Subtract 1 to align (mirrors the +1 the view
+//      applies on the selected-slots round-trip, apps/courses/views.py).
+// ``p`` stays an array so expandSlots' ``Array.isArray(s.p)`` guard holds.
+const existingSlots = (enrolledCoursesData || []).flatMap(c =>
+  (c.slots || []).map(s => ({ d: s.d - 1, p: [String(s.p)], label: c.name }))
+);
 
 // Parse pre-selected slots from URL ("1_3,2_5") back into the
 // grid's {d, p:[...]} shape so a paginated reload keeps the cells lit.
@@ -304,6 +451,16 @@ const tsg = window.TimeSlotGrid({
 
 // Wire up clear + sort + chip behaviour through the shared module.
 window.SearchFilters.init({ grid: tsg });
+
+// 清除全部 button — touch-friendly stand-in for Shift+right-click.
+// clearAll() fires onChange, so SearchFilters re-syncs the hidden
+// selected_slots input and the live count by itself.
+const tsgClearAllBtn = document.getElementById('tsg-clear-all-btn');
+if (tsgClearAllBtn) {
+  tsgClearAllBtn.addEventListener('click', function () {
+    tsg.clearAll();
+  });
+}
 
 // ========================================================================
 // Initialize Rating Bars - Apply data attributes to actual styles

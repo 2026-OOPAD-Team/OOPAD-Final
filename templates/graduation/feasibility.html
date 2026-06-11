@@ -29,7 +29,6 @@
 <div class="max-w-[1400px] mx-auto px-6 py-5">
   <div class="flex items-baseline justify-between mb-1">
     <h1 class="text-[22px] font-bold tracking-tight">畢業可行性分析</h1>
-    <span class="text-xs font-mono" style="color: var(--text-muted)">N7 · UC-7</span>
   </div>
   <p class="text-sm mb-4" style="color: var(--text-muted)">指定目標畢業學期，系統分析所有必修 / 必選 / 通識 / 學程要求，標示風險點。</p>
 
@@ -62,9 +61,13 @@
           <p class="text-[12.5px] mt-0.5" style="color: var(--text-muted)">{{ feasibility_summary.status_detail }}</p>
         </div>
         {% if not feasibility_summary.feasible %}
-          <a class="btn btn-secondary btn-sm" href="?target={{ feasibility_summary.suggested_semester }}">改選 {{ feasibility_summary.suggested_semester }}</a>
+          {% if feasibility_summary.suggested_semester != target_semester %}<a class="btn btn-secondary btn-sm" href="?target={{ feasibility_summary.suggested_semester }}">改選 {{ feasibility_summary.suggested_semester }}</a>{% endif %}
         {% endif %}
-        <a class="btn btn-primary btn-sm" href="{% url 'planner:planner' %}">套用建議排課</a>
+        {% if risks %}
+          <a class="btn btn-primary btn-sm" href="{{ apply_plan_url }}">套用建議排課</a>
+        {% else %}
+          <a class="btn btn-primary btn-sm" href="{{ apply_plan_url }}">前往排課模擬</a>
+        {% endif %}
       </div>
     </div>
   {% else %}
@@ -82,6 +85,12 @@
   {% endif %}
 
   {% if timeline_terms %}
+    {% if feasibility_summary %}
+      <p class="text-[12.5px] mb-2" style="color: var(--text-muted)">
+        目標畢業學期：<strong style="color: var(--text)">{{ target_semester }}</strong>
+        （距今約 {{ feasibility_summary.semesters_to_target }} 個學期）。下方時程以 ★ 標示目標學期。
+      </p>
+    {% endif %}
     <div class="grid gap-3 timeline-grid">
       {% for term in timeline_terms %}
         <div class="term-col" data-state="{{ term.state }}">

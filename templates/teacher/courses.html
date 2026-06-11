@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}我的開課課程 · NTNU CourseHub{% endblock %}
+{% block content %}
+<div class="max-w-[1180px] mx-auto px-6 py-6">
+  <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-2 mb-1">
+    <h1 class="text-[24px] font-bold tracking-tight">我的開課課程</h1>
+    <a class="btn btn-primary whitespace-nowrap" href="{% url 'teacher:create' %}">建立新課程</a>
+  </div>
+  <p class="text-sm mb-5" style="color: var(--text-muted)">
+    {{ department|default:"—" }} · 共 {{ total_courses }} 門課 · {{ total_credits }} 學分
+  </p>
+
+  {% if category_groups %}
+    <div class="space-y-6">
+      {% for group in category_groups %}
+        <section class="app-card p-5">
+          <div class="flex items-baseline justify-between mb-3">
+            <h2 class="text-[16px] font-semibold">{{ group.label }} ({{ group.rows|length }})</h2>
+          </div>
+          <div class="overflow-hidden rounded-md" style="border: 1px solid var(--border)">
+            {% comment %} Inner .table-scroll owns horizontal scrolling on <768px (mobile.css);
+            the outer overflow-hidden wrapper keeps clipping the rounded corners only. {% endcomment %}
+            <div class="table-scroll">
+            <table class="w-full text-sm" style="min-width: 560px">
+              <thead style="background: var(--bg-subtle); border-bottom: 1px solid var(--border);">
+                <tr>
+                  <th class="text-left px-3 py-2.5 text-xs font-semibold" style="color:var(--text-muted)">課號</th>
+                  <th class="text-left px-3 py-2.5 text-xs font-semibold" style="color:var(--text-muted)">課名</th>
+                  <th class="text-right px-3 py-2.5 text-xs font-semibold" style="color:var(--text-muted)">學分</th>
+                  <th class="text-right px-3 py-2.5 text-xs font-semibold" style="color:var(--text-muted)">修課人數</th>
+                  <th class="text-right px-3 py-2.5 text-xs font-semibold" style="color:var(--text-muted)">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for row in group.rows %}
+                  <tr style="border-top: 1px solid var(--border);">
+                    <td class="px-3 py-2.5 text-xs font-mono" style="color: var(--text-muted)">{{ row.code }}</td>
+                    <td class="px-3 py-2.5">
+                      <a href="{% url 'reviews:detail' course_code=row.code %}" class="font-medium hover:underline">{{ row.name }}</a>
+                    </td>
+                    <td class="px-3 py-2.5 text-right" style="font-variant-numeric: tabular-nums">{{ row.credits }}</td>
+                    <td class="px-3 py-2.5 text-right text-xs" style="color: var(--text-soft); font-variant-numeric: tabular-nums">{{ row.enrolled }} / {{ row.capacity }}</td>
+                    <td class="px-3 py-2.5">
+                      <div class="flex gap-2 justify-end">
+                        <a class="btn btn-secondary btn-sm whitespace-nowrap" href="{% url 'teacher:edit' course_code=row.code %}">編輯</a>
+                        <a class="btn btn-secondary btn-sm whitespace-nowrap" href="{% url 'teacher:syllabus-course' course_code=row.code %}">課綱公告</a>
+                      </div>
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+            </div>
+          </div>
+        </section>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="app-card p-6 text-center">
+      <p class="text-sm mb-3" style="color: var(--text-muted)">尚未有開課課程</p>
+      <a class="btn btn-primary" href="{% url 'teacher:create' %}">建立新課程</a>
+    </div>
+  {% endif %}
+</div>
+{% endblock %}

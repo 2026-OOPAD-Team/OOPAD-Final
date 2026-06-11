@@ -29,7 +29,7 @@
 
       <form action="{% url 'core:login' %}" method="post">
         {% csrf_token %}
-        {% if request.GET.next %}<input type="hidden" name="next" value="{{ request.GET.next }}">{% endif %}
+        {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
         {% if error %}
           <p class="text-[12px] mb-2 px-3 py-2 rounded" style="background: var(--danger-50); color: var(--danger-700); border:1px solid var(--danger-200)">
             {{ error }}
@@ -42,7 +42,7 @@
             <label class="flex items-center gap-2 text-[12px]" style="color:var(--text-muted)">
               <input type="checkbox" name="remember" checked/> 7 天內保持登入
             </label>
-            <a class="text-[12px] underline" style="color:var(--primary-700)" href="#">忘記密碼？</a>
+            <span class="text-[12px]" style="color:var(--text-muted)">忘記密碼請聯絡系辦</span>
           </div>
           <button class="btn btn-primary w-full mt-2" style="height:44px; font-size:14px" type="submit">登入</button>
         </div>
@@ -62,7 +62,7 @@
   </div>
 
   <p class="text-[11px] mt-8" style="color: var(--text-soft)">
-    需要協助？聯絡 <a class="underline" href="#">開發團隊</a>
+    需要協助？聯絡 <a class="underline" href="mailto:admin@ntnu.edu.tw">開發團隊</a>
   </p>
 </div>
 {% endblock %}

@@ -3,14 +3,24 @@
 {% block title %}未來預排 · NTNU CourseHub{% endblock %}
 {% block extra_head %}
 <link rel="stylesheet" href="{% static 'css/future-planner.css' %}">
+<style>
+  /* Show the drag hint to mouse users and the tap hint to touch users. */
+  .hint-touch { display: none; }
+  @media (hover: none) and (pointer: coarse) {
+    .hint-mouse { display: none; }
+    .hint-touch { display: inline; }
+  }
+</style>
 {% endblock %}
 {% block content %}
 <div class="px-6 py-5" style="max-width: 1700px; margin: 0 auto;">
   <div class="flex items-baseline justify-between mb-1">
     <h1 class="text-[22px] font-bold tracking-tight">未來預排</h1>
-    <span class="text-xs font-mono" style="color: var(--text-muted)">N3 · UC-9</span>
   </div>
-  <p class="text-sm mb-4" style="color: var(--text-muted)">把每一門課拖到合適的學期；先修課以細線連接相依關係。</p>
+  <p class="text-sm mb-4" style="color: var(--text-muted)">
+    <span class="hint-mouse">把每一門課拖到合適的學期；先修課以細線連接相依關係。</span>
+    <span class="hint-touch">點選課程卡，再點選目標學期即可移動；先修課以細線連接相依關係。</span>
+  </p>
   {% if available is False %}
   <div class="app-card p-6 text-center" style="border: 1px dashed var(--border-strong);">
     <p class="text-[15px] font-semibold mb-2">請先登入以使用未來預排</p>
@@ -23,7 +33,12 @@
   </div>
   {% else %}
 
-  <div class="flex items-center justify-between mb-4">
+  {% comment %}
+  On phones the credit summary and the action buttons stack vertically
+  (flex-col) so neither side gets crushed into one-character lines;
+  md: restores the desktop side-by-side layout.
+  {% endcomment %}
+  <div class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between mb-4">
     <div class="flex items-center gap-4 text-[13px] flex-wrap">
       {% if credit_summary.total_required %}
         <span>
@@ -46,7 +61,7 @@
         </span>
       {% endif %}
     </div>
-    <div class="flex items-center gap-2">
+    <div class="flex items-center gap-2 flex-wrap">
       {% comment %}
       匯入歷年成績 stays passive — out of UC-9 scope. The other two
       now wire up to client-side handlers exposed by
@@ -55,7 +70,11 @@
       <span class="btn btn-secondary btn-sm" style="pointer-events: none; opacity: .55; cursor: default;">匯入歷年成績（尚未開放）</span>
       <button id="future-prereq-btn" type="button" class="btn btn-secondary btn-sm" onclick="window.checkPrereqs && window.checkPrereqs()">檢查先修 →</button>
       <button id="future-save-btn" type="button" class="btn btn-primary btn-sm" onclick="window.savePlanNow && window.savePlanNow()">儲存預排</button>
-      <span id="future-save-status" class="text-[11px]" style="color: var(--text-muted); min-width: 6em;"></span>
+      {% comment %}
+      min-width only from md up: it prevents desktop layout shift when the
+      status text appears, but would force overflow on narrow phones.
+      {% endcomment %}
+      <span id="future-save-status" class="text-[11px] md:min-w-[6em]" style="color: var(--text-muted);"></span>
     </div>
   </div>
   <div id="future-toast" style="position: fixed; right: 24px; bottom: 24px; z-index: 2000; display: none; padding: 10px 14px; border-radius: 8px; font-size: 13px; background: var(--bg-elevated); border: 1px solid var(--border); box-shadow: 0 8px 24px rgba(0,0,0,.12);"></div>
@@ -78,9 +97,20 @@
       <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4"></path><path d="M12 18v4"></path><path d="M4.93 4.93l2.83 2.83"></path><path d="M16.24 16.24l2.83 2.83"></path><path d="M2 12h4"></path><path d="M18 12h4"></path><path d="M4.93 19.07l2.83-2.83"></path><path d="M16.24 7.76l2.83-2.83"></path></svg>
       推薦預排課程
     </h3>
-    <p class="text-xs text-[var(--text-muted)] mt-1">這些是系統為您推薦的未來課程，可以拖曳到上方的學期中。</p>
+    <p class="text-xs text-[var(--text-muted)] mt-1">
+      <span class="hint-mouse">這些是系統依你的課程架構推薦的課程，可以拖曳到上方的學期中。</span>
+      <span class="hint-touch">這些是系統依你的課程架構推薦的課程，點選後再點目標學期即可排入。</span>
+      也可以用下方搜尋把任何課程加進托盤。
+    </p>
   </div>
-  <div id="predictions" class="flex flex-wrap gap-2.5 p-4 bg-[var(--bg-subtle)] rounded-lg border border-[var(--border)]" ondragover="dragOver(event)" ondrop="drop(event)"></div>
+  <div class="mb-2 flex items-center gap-2 flex-wrap">
+    <input id="future-search-input" type="search" autocomplete="off"
+           placeholder="搜尋課號 / 課名 / 教師，加入課程"
+           style="flex: 0 1 360px; min-width: 220px; padding: 7px 12px; border-radius: var(--radius); border: 1.5px solid var(--border); background: var(--bg-elevated); color: var(--text); font-size: 13px;">
+    <span id="future-search-status" class="text-[11px]" style="color: var(--text-muted);"></span>
+  </div>
+  <div id="future-search-results" class="flex flex-col gap-1.5 mb-3" style="display: none;"></div>
+  <div id="predictions" class="flex flex-wrap gap-2.5 p-4 bg-[var(--bg-subtle)] rounded-lg border border-[var(--border)]"></div>
   {% endif %}
 
 </div>

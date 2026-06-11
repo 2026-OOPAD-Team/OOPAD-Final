@@ -44,235 +44,152 @@ TEACHERS: list[dict] = [
 ]
 
 
-# Courses — mix of required, electives, GE. Each row drives both
-# CourseRecord fields and timeslot JSON.
-# timeslots format: list of dicts with day (1-5), period (1-15).
+# Demo data references REAL NTNU catalog courses only (CSU/CSC = 資工系,
+# 01UG = 通識). The metadata below is a snapshot of the scraped catalog so
+# the demo still works on an empty database; when the real importer has
+# already populated a code, the existing row wins and is left untouched
+# (see ``_seed_courses``).
+#
+# The previous seed invented 24 fake CSIE*/MATH*/GETW* courses; those are
+# now removed on every run via ``LEGACY_DEMO_CODES`` cleanup.
 COURSES: list[dict] = [
-    # CSIE required
+    # 資工系必修 track
     {
-        "code": "CSIE1010",
-        "name": "計算機概論",
-        "credits": 3,
-        "category": "required",
-        "teacher_email": "lin@ntnu.edu.tw",
-        "prereqs": [],
-        "slots": [{"day": 1, "period": 3}, {"day": 1, "period": 4}, {"day": 3, "period": 5}],
+        "code": "CSU0001", "name": "程式設計（一）", "credits": 3,
+        "category": "required", "prereqs": [],
+        "slots": [{"day": 3, "period": 8}, {"day": 3, "period": 9}, {"day": 5, "period": 7}],
     },
     {
-        "code": "CSIE1020",
-        "name": "程式設計",
-        "credits": 3,
-        "category": "required",
-        "teacher_email": "wang@ntnu.edu.tw",
-        "prereqs": [],
-        "slots": [{"day": 2, "period": 3}, {"day": 2, "period": 4}, {"day": 4, "period": 6}],
+        "code": "CSU0002", "name": "程式設計（二）", "credits": 3,
+        "category": "required", "prereqs": ["CSU0001"],
+        "slots": [{"day": 1, "period": 7}, {"day": 3, "period": 8}, {"day": 3, "period": 9}],
     },
     {
-        "code": "CSIE2030",
-        "name": "資料結構",
-        "credits": 3,
-        "category": "required",
-        "teacher_email": "lin@ntnu.edu.tw",
-        "prereqs": ["CSIE1020"],
-        "slots": [{"day": 1, "period": 5}, {"day": 1, "period": 6}, {"day": 3, "period": 7}],
+        "code": "CSU0013", "name": "資料結構", "credits": 3,
+        "category": "required", "prereqs": ["CSU0001"],
+        "slots": [{"day": 1, "period": 8}, {"day": 1, "period": 9}, {"day": 4, "period": 2}],
     },
     {
-        "code": "CSIE2040",
-        "name": "離散數學",
-        "credits": 3,
-        "category": "required",
-        "teacher_email": "chou@ntnu.edu.tw",
-        "prereqs": [],
-        "slots": [{"day": 2, "period": 5}, {"day": 2, "period": 6}],
+        "code": "CSU0018", "name": "演算法", "credits": 3,
+        "category": "required", "prereqs": ["CSU0001"],
+        "slots": [{"day": 2, "period": 3}, {"day": 2, "period": 4}, {"day": 4, "period": 2}],
     },
     {
-        "code": "CSIE2050",
-        "name": "線性代數",
-        "credits": 3,
-        "category": "required",
-        "teacher_email": "wu@ntnu.edu.tw",
-        "prereqs": [],
-        "slots": [{"day": 3, "period": 3}, {"day": 3, "period": 4}, {"day": 5, "period": 5}],
+        "code": "CSU0029", "name": "計算機結構", "credits": 3,
+        "category": "required", "prereqs": [],
+        "slots": [{"day": 2, "period": 2}, {"day": 4, "period": 3}, {"day": 4, "period": 4}],
+    },
+    # 資工系選修
+    {
+        "code": "CSU0011", "name": "離散數學", "credits": 3,
+        "category": "elective", "prereqs": [],
+        "slots": [{"day": 1, "period": 8}, {"day": 5, "period": 3}, {"day": 5, "period": 4}],
     },
     {
-        "code": "CSIE3210",
-        "name": "演算法概論",
-        "credits": 3,
-        "category": "required",
-        "teacher_email": "chen@ntnu.edu.tw",
-        "prereqs": ["CSIE2030"],
-        "slots": [{"day": 1, "period": 7}, {"day": 1, "period": 8}, {"day": 3, "period": 9}],
+        "code": "CSU0033", "name": "作業系統", "credits": 3,
+        "category": "elective", "prereqs": [],
+        "slots": [{"day": 1, "period": 8}, {"day": 1, "period": 9}, {"day": 5, "period": 3}],
     },
     {
-        "code": "CSIE3220",
-        "name": "作業系統",
-        "credits": 3,
-        "category": "required",
-        "teacher_email": "huang@ntnu.edu.tw",
-        "prereqs": ["CSIE2030"],
-        "slots": [{"day": 2, "period": 7}, {"day": 2, "period": 8}, {"day": 4, "period": 9}],
+        "code": "CSU0019", "name": "計算機網路", "credits": 3,
+        "category": "elective", "prereqs": [],
+        "slots": [{"day": 2, "period": 8}, {"day": 2, "period": 9}, {"day": 4, "period": 7}],
     },
     {
-        "code": "CSIE3230",
-        "name": "計算機網路",
-        "credits": 3,
-        "category": "required",
-        "teacher_email": "zhang@ntnu.edu.tw",
-        "prereqs": ["CSIE2030"],
-        "slots": [{"day": 4, "period": 5}, {"day": 4, "period": 6}, {"day": 4, "period": 7}],
-    },
-    # CSIE electives
-    {
-        "code": "CSIE4010",
-        "name": "機器學習導論",
-        "credits": 3,
-        "category": "elective",
-        "teacher_email": "lin@ntnu.edu.tw",
-        "prereqs": ["CSIE3210", "CSIE2050"],
-        "slots": [{"day": 5, "period": 6}, {"day": 5, "period": 7}, {"day": 5, "period": 8}],
+        "code": "CSC0005", "name": "物件導向分析與設計", "credits": 3,
+        "category": "elective", "prereqs": [],
+        "slots": [{"day": 5, "period": 2}, {"day": 5, "period": 3}, {"day": 5, "period": 4}],
     },
     {
-        "code": "CSIE4020",
-        "name": "深度學習",
-        "credits": 3,
-        "category": "elective",
-        "teacher_email": "lin@ntnu.edu.tw",
-        "prereqs": ["CSIE4010"],
-        "slots": [{"day": 1, "period": 9}, {"day": 1, "period": 10}, {"day": 3, "period": 11}],
+        "code": "CSC9016", "name": "人工智慧", "credits": 3,
+        "category": "elective", "prereqs": [],
+        "slots": [{"day": 4, "period": 2}, {"day": 4, "period": 3}, {"day": 4, "period": 4}],
     },
     {
-        "code": "CSIE4030",
-        "name": "編譯器設計",
-        "credits": 3,
-        "category": "elective",
-        "teacher_email": "huang@ntnu.edu.tw",
-        "prereqs": ["CSIE3220"],
-        "slots": [{"day": 2, "period": 9}, {"day": 2, "period": 10}],
+        "code": "CSC0023", "name": "自然語言處理", "credits": 3,
+        "category": "elective", "prereqs": [],
+        "slots": [{"day": 2, "period": 2}, {"day": 2, "period": 3}, {"day": 2, "period": 4}],
     },
     {
-        "code": "CSIE4040",
-        "name": "資料庫系統",
-        "credits": 3,
-        "category": "elective",
-        "teacher_email": "lee@ntnu.edu.tw",
-        "prereqs": ["CSIE2030"],
-        "slots": [{"day": 3, "period": 6}, {"day": 3, "period": 7}, {"day": 5, "period": 9}],
+        "code": "CSC0032", "name": "類神經網路", "credits": 3,
+        "category": "elective", "prereqs": [],
+        "slots": [{"day": 3, "period": 2}, {"day": 3, "period": 3}, {"day": 3, "period": 4}],
     },
     {
-        "code": "CSIE4050",
-        "name": "軟體工程",
-        "credits": 3,
-        "category": "elective",
-        "teacher_email": "lee@ntnu.edu.tw",
-        "prereqs": ["CSIE2030"],
-        "slots": [{"day": 4, "period": 3}, {"day": 4, "period": 4}],
+        "code": "CSC0037", "name": "生物資訊", "credits": 3,
+        "category": "elective", "prereqs": [],
+        "slots": [{"day": 3, "period": 2}, {"day": 3, "period": 3}, {"day": 3, "period": 4}],
     },
     {
-        "code": "CSIE4060",
-        "name": "計算機圖學",
-        "credits": 3,
-        "category": "elective",
-        "teacher_email": "zhang@ntnu.edu.tw",
-        "prereqs": ["CSIE2030"],
-        "slots": [{"day": 5, "period": 3}, {"day": 5, "period": 4}],
+        "code": "CSC0020", "name": "分散式處理系統", "credits": 3,
+        "category": "elective", "prereqs": [],
+        "slots": [{"day": 1, "period": 10}, {"day": 1, "period": 11}, {"day": 1, "period": 12}],
     },
     {
-        "code": "CSIE4070",
-        "name": "人工智慧",
-        "credits": 3,
-        "category": "elective",
-        "teacher_email": "chen@ntnu.edu.tw",
-        "prereqs": ["CSIE3210"],
-        "slots": [{"day": 2, "period": 11}, {"day": 2, "period": 12}, {"day": 4, "period": 11}],
+        "code": "CSC0065", "name": "資訊系統專論（一）", "credits": 3,
+        "category": "elective", "prereqs": [],
+        "slots": [{"day": 5, "period": 7}, {"day": 5, "period": 8}, {"day": 5, "period": 9}],
+    },
+    # 通識
+    {
+        "code": "01UG003",
+        "name": (
+            "西洋古典音樂 [ 97-105入學：藝術與美感 ；"
+            "106-108入學：藝術與美感  ；109起入學：人文藝術 ]"
+        ),
+        "credits": 2, "category": "ge", "prereqs": [],
+        "slots": [{"day": 4, "period": 8}, {"day": 4, "period": 9}],
     },
     {
-        "code": "CSIE4080",
-        "name": "資訊安全",
-        "credits": 3,
-        "category": "elective",
-        "teacher_email": "huang@ntnu.edu.tw",
-        "prereqs": ["CSIE3230"],
-        "slots": [{"day": 3, "period": 13}, {"day": 3, "period": 14}],
-    },
-    # MATH co-requisites
-    {
-        "code": "MATH2010",
-        "name": "微積分",
-        "credits": 4,
-        "category": "required",
-        "teacher_email": "wu@ntnu.edu.tw",
-        "prereqs": [],
-        "slots": [
-            {"day": 1, "period": 1},
-            {"day": 1, "period": 2},
-            {"day": 3, "period": 1},
-            {"day": 3, "period": 2},
-        ],
+        "code": "01UG004",
+        "name": (
+            "音樂鑑賞 [ 97-105入學：藝術與美感 ；"
+            "106-108入學：藝術與美感  ；109起入學：人文藝術 ]"
+        ),
+        "credits": 2, "category": "ge", "prereqs": [],
+        "slots": [{"day": 2, "period": 8}, {"day": 2, "period": 9}],
     },
     {
-        "code": "MATH3010",
-        "name": "機率論",
-        "credits": 3,
-        "category": "elective",
-        "teacher_email": "wu@ntnu.edu.tw",
-        "prereqs": ["MATH2010"],
-        "slots": [{"day": 4, "period": 1}, {"day": 4, "period": 2}],
-    },
-    # GE — general education
-    {
-        "code": "GETW1101",
-        "name": "藝術與生活",
-        "credits": 2,
-        "category": "ge",
-        "teacher_email": "tsai@ntnu.edu.tw",
-        "prereqs": [],
-        "slots": [{"day": 5, "period": 11}, {"day": 5, "period": 12}],
+        "code": "01UG006",
+        "name": (
+            "臺灣小說選讀 [ 97-105入學：藝術與美感 ；"
+            "106-108入學：語言與文學 藝術與美感  ；109起入學：人文藝術 ]"
+        ),
+        "credits": 2, "category": "ge", "prereqs": [],
+        "slots": [{"day": 3, "period": 3}, {"day": 3, "period": 4}],
     },
     {
-        "code": "GETW1102",
-        "name": "臺灣文學概論",
-        "credits": 2,
-        "category": "ge",
-        "teacher_email": "tsai@ntnu.edu.tw",
-        "prereqs": [],
-        "slots": [{"day": 2, "period": 1}, {"day": 2, "period": 2}],
+        "code": "01UG011",
+        "name": (
+            "亞裔美國文學與電影的藝術形式 [ 97-105入學：藝術與美感 ；"
+            "106-108入學：語言與文學 藝術與美感  ；109起入學：人文藝術 ]"
+        ),
+        "credits": 2, "category": "ge", "prereqs": [],
+        "slots": [{"day": 4, "period": 10}, {"day": 4, "period": 11}],
     },
-    {
-        "code": "GETW1103",
-        "name": "西洋哲學史",
-        "credits": 3,
-        "category": "ge",
-        "teacher_email": "cheng@ntnu.edu.tw",
-        "prereqs": [],
-        "slots": [{"day": 4, "period": 12}, {"day": 4, "period": 13}, {"day": 4, "period": 14}],
-    },
-    {
-        "code": "GETW1104",
-        "name": "環境永續發展",
-        "credits": 2,
-        "category": "ge",
-        "teacher_email": "cheng@ntnu.edu.tw",
-        "prereqs": [],
-        "slots": [{"day": 1, "period": 11}, {"day": 1, "period": 12}],
-    },
-    {
-        "code": "GETW1105",
-        "name": "心理學概論",
-        "credits": 2,
-        "category": "ge",
-        "teacher_email": "cheng@ntnu.edu.tw",
-        "prereqs": [],
-        "slots": [{"day": 3, "period": 10}, {"day": 3, "period": 11}],
-    },
-    {
-        "code": "GETW1106",
-        "name": "社會學導論",
-        "credits": 2,
-        "category": "ge",
-        "teacher_email": "tsai@ntnu.edu.tw",
-        "prereqs": [],
-        "slots": [{"day": 5, "period": 1}, {"day": 5, "period": 2}],
-    },
+]
+
+
+# Courses owned by the demo teacher account so UC-18 (course editing +
+# update notifications) is demoable end-to-end: both are 114-2 courses
+# the demo students are enrolled in. This intentionally overrides the
+# scraped instructor on these two rows.
+TEACHER_OWNED_COURSES: dict[str, str] = {
+    "CSU0018": "lin@ntnu.edu.tw",
+    "CSC0005": "lin@ntnu.edu.tw",
+}
+
+
+# The pre-v2 fake demo catalog. Cleaned up on every run so redeploying
+# over an old database drops the invented courses and everything that
+# referenced them.
+LEGACY_DEMO_CODES: list[str] = [
+    "CSIE1010", "CSIE1020", "CSIE2030", "CSIE2040", "CSIE2050",
+    "CSIE3210", "CSIE3220", "CSIE3230",
+    "CSIE4010", "CSIE4020", "CSIE4030", "CSIE4040", "CSIE4050",
+    "CSIE4060", "CSIE4070", "CSIE4080",
+    "MATH2010", "MATH3010",
+    "GETW1101", "GETW1102", "GETW1103", "GETW1104", "GETW1105", "GETW1106",
 ]
 
 
@@ -292,41 +209,40 @@ STUDENTS: list[dict] = [
 # Rates sum to 1.0 per row.
 GRADE_DISTRIBUTIONS: list[dict] = [
     # 資料結構 — 大二必修，給分嚴
-    {"code": "CSIE2030", "year": "113-1", "a_plus": 0.18, "a": 0.32, "b": 0.34, "c_lower": 0.16},
-    {"code": "CSIE2030", "year": "112-2", "a_plus": 0.15, "a": 0.30, "b": 0.38, "c_lower": 0.17},
-    {"code": "CSIE2030", "year": "112-1", "a_plus": 0.22, "a": 0.28, "b": 0.36, "c_lower": 0.14},
-    # 演算法概論 — 給分中等
-    {"code": "CSIE3210", "year": "113-1", "a_plus": 0.25, "a": 0.35, "b": 0.30, "c_lower": 0.10},
-    {"code": "CSIE3210", "year": "112-2", "a_plus": 0.20, "a": 0.40, "b": 0.28, "c_lower": 0.12},
+    {"code": "CSU0013", "year": "114-1", "a_plus": 0.18, "a": 0.32, "b": 0.34, "c_lower": 0.16},
+    {"code": "CSU0013", "year": "113-1", "a_plus": 0.15, "a": 0.30, "b": 0.38, "c_lower": 0.17},
+    {"code": "CSU0013", "year": "112-1", "a_plus": 0.22, "a": 0.28, "b": 0.36, "c_lower": 0.14},
+    # 演算法 — 給分中等
+    {"code": "CSU0018", "year": "113-2", "a_plus": 0.25, "a": 0.35, "b": 0.30, "c_lower": 0.10},
+    {"code": "CSU0018", "year": "112-2", "a_plus": 0.20, "a": 0.40, "b": 0.28, "c_lower": 0.12},
     # 作業系統 — 給分中等偏嚴
-    {"code": "CSIE3220", "year": "113-1", "a_plus": 0.20, "a": 0.30, "b": 0.34, "c_lower": 0.16},
-    # 機器學習導論 — 高分課
-    {"code": "CSIE4010", "year": "113-1", "a_plus": 0.42, "a": 0.36, "b": 0.18, "c_lower": 0.04},
-    {"code": "CSIE4010", "year": "112-2", "a_plus": 0.38, "a": 0.40, "b": 0.18, "c_lower": 0.04},
+    {"code": "CSU0033", "year": "113-2", "a_plus": 0.20, "a": 0.30, "b": 0.34, "c_lower": 0.16},
+    # 類神經網路 — 高分課
+    {"code": "CSC0032", "year": "113-2", "a_plus": 0.42, "a": 0.36, "b": 0.18, "c_lower": 0.04},
+    {"code": "CSC0032", "year": "112-2", "a_plus": 0.38, "a": 0.40, "b": 0.18, "c_lower": 0.04},
     # 人工智慧
-    {"code": "CSIE4070", "year": "113-1", "a_plus": 0.35, "a": 0.40, "b": 0.20, "c_lower": 0.05},
+    {"code": "CSC9016", "year": "113-2", "a_plus": 0.35, "a": 0.40, "b": 0.20, "c_lower": 0.05},
+    # 物件導向分析與設計
+    {"code": "CSC0005", "year": "113-2", "a_plus": 0.30, "a": 0.42, "b": 0.22, "c_lower": 0.06},
     # 通識普遍給分高
-    {"code": "GETW1101", "year": "113-1", "a_plus": 0.55, "a": 0.35, "b": 0.08, "c_lower": 0.02},
-    {"code": "GETW1102", "year": "113-1", "a_plus": 0.48, "a": 0.38, "b": 0.10, "c_lower": 0.04},
-    # 微積分 — 大一最辛苦
-    {"code": "MATH2010", "year": "113-1", "a_plus": 0.10, "a": 0.22, "b": 0.40, "c_lower": 0.28},
-    {"code": "MATH2010", "year": "112-2", "a_plus": 0.08, "a": 0.24, "b": 0.42, "c_lower": 0.26},
+    {"code": "01UG003", "year": "114-1", "a_plus": 0.55, "a": 0.35, "b": 0.08, "c_lower": 0.02},
+    {"code": "01UG006", "year": "113-2", "a_plus": 0.48, "a": 0.38, "b": 0.10, "c_lower": 0.04},
 ]
 
 
-_STRUCTURED_CSIE2030 = {
+_STRUCTURED_CSU0013 = {
     "content": "從 array、list 一路講到 BBST 和 graph，課程節奏穩。",
-    "teaching": "張老師會邊講邊板書 invariant，重觀念輕硬背。",
+    "teaching": "老師會邊講邊板書 invariant，重觀念輕硬背。",
     "material": "課本 CLRS 第 3 版；老師講義有重點濃縮。",
     "homework": "每週一次 C++ programming，平均花 4–6 小時。",
     "grade": "HW 30% / midterm 30% / final 35% / 出席 5%。",
     "verdict": "整體推薦，扎實的資結課，做完所有 lab 期末考會穩。給分中等偏嚴。",
 }
 
-_STRUCTURED_CSIE4010 = {
+_STRUCTURED_CSC0032 = {
     "content": "從監督式學習講到淺層神經網路，廣度為主深度為輔。",
-    "teaching": "林老師講課條理分明，會搭配例子和 demo notebook。",
-    "material": "投影片 + 林老師自製 lecture note，期末用 PRML 補充。",
+    "teaching": "老師講課條理分明，會搭配例子和 demo notebook。",
+    "material": "投影片 + 自製 lecture note，期末用 PRML 補充。",
     "homework": "兩次 programming + 一次小組期末 project，總量不重。",
     "grade": "HW 40% / project 40% / 出席 + 隨堂 20%。",
     "verdict": "甜課與內容兼具，必修等級的選修。想進 ML 領域強推。",
@@ -338,144 +254,118 @@ _STRUCTURED_CSIE4010 = {
 # 大部分是 UC-11 純四維 + body 樣本；最後 2 筆帶 sections 是 UC-13 結構化心得樣本。
 REVIEWS: list[dict] = [
     {
-        "code": "CSIE2030", "semester": "113-1", "rating": 4, "teach": 5, "content": 5,
+        "code": "CSU0013", "semester": "114-1", "rating": 4, "teach": 5, "content": 5,
         "workload": 4, "grading": 3,
-        "body": "張教授講解清楚，重點分明，但作業量偏多，要花不少時間練習。",
-        "helpful": 24, "created_label": "2 週前",
+        "body": "教授講解清楚，重點分明，但作業量偏多，要花不少時間練習。",
+        "helpful": 24, "created_label": "上學期",
     },
     {
-        "code": "CSIE2030", "semester": "112-2", "rating": 5, "teach": 5, "content": 5,
+        "code": "CSU0013", "semester": "113-1", "rating": 5, "teach": 5, "content": 5,
         "workload": 4, "grading": 4,
         "body": "扎實的資結課，教授會帶大家從零實作。心得：先把 lab 寫完，期中考會穩。",
-        "helpful": 38, "created_label": "上學期",
+        "helpful": 38, "created_label": "去年",
     },
     {
-        "code": "CSIE2030", "semester": "113-1", "rating": 3, "teach": 4, "content": 4,
+        "code": "CSU0013", "semester": "114-1", "rating": 3, "teach": 4, "content": 4,
         "workload": 5, "grading": 2,
         "body": "課程內容OK，但給分偏嚴，期末考一題沒寫到就掉一個 grade。",
-        "helpful": 12, "created_label": "1 個月前",
+        "helpful": 12, "created_label": "上學期",
     },
     {
-        "code": "CSIE3210", "semester": "113-1", "rating": 5, "teach": 5, "content": 5,
+        "code": "CSU0018", "semester": "113-2", "rating": 5, "teach": 5, "content": 5,
         "workload": 3, "grading": 4,
-        "body": "陳老師最強的演算法課，作業有挑戰性但不會太痛苦。推薦。",
-        "helpful": 45, "created_label": "3 週前",
+        "body": "最強的演算法課，作業有挑戰性但不會太痛苦。推薦。",
+        "helpful": 45, "created_label": "去年",
     },
     {
-        "code": "CSIE3210", "semester": "112-2", "rating": 4, "teach": 4, "content": 5,
+        "code": "CSU0018", "semester": "112-2", "rating": 4, "teach": 4, "content": 5,
         "workload": 4, "grading": 4,
         "body": "上課速度快，要自己跟著 textbook 預習。考試重觀念。",
-        "helpful": 21, "created_label": "上學期",
+        "helpful": 21, "created_label": "前年",
     },
     {
-        "code": "CSIE3220", "semester": "113-1", "rating": 4, "teach": 4, "content": 4,
+        "code": "CSU0033", "semester": "113-2", "rating": 4, "teach": 4, "content": 4,
         "workload": 4, "grading": 3,
-        "body": "OS 內容硬，但黃老師會引導實作 xv6 lab，學完很有成就感。",
-        "helpful": 18, "created_label": "5 天前",
+        "body": "OS 內容硬，但老師會引導實作 xv6 lab，學完很有成就感。",
+        "helpful": 18, "created_label": "去年",
     },
     {
-        "code": "CSIE4010", "semester": "113-1", "rating": 5, "teach": 5, "content": 5,
+        "code": "CSC0032", "semester": "113-2", "rating": 5, "teach": 5, "content": 5,
         "workload": 3, "grading": 5,
-        "body": "林老師的 ML 課，教材清楚、給分甜，必修等級的選修。",
-        "helpful": 52, "created_label": "1 週前",
+        "body": "類神經網路課程教材清楚、給分甜，必修等級的選修。",
+        "helpful": 52, "created_label": "去年",
     },
     {
-        "code": "CSIE4010", "semester": "112-2", "rating": 5, "teach": 5, "content": 4,
+        "code": "CSC0032", "semester": "112-2", "rating": 5, "teach": 5, "content": 4,
         "workload": 2, "grading": 5,
         "body": "輕鬆拿 A+ 的好課，但內容偏入門，想深入要自己看 paper。",
-        "helpful": 30, "created_label": "上學期",
+        "helpful": 30, "created_label": "前年",
     },
     {
-        "code": "CSIE4070", "semester": "113-1", "rating": 4, "teach": 4, "content": 5,
+        "code": "CSC9016", "semester": "113-2", "rating": 4, "teach": 4, "content": 5,
         "workload": 4, "grading": 4,
         "body": "AI 廣度夠，期末小組 project 要花一兩週做。",
-        "helpful": 26, "created_label": "2 週前",
+        "helpful": 26, "created_label": "去年",
     },
     {
-        "code": "MATH2010", "semester": "113-1", "rating": 3, "teach": 4, "content": 5,
-        "workload": 5, "grading": 2,
-        "body": "微積分基本盤，老師教得不錯但給分硬，作業多、考試也多。",
-        "helpful": 15, "created_label": "3 週前",
+        "code": "CSC0005", "semester": "113-2", "rating": 5, "teach": 5, "content": 5,
+        "workload": 3, "grading": 4,
+        "body": (
+            "用 UML 和 design pattern 重新理解整個軟體開發流程，"
+            "期末專題做一個完整系統，收穫很大。"
+        ),
+        "helpful": 33, "created_label": "去年",
     },
     {
-        "code": "GETW1101", "semester": "113-1", "rating": 5, "teach": 4, "content": 3,
+        "code": "01UG003", "semester": "114-1", "rating": 5, "teach": 4, "content": 3,
         "workload": 1, "grading": 5,
-        "body": "輕鬆通識，蔡老師人很好，期末交一份報告就過。",
-        "helpful": 41, "created_label": "1 週前",
+        "body": "輕鬆通識，老師人很好，期末交一份報告就過。",
+        "helpful": 41, "created_label": "上學期",
     },
     {
-        "code": "GETW1102", "semester": "113-1", "rating": 4, "teach": 4, "content": 4,
+        "code": "01UG006", "semester": "113-2", "rating": 4, "teach": 4, "content": 4,
         "workload": 2, "grading": 4,
         "body": "想了解台灣文學的可以選，老師有時候很愛聊個人故事。",
-        "helpful": 22, "created_label": "2 週前",
+        "helpful": 22, "created_label": "去年",
     },
     # UC-13 結構化心得樣本（body 為總評，sections 帶 6 段）
     {
-        "code": "CSIE2030", "semester": "113-1", "rating": 4, "teach": 5, "content": 5,
+        "code": "CSU0013", "semester": "114-1", "rating": 4, "teach": 5, "content": 5,
         "workload": 4, "grading": 3,
-        "body": _STRUCTURED_CSIE2030["verdict"],
-        "sections": _STRUCTURED_CSIE2030,
-        "helpful": 67, "created_label": "本學期",
+        "body": _STRUCTURED_CSU0013["verdict"],
+        "sections": _STRUCTURED_CSU0013,
+        "helpful": 67, "created_label": "上學期",
     },
     {
-        "code": "CSIE4010", "semester": "112-2", "rating": 5, "teach": 5, "content": 4,
+        "code": "CSC0032", "semester": "113-2", "rating": 5, "teach": 5, "content": 4,
         "workload": 2, "grading": 5,
-        "body": _STRUCTURED_CSIE4010["verdict"],
-        "sections": _STRUCTURED_CSIE4010,
-        "helpful": 89, "created_label": "上學期",
+        "body": _STRUCTURED_CSC0032["verdict"],
+        "sections": _STRUCTURED_CSC0032,
+        "helpful": 89, "created_label": "去年",
     },
 ]
 
 
 # ---------------------------------------------------------------------------
-# Graduation requirements: 1 CSIE major + 2 programs.
+# Graduation requirements.
 #
-# Drives UC-6 (multi-identity progress), UC-7 (feasibility check), UC-8
-# (similar-program recommendation), UC-9 (four-year-planner header credit
-# summary). RequirementCourseRecord rows are for UI display; CreditRule
-# accumulates by ``code_prefix`` regardless of which specific course was
-# linked, so the rules below intentionally over-specify which courses
-# count toward each rule so the dashboard can list them.
+# The MAJOR identity is no longer hand-written: ``_seed_graduation_
+# requirements`` imports the real 資訊工程學系課程架構(115) from the
+# committed JSON dump (scraped from the courseap2 系所課架查詢 service),
+# so the demo's 畢業地圖 is real data. Only the two PROGRAMS below stay
+# seed-defined — NTNU publishes no machine-readable program rules.
 # ---------------------------------------------------------------------------
+
+# The real imported major every demo student attaches to.
+REAL_MAJOR_CODE = "SU47-U1-115"
+
+# JSON dump produced by ``import_course_structure --scrape-all``.
+STRUCTURES_JSON = "data/course_structures_115.json"
+
+# Pre-v2 hand-written major; cleaned up like the fake course catalog.
+LEGACY_MAJOR_CODE = "CSIE-MAJOR-113"
+
 GRADUATION_REQUIREMENTS: list[dict] = [
-    {
-        "type": "major",
-        "code": "CSIE-MAJOR-113",
-        "name": "資工學系主修",
-        "academic_year": 113,
-        "total_credits": 128,
-        "rules": [
-            {
-                "name": "資工系必修課程",
-                "code_prefix": "CSIE",
-                "min_credits": 48,
-                "courses": [
-                    ("CSIE1010", True), ("CSIE1020", True),
-                    ("CSIE2030", True), ("CSIE2040", True), ("CSIE2050", True),
-                    ("CSIE3210", True), ("CSIE3220", True), ("CSIE3230", True),
-                    # Electives that ALSO count toward the CSIE bucket.
-                    ("CSIE4010", False), ("CSIE4020", False), ("CSIE4030", False),
-                    ("CSIE4040", False), ("CSIE4050", False), ("CSIE4060", False),
-                    ("CSIE4070", False), ("CSIE4080", False),
-                ],
-            },
-            {
-                "name": "數學基礎課程",
-                "code_prefix": "MATH",
-                "min_credits": 7,
-                "courses": [("MATH2010", True), ("MATH3010", False)],
-            },
-            {
-                "name": "通識教育",
-                "code_prefix": "GE",
-                "min_credits": 14,
-                "courses": [
-                    ("GETW1101", False), ("GETW1102", False), ("GETW1103", False),
-                    ("GETW1104", False), ("GETW1105", False), ("GETW1106", False),
-                ],
-            },
-        ],
-    },
     {
         "type": "program",
         "code": "AI-PROGRAM-113",
@@ -485,10 +375,10 @@ GRADUATION_REQUIREMENTS: list[dict] = [
         "rules": [
             {
                 "name": "AI 核心課程",
-                "code_prefix": "CSIE",
+                "code_prefix": "CSC",
                 "min_credits": 9,
                 "courses": [
-                    ("CSIE4010", True), ("CSIE4020", True), ("CSIE4070", True),
+                    ("CSC9016", True), ("CSC0023", True), ("CSC0032", True),
                 ],
             },
         ],
@@ -502,10 +392,10 @@ GRADUATION_REQUIREMENTS: list[dict] = [
         "rules": [
             {
                 "name": "資料工程核心",
-                "code_prefix": "CSIE",
+                "code_prefix": "CSC",
                 "min_credits": 9,
                 "courses": [
-                    ("CSIE4040", True), ("CSIE3220", True), ("CSIE3210", True),
+                    ("CSC0020", True), ("CSC0037", True), ("CSC0065", True),
                 ],
             },
         ],
@@ -520,25 +410,12 @@ GRADUATION_REQUIREMENTS: list[dict] = [
 # immediately sees the 跨身分學生 (cross-identity student) feature on the
 # graduation dashboard instead of single-identity behaviour.
 STUDENT_IDENTITIES: dict[str, list[str]] = {
-    "41143203s": ["CSIE-MAJOR-113", "AI-PROGRAM-113"],
-    "41143204s": ["CSIE-MAJOR-113", "AI-PROGRAM-113"],
-    "41143205s": ["CSIE-MAJOR-113"],
-    "41143206s": ["CSIE-MAJOR-113", "DATA-PROGRAM-113"],
-    "41143207s": ["CSIE-MAJOR-113"],
-    "41143999s": ["CSIE-MAJOR-113"],
-}
-
-
-# Earned-credits buckets by code prefix per student. Drives UC-6 dashboard
-# completion % and the UC-9 header. Values reflect the student's grade
-# (grade=2 ~ end of freshman year, grade=3 ~ end of sophomore year).
-STUDENT_CREDIT_BUCKETS: dict[str, dict[str, int]] = {
-    "41143203s": {"CSIE": 9, "MATH": 4, "GE": 7},
-    "41143204s": {"CSIE": 12, "MATH": 4, "GE": 6},
-    "41143205s": {"CSIE": 9, "MATH": 4, "GE": 8},
-    "41143206s": {"CSIE": 12, "MATH": 4, "GE": 7},
-    "41143207s": {"CSIE": 9, "MATH": 4, "GE": 9},
-    "41143999s": {"CSIE": 24, "MATH": 7, "GE": 12},
+    "41143203s": [REAL_MAJOR_CODE, "AI-PROGRAM-113"],
+    "41143204s": [REAL_MAJOR_CODE, "AI-PROGRAM-113"],
+    "41143205s": [REAL_MAJOR_CODE],
+    "41143206s": [REAL_MAJOR_CODE, "DATA-PROGRAM-113"],
+    "41143207s": [REAL_MAJOR_CODE],
+    "41143999s": [REAL_MAJOR_CODE],
 }
 
 
@@ -547,84 +424,80 @@ STUDENT_CREDIT_BUCKETS: dict[str, dict[str, int]] = {
 # is future. Credits are inferred from CourseRecord and stored alongside the
 # enrollment so totals stay correct even if the catalog changes.
 STUDENT_ENROLLMENTS: dict[str, list[tuple[str, str, str]]] = {
+    # grade=2 students: admitted 113, currently in 114-2 (大二下).
+    # Each 114-2 schedule was checked against the real timeslots for
+    # zero conflicts; CSC9016 deliberately stays OUT of any base
+    # schedule because it clashes with CSU0018/CSU0029 — that makes it
+    # honest demo material for the conflict UI as a candidate.
     "41143203s": [
-        ("112-1", "CSIE1010", "completed"),
-        ("112-1", "MATH2010", "completed"),
-        ("112-1", "GETW1101", "completed"),
-        ("112-1", "GETW1102", "completed"),
-        ("112-2", "CSIE1020", "completed"),
-        ("112-2", "CSIE2050", "completed"),
-        ("112-2", "GETW1103", "completed"),
-        ("113-1", "CSIE2030", "enrolled"),
-        ("113-1", "CSIE2040", "enrolled"),
-        ("113-1", "GETW1104", "enrolled"),
-        ("113-2", "CSIE3210", "planned"),
-        ("113-2", "GETW1105", "planned"),
+        ("113-1", "CSU0001", "completed"),
+        ("113-1", "01UG004", "completed"),
+        ("113-2", "CSU0002", "completed"),
+        ("113-2", "01UG003", "completed"),
+        ("114-1", "CSU0013", "completed"),
+        ("114-1", "01UG006", "completed"),
+        ("114-2", "CSU0018", "enrolled"),
+        ("114-2", "CSU0029", "enrolled"),
+        ("114-2", "CSC0005", "enrolled"),
+        ("114-2", "01UG011", "enrolled"),
+        ("114-2", "CSU0019", "planned"),
+        ("114-2", "CSC0032", "planned"),
     ],
     "41143204s": [
-        ("112-1", "CSIE1010", "completed"),
-        ("112-1", "MATH2010", "completed"),
-        ("112-1", "GETW1101", "completed"),
-        ("112-2", "CSIE1020", "completed"),
-        ("112-2", "CSIE2050", "completed"),
-        ("112-2", "CSIE2040", "completed"),
-        ("112-2", "GETW1106", "completed"),
-        ("113-1", "CSIE2030", "enrolled"),
-        ("113-1", "GETW1102", "enrolled"),
+        ("113-1", "CSU0001", "completed"),
+        ("113-1", "01UG004", "completed"),
+        ("113-2", "CSU0002", "completed"),
+        ("113-2", "CSU0011", "completed"),
+        ("113-2", "01UG006", "completed"),
+        ("114-1", "CSU0013", "completed"),
+        ("114-2", "CSU0018", "enrolled"),
+        ("114-2", "CSC0032", "enrolled"),
+        ("114-2", "01UG003", "enrolled"),
     ],
     "41143205s": [
-        ("112-1", "CSIE1010", "completed"),
-        ("112-1", "MATH2010", "completed"),
-        ("112-1", "GETW1101", "completed"),
-        ("112-1", "GETW1102", "completed"),
-        ("112-2", "CSIE1020", "completed"),
-        ("112-2", "CSIE2050", "completed"),
-        ("112-2", "GETW1103", "completed"),
-        ("112-2", "GETW1106", "completed"),
-        ("113-1", "CSIE2030", "enrolled"),
-        ("113-1", "CSIE2040", "enrolled"),
+        ("113-1", "CSU0001", "completed"),
+        ("113-1", "01UG006", "completed"),
+        ("113-2", "CSU0002", "completed"),
+        ("113-2", "CSU0033", "completed"),
+        ("114-1", "CSU0013", "completed"),
+        ("114-2", "CSU0029", "enrolled"),
+        ("114-2", "CSC0005", "enrolled"),
     ],
     "41143206s": [
-        ("112-1", "CSIE1010", "completed"),
-        ("112-1", "MATH2010", "completed"),
-        ("112-1", "GETW1101", "completed"),
-        ("112-2", "CSIE1020", "completed"),
-        ("112-2", "CSIE2050", "completed"),
-        ("112-2", "CSIE2040", "completed"),
-        ("112-2", "GETW1102", "completed"),
-        ("113-1", "CSIE2030", "enrolled"),
-        ("113-1", "GETW1105", "enrolled"),
+        ("113-1", "CSU0001", "completed"),
+        ("113-1", "01UG003", "completed"),
+        ("113-2", "CSU0002", "completed"),
+        ("113-2", "CSU0011", "completed"),
+        ("114-1", "CSU0013", "completed"),
+        ("114-1", "01UG004", "completed"),
+        ("114-2", "CSU0018", "enrolled"),
+        ("114-2", "CSC0020", "enrolled"),
+        ("114-2", "CSC0037", "enrolled"),
     ],
     "41143207s": [
-        ("112-1", "CSIE1010", "completed"),
-        ("112-1", "MATH2010", "completed"),
-        ("112-1", "GETW1101", "completed"),
-        ("112-1", "GETW1102", "completed"),
-        ("112-1", "GETW1103", "completed"),
-        ("112-2", "CSIE1020", "completed"),
-        ("112-2", "CSIE2050", "completed"),
-        ("112-2", "GETW1104", "completed"),
-        ("113-1", "CSIE2030", "enrolled"),
+        ("113-1", "CSU0001", "completed"),
+        ("113-1", "01UG003", "completed"),
+        ("113-1", "01UG004", "completed"),
+        ("113-2", "CSU0002", "completed"),
+        ("113-2", "01UG006", "completed"),
+        ("114-1", "CSU0013", "completed"),
+        ("114-2", "CSU0029", "enrolled"),
     ],
     "41143999s": [
-        # 大三 — 兩年完成的較完整課表
-        ("111-1", "CSIE1010", "completed"),
-        ("111-1", "MATH2010", "completed"),
-        ("111-1", "GETW1101", "completed"),
-        ("111-2", "CSIE1020", "completed"),
-        ("111-2", "CSIE2050", "completed"),
-        ("111-2", "GETW1102", "completed"),
-        ("112-1", "CSIE2030", "completed"),
-        ("112-1", "CSIE2040", "completed"),
-        ("112-1", "GETW1103", "completed"),
-        ("112-2", "CSIE3210", "completed"),
-        ("112-2", "CSIE3220", "completed"),
-        ("112-2", "GETW1104", "completed"),
-        ("113-1", "CSIE3230", "enrolled"),
-        ("113-1", "CSIE4010", "enrolled"),
-        ("113-1", "GETW1105", "enrolled"),
-        ("113-2", "CSIE4020", "planned"),
-        ("113-2", "CSIE4040", "planned"),
+        # grade=3 — admitted 112, a fuller two-year history.
+        ("112-1", "CSU0001", "completed"),
+        ("112-1", "01UG003", "completed"),
+        ("112-2", "CSU0002", "completed"),
+        ("112-2", "CSU0011", "completed"),
+        ("112-2", "01UG004", "completed"),
+        ("113-1", "CSU0013", "completed"),
+        ("113-1", "01UG006", "completed"),
+        ("113-2", "CSU0018", "completed"),
+        ("113-2", "CSU0029", "completed"),
+        ("114-1", "01UG011", "completed"),
+        ("114-2", "CSU0033", "enrolled"),
+        ("114-2", "CSC9016", "enrolled"),
+        ("114-2", "CSC0023", "planned"),
     ],
 }
 
@@ -634,30 +507,25 @@ STUDENT_ENROLLMENTS: dict[str, list[tuple[str, str, str]]] = {
 # offering. CSIE required-track courses offered every year; GE pool offered
 # multiple terms.
 COURSE_OFFERINGS: list[tuple[str, list[str]]] = [
-    ("CSIE1010", ["110-1", "111-1", "112-1", "113-1"]),
-    ("CSIE1020", ["110-2", "111-2", "112-2", "113-2"]),
-    ("CSIE2030", ["111-1", "112-1", "113-1"]),
-    ("CSIE2040", ["111-1", "112-1", "113-1"]),
-    ("CSIE2050", ["110-2", "111-2", "112-2"]),
-    ("CSIE3210", ["112-1", "113-1"]),
-    ("CSIE3220", ["112-1", "113-1"]),
-    ("CSIE3230", ["112-1", "113-1"]),
-    ("CSIE4010", ["112-2", "113-1"]),
-    ("CSIE4020", ["113-1", "113-2"]),
-    ("CSIE4030", ["113-1"]),
-    ("CSIE4040", ["112-2", "113-1"]),
-    ("CSIE4050", ["113-1"]),
-    ("CSIE4060", ["113-1"]),
-    ("CSIE4070", ["112-2", "113-1"]),
-    ("CSIE4080", ["113-1"]),
-    ("MATH2010", ["110-1", "111-1", "112-1", "113-1"]),
-    ("MATH3010", ["112-2", "113-2"]),
-    ("GETW1101", ["111-1", "112-1", "113-1"]),
-    ("GETW1102", ["111-2", "112-2", "113-1"]),
-    ("GETW1103", ["112-1", "112-2", "113-1"]),
-    ("GETW1104", ["112-2", "113-1"]),
-    ("GETW1105", ["113-1"]),
-    ("GETW1106", ["112-2", "113-1"]),
+    ("CSU0001", ["111-1", "112-1", "113-1", "114-1"]),
+    ("CSU0002", ["111-2", "112-2", "113-2", "114-2"]),
+    ("CSU0013", ["111-1", "112-1", "113-1", "114-1"]),
+    ("CSU0018", ["111-2", "112-2", "113-2", "114-2"]),
+    ("CSU0029", ["111-2", "112-2", "113-2", "114-2"]),
+    ("CSU0011", ["111-2", "112-2", "113-2", "114-2"]),
+    ("CSU0033", ["111-2", "112-2", "113-2", "114-2"]),
+    ("CSU0019", ["111-2", "112-2", "113-2", "114-2"]),
+    ("CSC0005", ["111-2", "112-2", "113-2", "114-2"]),
+    ("CSC9016", ["113-2", "114-2"]),
+    ("CSC0023", ["111-2", "112-2", "113-2", "114-2"]),
+    ("CSC0032", ["111-2", "112-2", "113-2", "114-2"]),
+    ("CSC0037", ["111-2", "114-2"]),
+    ("CSC0020", ["111-2", "112-2", "113-2", "114-2"]),
+    ("CSC0065", ["114-2"]),
+    ("01UG003", ["112-1", "112-2", "113-1", "113-2", "114-1", "114-2"]),
+    ("01UG004", ["112-1", "112-2", "113-1", "113-2", "114-1", "114-2"]),
+    ("01UG006", ["112-1", "112-2", "113-1", "113-2", "114-1", "114-2"]),
+    ("01UG011", ["112-1", "112-2", "113-1", "113-2", "114-1", "114-2"]),
 ]
 
 
@@ -680,6 +548,7 @@ class Command(BaseCommand):
     def handle(self, *args: object, **options: object) -> None:
         if options.get("reset"):
             self._reset_all()
+        self._cleanup_legacy_demo()
 
         teacher_lookup = self._seed_teachers()
         course_lookup = self._seed_courses(teacher_lookup)
@@ -690,9 +559,11 @@ class Command(BaseCommand):
 
         requirement_lookup = self._seed_graduation_requirements(course_lookup)
         self._seed_student_identities(student_lookup, requirement_lookup)
-        self._seed_student_credit_buckets(student_lookup)
         self._seed_course_offerings(course_lookup)
         self._seed_student_enrollments(student_lookup, course_lookup)
+        # Buckets derive from the completed timeline (not hand-written
+        # numbers) so the UC-6 dashboard always agrees with the records.
+        self._sync_credit_buckets(student_lookup)
 
         self.stdout.write(
             self.style.SUCCESS(
@@ -763,16 +634,23 @@ class Command(BaseCommand):
     def _seed_courses(
         self, teacher_lookup: dict[str, TeacherRecord],
     ) -> dict[str, CourseRecord]:
+        """Ensure the real demo courses exist; never overwrite the importer.
+
+        ``COURSES`` carries a snapshot of real catalog rows so the demo
+        works on an empty database. When ``import_data`` already
+        populated a code, the scraped row is the source of truth and is
+        left untouched — except the two ``TEACHER_OWNED_COURSES``, whose
+        instructor is deliberately re-pointed at the demo teacher so
+        UC-18 is demoable.
+        """
         created_count = 0
         lookup: dict[str, CourseRecord] = {}
         for data in COURSES:
-            teacher = teacher_lookup[data["teacher_email"]]
-            record, created = CourseRecord.objects.update_or_create(
+            record, created = CourseRecord.objects.get_or_create(
                 code=data["code"],
                 defaults={
                     "name": data["name"],
                     "credits": data["credits"],
-                    "teacher": teacher,
                     "category": data["category"],
                     "prereq_codes": data["prereqs"],
                     "timeslots": data["slots"],
@@ -781,8 +659,21 @@ class Command(BaseCommand):
             lookup[data["code"]] = record
             if created:
                 created_count += 1
+
+        overridden = 0
+        for code, teacher_email in TEACHER_OWNED_COURSES.items():
+            record = lookup.get(code)
+            teacher = teacher_lookup.get(teacher_email)
+            if record is None or teacher is None:
+                continue
+            if record.teacher_id != teacher.pk:
+                record.teacher = teacher
+                record.save(update_fields=["teacher"])
+                overridden += 1
         self.stdout.write(
-            f"  courses: {created_count} created, {len(COURSES) - created_count} updated"
+            f"  courses: {created_count} created, "
+            f"{len(COURSES) - created_count} already imported, "
+            f"{overridden} re-pointed at the demo teacher"
         )
         return lookup
 
@@ -873,17 +764,54 @@ class Command(BaseCommand):
             f"(default password = {_DEMO_PASSWORD!r}; admin superuser = 'admin')"
         )
 
+    def _import_real_major(
+        self,
+    ) -> GraduationRequirementRecord:
+        """Import the real CSIE 課程架構 from the committed JSON dump.
+
+        The demo students' MAJOR identity is the real
+        資訊工程學系課程架構(115) (scraped from courseap2), not a
+        hand-written rule tree. Reading from the parsed JSON keeps this
+        path offline and free of PDF dependencies wherever seed runs.
+        """
+        import json
+        from pathlib import Path
+
+        from django.conf import settings
+
+        from apps.graduation.services import import_structure_entry
+
+        json_path = Path(settings.BASE_DIR) / STRUCTURES_JSON
+        entries = json.loads(json_path.read_text(encoding="utf-8"))
+        entry = next(
+            e for e in entries
+            if f"{e['dept_code']}-{e['sst']}-{e['year']}" == REAL_MAJOR_CODE
+        )
+        summary = import_structure_entry(
+            entry["parsed"],
+            dept_code=entry["dept_code"], sst=entry["sst"], year=entry["year"],
+        )
+        self.stdout.write(
+            f"  real major: {summary['code']} 「{summary['name']}」 "
+            f"({summary['linked']} course links, "
+            f"{len(summary['missing'])} codes not in this catalog)"
+        )
+        return GraduationRequirementRecord.objects.get(code=REAL_MAJOR_CODE)
+
     def _seed_graduation_requirements(
         self, course_lookup: dict[str, CourseRecord],
     ) -> dict[str, GraduationRequirementRecord]:
-        """Seed Major + Programs and their rules / course links."""
+        """Import the real major + seed the demo programs."""
+        lookup_real: dict[str, GraduationRequirementRecord] = {
+            REAL_MAJOR_CODE: self._import_real_major(),
+        }
         type_map = {
             "major": GraduationRequirementRecord.IdentityType.MAJOR,
             "double_major": GraduationRequirementRecord.IdentityType.DOUBLE_MAJOR,
             "minor": GraduationRequirementRecord.IdentityType.MINOR,
             "program": GraduationRequirementRecord.IdentityType.PROGRAM,
         }
-        lookup: dict[str, GraduationRequirementRecord] = {}
+        lookup: dict[str, GraduationRequirementRecord] = dict(lookup_real)
         rule_count = 0
         link_count = 0
         for data in GRADUATION_REQUIREMENTS:
@@ -900,6 +828,16 @@ class Command(BaseCommand):
 
             # Re-build rules per run so changes to the data table propagate
             # (CreditRule is stateless, idempotent on identity (code, name)).
+            # Stale rules from earlier seed generations (e.g. the old
+            # CSIE/MATH/GE prefixes) are pruned so the dashboard doesn't
+            # show categories nothing can ever fill.
+            seeded_rule_names = [r["name"] for r in data["rules"]]
+            (
+                RequirementRuleRecord.objects
+                .filter(requirement=requirement)
+                .exclude(name__in=seeded_rule_names)
+                .delete()
+            )
             for rule_data in data["rules"]:
                 rule, _ = RequirementRuleRecord.objects.update_or_create(
                     requirement=requirement,
@@ -951,23 +889,68 @@ class Command(BaseCommand):
                 created += int(was_new)
         self.stdout.write(f"  identities: {created} created")
 
-    def _seed_student_credit_buckets(
+    def _sync_credit_buckets(
         self, student_lookup: dict[str, StudentRecord],
     ) -> None:
-        """Earned-credits buckets per (student, code_prefix)."""
-        created = 0
-        for student_id, buckets in STUDENT_CREDIT_BUCKETS.items():
-            student = student_lookup.get(student_id)
-            if student is None:
-                continue
-            for prefix, earned in buckets.items():
-                _, was_new = StudentCreditBucketRecord.objects.update_or_create(
-                    student=student,
-                    code_prefix=prefix,
-                    defaults={"earned_credits": earned},
-                )
-                created += int(was_new)
-        self.stdout.write(f"  credit buckets: {created} created")
+        """Derive earned-credit buckets from the completed timeline.
+
+        Reuses the same service the 修課紀錄 page calls, so seeded
+        numbers can never drift from the enrollment rows they're
+        supposed to summarize.
+        """
+        from apps.graduation.services import (
+            sync_credit_buckets_from_completions,
+        )
+
+        for student in student_lookup.values():
+            sync_credit_buckets_from_completions(student)
+        self.stdout.write(
+            f"  credit buckets: {StudentCreditBucketRecord.objects.count()} "
+            f"derived from completed enrollments"
+        )
+
+    def _cleanup_legacy_demo(self) -> None:
+        """Drop the pre-v2 invented demo catalog and its referencing rows.
+
+        Idempotent: a database that never saw the fake CSIE*/MATH*/GETW*
+        codes is a no-op. PROTECT FKs (enrollments, requirement links)
+        are removed before the course rows.
+        """
+        # The hand-written CSIE major rule tree is superseded by the real
+        # imported 課程架構; drop it (identities first — PROTECT FK).
+        legacy_major = GraduationRequirementRecord.objects.filter(
+            code=LEGACY_MAJOR_CODE,
+        )
+        if legacy_major.exists():
+            StudentIdentityRecord.objects.filter(
+                requirement__code=LEGACY_MAJOR_CODE,
+            ).delete()
+            legacy_major.delete()
+            self.stdout.write(self.style.WARNING(
+                f"  legacy cleanup: removed the hand-written "
+                f"{LEGACY_MAJOR_CODE} rule tree"
+            ))
+
+        legacy_courses = CourseRecord.objects.filter(code__in=LEGACY_DEMO_CODES)
+        if not legacy_courses.exists():
+            return
+        removed = 0
+        for model, filter_kwargs in [
+            (StudentCourseEnrollmentRecord, {"course__code__in": LEGACY_DEMO_CODES}),
+            (RequirementCourseRecord, {"course__code__in": LEGACY_DEMO_CODES}),
+            (CourseOfferingRecord, {"course__code__in": LEGACY_DEMO_CODES}),
+            (ReviewRecord, {"course__code__in": LEGACY_DEMO_CODES}),
+            (GradeDistributionRecord, {"course__code__in": LEGACY_DEMO_CODES}),
+        ]:
+            n, _ = model.objects.filter(**filter_kwargs).delete()
+            removed += n
+        n, _ = legacy_courses.delete()
+        removed += n
+        self.stdout.write(
+            self.style.WARNING(
+                f"  legacy cleanup: removed {removed} rows tied to the old fake demo catalog"
+            )
+        )
 
     def _seed_course_offerings(
         self, course_lookup: dict[str, CourseRecord],

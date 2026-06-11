@@ -11,6 +11,7 @@
 <script src="https://cdn.tailwindcss.com"></script>
 <link rel="stylesheet" href="{% static 'css/tokens.css' %}"/>
 <link rel="stylesheet" href="{% static 'css/mobile.css' %}"/>
+<link rel="stylesheet" href="{% static 'css/tabbar.css' %}"/>
 <style>
   body { font-family: var(--font-sans); background: var(--bg); color: var(--text); }
 </style>
@@ -30,11 +31,24 @@
   {% block content %}{% endblock %}
 </main>
 
-<div class="md:hidden">
-  {% include "components/_mobile_tabbar.html" %}
-</div>
+{% include "components/_mobile_tabbar.html" %}
 
 <script src="{% static 'js/icons.js' %}"></script>
+<script>
+// Django rotates the CSRF token on every login, so a form rendered
+// BEFORE an account switch in another tab carries a stale token and
+// 403s on submit. Re-sync every form's csrfmiddlewaretoken from the
+// live cookie at submit time (Django accepts the raw cookie value as
+// a token), making page-rendered forms immune to rotation.
+document.addEventListener('submit', function (event) {
+  var form = event.target;
+  if (!form || !form.querySelector) return;
+  var input = form.querySelector('input[name="csrfmiddlewaretoken"]');
+  if (!input) return;
+  var match = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]*)/);
+  if (match) input.value = decodeURIComponent(match[1]);
+}, true);
+</script>
 {% block extra_scripts %}{% endblock %}
 </body>
 </html>

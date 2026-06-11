@@ -185,6 +185,11 @@ class ParsedQuery:
     period_start: int | None = None
     instructor: str | None = None
     subject_keywords: tuple[str, ...] = field(default_factory=tuple)
+    # Course-type bucket ("ge" / "common" / "required" / "elective").
+    # The LLM parser maps intent words like 通識 / 共同科 here instead of
+    # treating them as department names, so the view can filter on the
+    # real category dimension.
+    category: str | None = None
 
     def is_empty(self) -> bool:
         """Return True when no structured filter was extracted.
@@ -208,6 +213,7 @@ class ParsedQuery:
             and self.period_start is None
             and self.instructor is None
             and not self.subject_keywords
+            and self.category is None
         )
 
 

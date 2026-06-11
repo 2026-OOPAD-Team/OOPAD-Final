@@ -13,5 +13,10 @@ urlpatterns = [
         views.WriteReviewView.as_view(),
         name="write-for-course",
     ),
+    path(
+        "helpful/<int:review_id>/",
+        views.ReviewHelpfulView.as_view(),
+        name="helpful",
+    ),
     path("<str:course_code>/", views.CourseDetailView.as_view(), name="detail"),
 ]

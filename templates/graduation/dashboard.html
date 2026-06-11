@@ -17,7 +17,18 @@
   <div class="flex items-baseline justify-between mb-1">
     <h1 class="text-[24px] font-bold tracking-tight">畢業規劃</h1>
   </div>
-  <p class="text-sm mb-5" style="color: var(--text-muted)">主修、雙主修與學程的畢業進度一覽。重疊抵免以斜線標示。</p>
+  <p class="text-sm mb-5" style="color: var(--text-muted)">主修、雙主修與學程的畢業進度一覽。</p>
+
+  {% if joined_name %}
+    <div class="app-card p-3 mb-4" style="background: var(--success-50); border-color: var(--success-500);">
+      <p class="text-[13px]" style="color: var(--success-700)">已加入「{{ joined_name }}」身分別，下方進度已開始追蹤。</p>
+    </div>
+  {% endif %}
+  {% if left_name %}
+    <div class="app-card p-3 mb-4" style="background: var(--bg-subtle); border-color: var(--border-strong);">
+      <p class="text-[13px]" style="color: var(--text-muted)">已移除「{{ left_name }}」身分別，其進度不再追蹤；已修課程不受影響。</p>
+    </div>
+  {% endif %}
 
   <!-- Identity tabs -->
   <div class="tabs mb-6 hot" data-hot="identity-tabs">
@@ -28,12 +39,22 @@
   </div>
 
   <!-- Top summary row: rings + cta -->
-  <div class="grid gap-4 mb-6" style="grid-template-columns: 1fr 1fr 1fr 1.2fr;">
+  <div class="grid gap-4 mb-6" style="grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));">
     {% for item in identity_progress %}
       <div class="app-card p-5 hot" data-hot="ring-{{ item.code }}" data-identity-card data-identity="{{ item.name }}">
         <div class="flex items-center justify-between mb-3">
           <span class="text-xs font-semibold" style="color: var(--text-muted); letter-spacing: .04em;">{{ item.identity_type_label }}</span>
-          <span class="text-[11px] font-mono" style="color: var(--text-soft)">{{ item.code }}</span>
+          <span class="inline-flex items-center gap-2">
+            <span class="text-[11px] font-mono" style="color: var(--text-soft)">{{ item.code }}</span>
+            {% if request.user.is_authenticated %}
+              <form method="post" action="{% url 'graduation:identity-leave' %}" class="inline m-0"
+                    onsubmit="return confirm('確定要移除「{{ item.name }}」身分別？進度追蹤將停止，已修課程不受影響。');">
+                {% csrf_token %}
+                <input type="hidden" name="requirement_code" value="{{ item.code }}">
+                <button type="submit" class="text-[11px] hover:underline" style="color: var(--danger-600, #dc2626); background: none; border: none; cursor: pointer; padding: 0;" title="移除此身分別，停止追蹤其畢業進度">移除</button>
+              </form>
+            {% endif %}
+          </span>
         </div>
         <div class="flex items-center gap-3">
           <svg width="80" height="80" class="ring-track" viewBox="0 0 80 80">
@@ -54,7 +75,7 @@
       </div>
     {% empty %}
       <div class="app-card p-5">
-        <p class="text-sm" style="color: var(--text-muted)">尚未設定身份別畢業規則。</p>
+        <p class="text-sm" style="color: var(--text-muted)">尚未設定身分別。請在下方選擇主修、雙主修或輔修，學程請至「學程推薦」頁加入。</p>
       </div>
     {% endfor %}
     <!-- CTA -->
@@ -94,6 +115,26 @@
       </div>
     {% endif %}
   </div>
+
+  {% if request.user.is_authenticated and available_identity_requirements %}
+    <div class="app-card p-5 mb-6" data-hot="identity-join">
+      <div class="flex items-baseline justify-between mb-2">
+        <h2 class="text-[15px] font-semibold">設定身分別</h2>
+      </div>
+      <p class="text-xs mb-3" style="color: var(--text-muted)">
+        選擇主修、雙主修或輔修的畢業規則，系統會分別追蹤各身分別的學分完成度。學程請至「<a href="{% url 'graduation:programs' %}" style="color: var(--primary-700)">學程推薦</a>」頁加入。
+      </p>
+      <form method="post" action="{% url 'graduation:identity-join' %}" class="flex items-center gap-2 flex-wrap">
+        {% csrf_token %}
+        <select name="requirement_code" class="btn btn-sm" style="border: 1.5px solid var(--border); background: var(--bg-elevated); min-width: 260px;">
+          {% for req in available_identity_requirements %}
+            <option value="{{ req.code }}">{{ req.get_identity_type_display }}｜{{ req.name }}</option>
+          {% endfor %}
+        </select>
+        <button type="submit" class="btn btn-primary btn-sm">加入身分別</button>
+      </form>
+    </div>
+  {% endif %}
 
   <div class="grid gap-5" style="grid-template-columns: 1.6fr 1fr;">
     <!-- LEFT: category breakdown -->
@@ -157,11 +198,20 @@
 
       <a href="{% url 'graduation:programs' %}" class="app-card app-card-hover p-5 block hot" data-hot="similar-programs">
         <p class="text-[15px] font-semibold mb-1">相似學程推薦</p>
-        <p class="text-xs mb-3" style="color: var(--text-muted)">根據已修課程，6 個學程符合 60% 以上。</p>
-        <div class="flex items-center justify-between">
-          <span class="text-xs" style="color: var(--accent-600)">最高完成度 89% · 數位內容</span>
-          <span style="color: var(--text-soft)" id="prog-arrow"></span>
-        </div>
+        {% if program_rec_count %}
+          <p class="text-xs mb-3" style="color: var(--text-muted)">根據已修課程，{{ program_rec_count }} 個學程接近完成。</p>
+          <div class="flex items-center justify-between">
+            {% if program_rec_top %}
+              <span class="text-xs" style="color: var(--accent-600)">最高完成度 {{ program_rec_top.completion_percent }}% · {{ program_rec_top.name }}</span>
+            {% endif %}
+            <span style="color: var(--text-soft)" id="prog-arrow"></span>
+          </div>
+        {% else %}
+          <p class="text-xs mb-3" style="color: var(--text-muted)">目前沒有符合的學程建議，先把計畫課程加入課表後再回來查看。</p>
+          <div class="flex items-center justify-end">
+            <span style="color: var(--text-soft)" id="prog-arrow"></span>
+          </div>
+        {% endif %}
       </a>
 
       <a href="{% url 'graduation:feasibility' %}" class="app-card app-card-hover p-5 block">

@@ -7,7 +7,10 @@ from django.http import HttpResponse, HttpResponseRedirect
 from django.urls import reverse
 
 from apps.core import semester as current_semester
-from apps.core.models import StudentCourseEnrollmentRecord, StudentRecord
+from apps.core.models import (
+    StudentCourseEnrollmentRecord,
+    StudentRecord,
+)
 from apps.core.views import MobileAwareView
 from apps.personalization.services import (
     build_console_adapter,
@@ -19,8 +22,8 @@ from domain.personalization.theme import default_store
 from domain.planner.timetable_version import TimetableVersion
 
 
-def _student_version(request) -> TimetableVersion | None:
-    """Wrap the current student's PLANNED + ENROLLED courses as a TimetableVersion.
+def _resolve_student(request) -> StudentRecord | None:
+    """Return the logged-in user's StudentRecord, or None when anonymous.
 
     Anonymous / unsaved-student requests get None — the views render
     an empty-state page instead of crashing.
@@ -28,8 +31,14 @@ def _student_version(request) -> TimetableVersion | None:
     if not request.user.is_authenticated:
         return None
     try:
-        student = StudentRecord.objects.get(student_id=request.user.username)
+        return StudentRecord.objects.get(student_id=request.user.username)
     except StudentRecord.DoesNotExist:
+        return None
+
+
+def _student_version(student: StudentRecord | None) -> TimetableVersion | None:
+    """Wrap the student's PLANNED + ENROLLED courses as a TimetableVersion."""
+    if student is None:
         return None
     codes = list(
         StudentCourseEnrollmentRecord.objects
@@ -47,6 +56,32 @@ def _student_version(request) -> TimetableVersion | None:
         version_id=f"{student.student_id}-current",
         course_codes=tuple(codes),
     )
+
+
+def _course_rows(
+    version: TimetableVersion | None,
+    student: StudentRecord | None,
+) -> list[dict[str, str | None]]:
+    """Pair each exported course code with its display name.
+
+    Names resolve through the student's own enrollment join — the
+    version's codes come from that join in ``_student_version``, and
+    ``CourseRecord.code`` is only unique per (school, code), so a bare
+    ``code__in`` catalog lookup could surface a same-code course from
+    another school. Codes without a match fall back to ``name=None``
+    so the template renders the bare code instead of crashing.
+    """
+    if version is None or student is None:
+        return []
+    names = dict(
+        StudentCourseEnrollmentRecord.objects
+        .filter(student=student, course__code__in=version.course_codes)
+        .values_list("course__code", "course__name")
+    )
+    return [
+        {"code": code, "name": names.get(code)}
+        for code in version.course_codes
+    ]
 
 
 class CalendarSyncView(MobileAwareView):
@@ -70,10 +105,12 @@ class CalendarSyncView(MobileAwareView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        version = _student_version(self.request)
+        student = _resolve_student(self.request)
+        version = _student_version(student)
         context["available"] = version is not None
         context["version"] = version
         context["course_count"] = len(version.course_codes) if version else 0
+        context["course_rows"] = _course_rows(version, student)
         context["sync_result"] = self.request.session.pop(
             "personalization.calendar.last_result", None
         )
@@ -84,7 +121,7 @@ class CalendarSyncView(MobileAwareView):
         return context
 
     def post(self, request, *args, **kwargs):
-        version = _student_version(request)
+        version = _student_version(_resolve_student(request))
         if version is None:
             return HttpResponseRedirect(reverse("core:login"))
 
@@ -107,12 +144,15 @@ class CalendarSyncView(MobileAwareView):
             response["Content-Disposition"] = f'attachment; filename="{filename}"'
             return response
 
-        # Default: console preview.
+        # Default: console preview. The domain SyncReport.message is an
+        # English developer string ("Logged N events for ..."); localize
+        # here so the zh-TW UI never surfaces it.
         adapter = build_console_adapter()
         report = adapter.sync(version)
         request.session["personalization.calendar.last_result"] = {
-            "adapter": report.adapter_name,
-            "message": report.message,
+            "message": (
+                f"已產生 {report.event_count} 筆預覽事件（僅預覽，未對外發送）。"
+            ),
             "event_count": report.event_count,
             "log": adapter.log,
         }

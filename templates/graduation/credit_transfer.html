@@ -5,14 +5,13 @@
 <div class="max-w-[860px] mx-auto px-6 py-6">
   <div class="flex items-baseline justify-between mb-1">
     <h1 class="text-[24px] font-bold tracking-tight">學分試算與抵免</h1>
-    <span class="text-xs" style="color: var(--text-muted); font-family: var(--font-mono);">UC-6 支援</span>
   </div>
   <p class="text-sm mb-6" style="color: var(--text-muted)">輸入學程外或他校已修課程，系統會對照系所規定計算可抵免學分。</p>
 
   <div class="app-card p-8 text-center">
     <p class="text-[16px] font-semibold mb-2" style="color: var(--text-strong)">這個功能還在開發中</p>
     <p class="text-sm" style="color: var(--text-muted); line-height: 1.7;">
-      抵免申請需要一個對應的 <strong>CreditTransferRecord</strong> 模型，
+      抵免申請的資料儲存仍在開發中，
       串接系辦人工審核流程後才有真實資料可顯示。<br>
       在此之前，這頁不會展示假的 5 筆/12 學分等資料。
     </p>
@@ -26,12 +25,12 @@
       <div class="app-card p-4">
         <p class="text-[11px] font-semibold mb-1" style="color: var(--text-muted); letter-spacing: .04em;">第二步</p>
         <p class="text-[13px] font-medium">系統自動比對</p>
-        <p class="text-[11.5px] mt-1" style="color: var(--text-muted)">使用 RuleNode (Composite) 評估可抵的桶位。</p>
+        <p class="text-[11.5px] mt-1" style="color: var(--text-muted)">系統會依畢業規則自動判斷可抵免的學分類別。</p>
       </div>
       <div class="app-card p-4">
         <p class="text-[11px] font-semibold mb-1" style="color: var(--text-muted); letter-spacing: .04em;">第三步</p>
         <p class="text-[13px] font-medium">系辦人工審核</p>
-        <p class="text-[11.5px] mt-1" style="color: var(--text-muted)">通過後寫入 StudentCreditBucketRecord。</p>
+        <p class="text-[11.5px] mt-1" style="color: var(--text-muted)">審核通過後自動計入你的畢業學分。</p>
       </div>
     </div>
 

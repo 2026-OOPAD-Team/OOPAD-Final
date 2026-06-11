@@ -3,7 +3,66 @@
 {% block title %}課程詳情 · NTNU CourseHub{% endblock %}
 {% block extra_head %}
 <style>
-/* no extra styles needed for this page */
+  /* Mobile (<768px): the desktop header puts the title column and the
+     rating/actions column on one flex row. At 320-390px the row squeezes
+     the h1 to one CJK character per line, stacks the "N / M 人" span one
+     character per line, and clips the 綜合評分 caption and the 我要評分
+     button off the right edge. Stack the two columns vertically instead.
+     !important is needed where the desktop values come from Tailwind CDN
+     utilities (gap-*, items-*). Desktop >=768px is untouched. */
+  @media (max-width: 767px) {
+    .detail-head {
+      flex-direction: column;
+      align-items: stretch !important;
+      gap: 14px !important;
+    }
+    .detail-head-main { width: 100%; }
+    /* Wrap the course name at word boundaries, never one character per
+       line; break inside a token only as a last resort when it is wider
+       than the viewport. */
+    .detail-head-main h1 {
+      font-size: 22px;
+      line-height: 1.35;
+      word-break: keep-all;
+      overflow-wrap: anywhere;
+    }
+    /* Timeslot + enrollment line: the two spans wrap as whole units.
+       The enrollment count must never stack vertically. */
+    .detail-meta {
+      flex-wrap: wrap;
+      row-gap: 6px !important;
+    }
+    .detail-meta-enroll { white-space: nowrap; }
+    /* The rating/actions column becomes a full-width block below the
+       title, everything left-aligned instead of hugging the right edge. */
+    .detail-head-side {
+      width: 100%;
+      align-items: flex-start !important;
+    }
+    /* Big rating number + 綜合評分 caption become one left-aligned row
+       that wraps when narrow. */
+    .detail-head-side > .text-right {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      column-gap: 10px;
+      text-align: left;
+    }
+    .detail-head-side > .text-right p { margin-top: 0; }
+    /* Action buttons wrap inside the viewport with comfortable tap
+       targets; .btn-sm's fixed 28px height yields to min-height. */
+    .detail-actions {
+      flex-wrap: wrap;
+      width: 100%;
+    }
+    .detail-actions .btn { min-height: 44px; }
+    /* Chart canvases must never widen the stacked column. With zero
+       reviews Chart.js skips init and a bare <canvas> keeps the HTML
+       default 300x150 intrinsic size; 300px + card padding forced the
+       single grid track to 342px and overflowed every viewport under
+       ~378px. */
+    canvas { max-width: 100%; }
+  }
 </style>
 {% endblock %}
 {% block content %}
@@ -12,10 +71,26 @@
     <span id="back-icon"></span>返回課程評價
   </a>
 
+  {% comment %}
+  Result banners for the 加入候選 POST below: CandidateAddView redirects
+  back here with ?candidate_added=<code> on success or ?candidate_error=…
+  on failure (same pattern as batch_add.html's enrolled banner).
+  {% endcomment %}
+  {% if request.GET.candidate_added %}
+    <div class="app-card p-3 mb-3" style="background: var(--success-50); border-color: var(--success-500);">
+      <p class="text-[13px]" style="color: var(--success-700)">已將 {{ request.GET.candidate_added }} 加入候選池，可至 <a href="{% url 'planner:planner' %}" style="color: var(--primary-700)">我的課表</a> 查看。</p>
+    </div>
+  {% endif %}
+  {% if request.GET.candidate_error %}
+    <div class="app-card p-3 mb-3" style="background: var(--danger-50, #fef2f2); border-color: var(--danger-500);">
+      <p class="text-[13px]" style="color: var(--danger-700)">{{ request.GET.candidate_error }}</p>
+    </div>
+  {% endif %}
+
   <!-- Header info bar -->
   <div class="app-card p-5 mb-5 hot" data-hot="course-header">
-    <div class="flex items-start justify-between gap-6 flex-wrap">
-      <div class="flex-1 min-w-0">
+    <div class="detail-head flex items-start justify-between gap-6 flex-wrap">
+      <div class="detail-head-main flex-1 min-w-0">
         <div class="flex items-center gap-2 mb-1">
           <span class="text-xs font-mono" style="color: var(--text-muted)">{{ course.code }}</span>
           <span class="badge">{{ course.category_label }}</span>
@@ -29,30 +104,36 @@
           <span class="badge badge-aplus">A+ {{ latest_grade.a_plus_pct }}%</span>
           {% endif %}
         </div>
-        <h1 class="text-[26px] font-bold tracking-tight">{{ course.name }}</h1>
+        <h1 class="text-[26px] font-bold tracking-tight"{% if course_annotation %} title="{{ course_annotation }}"{% endif %}>{{ course.name }}</h1>
         <p class="text-sm mt-1" style="color: var(--text-muted)">{{ course.teacher.name }} {{ course.teacher.title }} · {{ course.credits }} 學分 · {{ course_record.classroom|default:"教室未定" }}</p>
-        <div class="flex items-center gap-4 mt-3 text-sm">
+        <div class="detail-meta flex items-center gap-4 mt-3 text-sm">
           <span class="inline-flex items-center gap-1.5"><span style="color: var(--accent-500)" id="cal-icon"></span>{{ timeslots_display|default:"時段未定" }}</span>
-          <span class="inline-flex items-center gap-1.5"><span style="color: var(--text-muted)" id="user-icon"></span>{{ enrolled_count }} / {{ course_record.capacity|default:"--" }} 人</span>
+          <span class="detail-meta-enroll inline-flex items-center gap-1.5"><span style="color: var(--text-muted)" id="user-icon"></span>{{ enrolled_count }} / {{ course_record.capacity|default:"--" }} 人</span>
         </div>
       </div>
 
-      <div class="flex flex-col items-end gap-3">
+      <div class="detail-head-side flex flex-col items-end gap-3">
         <div class="text-right">
           <p class="text-[36px] font-bold leading-none" style="font-variant-numeric: tabular-nums">
             {% if review_count %}{{ rating_aggregate.overall }}{% else %}—{% endif %}<span class="text-[18px] font-normal" style="color: var(--text-muted)"> / 5</span>
           </p>
           <p class="text-xs mt-1" style="color: var(--text-muted)">綜合評分 · {{ review_count }} 則評價</p>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="detail-actions flex items-center gap-2">
           {% comment %}
-          加入候選 deep-links into PlannerView with the slot=... query
-          string the view already consumes (see PlannerView.get_context_data
-          slot_request_pairs loop). The course lands in bucket g1 of the
-          candidate pool the next time the student opens /planner/.
+          加入候選 POSTs to planner:candidate-add, which persists the
+          course into the student's CandidatePoolRecord (bucket g1 by
+          default) and 302s back here with ?candidate_added=<code>
+          (or ?candidate_error=…) — rendered as the banners at the top
+          of this page. Same persisted-pool pattern as every other
+          加入候選 entry point (e.g. batch_add.html).
           {% endcomment %}
-          <a href="{% url 'planner:planner' %}?slot=g1:{{ course.code }}"
-             class="btn btn-secondary btn-sm">加入候選</a>
+          <form method="post" action="{% url 'planner:candidate-add' %}" class="inline m-0">
+            {% csrf_token %}
+            <input type="hidden" name="course_code" value="{{ course.code }}">
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <button type="submit" class="btn btn-secondary btn-sm">加入候選</button>
+          </form>
           <button type="button" id="open-petition-btn" class="btn btn-secondary btn-sm">生成加簽信</button>
           <a href="{% url 'reviews:write-for-course' course_code=course.code %}" class="btn btn-primary btn-sm">
             <span id="plus-icon"></span>我要評分
@@ -104,7 +185,11 @@
               </div>
               <div class="flex items-center gap-3 text-xs" style="color: var(--text-muted)">
                 <span class="inline-flex items-center gap-1">★ {{ r.rating }}/5</span>
-                <span class="inline-flex items-center gap-1">👍 {{ r.helpful }}</span>
+                <button type="button" class="inline-flex items-center gap-1 helpful-btn"
+                        data-review-id="{{ r.id }}" title="標記這則評價對我有幫助"
+                        style="background: none; border: none; padding: 0; cursor: pointer; color: inherit; font: inherit;">
+                  👍 <span data-helpful-count>{{ r.helpful }}</span>
+                </button>
               </div>
             </header>
             <div class="flex items-center gap-3 mb-3 text-[12px]" style="color: var(--text-muted)">
@@ -300,5 +385,56 @@ if (distChartEl && yearSelect && Object.keys(distData).length > 0) {
     distChart.update();
   });
 }
+
+// UC-13: 有幫助 voting. POSTs to ReviewHelpfulView; the server dedupes
+// per session, so a second vote just echoes the current count back.
+(function () {
+  function csrfToken() {
+    const m = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]*)/);
+    return m ? decodeURIComponent(m[1]) : '{{ csrf_token }}';
+  }
+  function markVoted(btn) {
+    btn.disabled = true;
+    btn.title = '已標記有幫助';
+    btn.style.opacity = '.55';
+    btn.style.cursor = 'default';
+  }
+  // Inline note next to the button — same feedback channel as the rest
+  // of the page (no native alert()).
+  function flashNote(btn, text) {
+    let note = btn.parentElement.querySelector('.helpful-note');
+    if (!note) {
+      note = document.createElement('span');
+      note.className = 'helpful-note';
+      note.style.cssText = 'margin-left:6px;font-size:12px;color:var(--text-muted)';
+      btn.parentElement.appendChild(note);
+    }
+    note.textContent = text;
+    setTimeout(() => { note.textContent = ''; }, 2500);
+  }
+  document.querySelectorAll('.helpful-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      btn.disabled = true; // no double-submit while in flight
+      fetch(`/reviews/helpful/${btn.dataset.reviewId}/`, {
+        method: 'POST',
+        headers: { 'X-CSRFToken': csrfToken() },
+      }).then(async (resp) => {
+        if (resp.status === 403) {
+          btn.disabled = false;
+          flashNote(btn, '請先登入後再標記');
+          return;
+        }
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        const data = await resp.json();
+        const count = btn.querySelector('[data-helpful-count]');
+        if (count) count.textContent = data.helpful;
+        markVoted(btn);
+      }).catch(() => {
+        btn.disabled = false;
+        flashNote(btn, '標記失敗，請稍後再試');
+      });
+    });
+  });
+})();
 </script>
 {% endblock %}

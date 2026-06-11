@@ -14,10 +14,32 @@ urlpatterns = [
         views.FuturePlanSaveView.as_view(),
         name="future-save",
     ),
+    path(
+        "future/search/",
+        views.FutureCourseSearchView.as_view(),
+        name="future-search",
+    ),
+    path(
+        "versions/save/",
+        views.VersionSaveView.as_view(),
+        name="version-save",
+    ),
     path("empty-slots/", views.EmptySlotsView.as_view(), name="empty-slots"),
     path("simulate/", views.SimulateView.as_view(), name="simulate"),
     path("<str:version_id>/email/", views.EmailView.as_view(), name="email"),
     path("my/", views.MySchedulesView.as_view(), name="my-schedules"),
     path("batch-add/", views.BatchAddView.as_view(), name="batch-add"),
+    path("enroll/", views.EnrollView.as_view(), name="enroll"),
+    path(
+        "candidates/add/",
+        views.CandidateAddView.as_view(),
+        name="candidate-add",
+    ),
+    path(
+        "candidates/remove/",
+        views.CandidateRemoveView.as_view(),
+        name="candidate-remove",
+    ),
+    path("records/", views.RecordsView.as_view(), name="records"),
     path("conflict/", views.ConflictResolverView.as_view(), name="conflict"),
 ]

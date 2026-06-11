@@ -13,7 +13,6 @@
 <div class="max-w-[1080px] mx-auto px-6 py-5">
   <div class="flex items-baseline justify-between mb-1">
     <h1 class="text-[22px] font-bold tracking-tight">徵文榜</h1>
-    <span class="text-xs font-mono" style="color: var(--text-muted)">UC-13</span>
   </div>
   <p class="text-sm mb-4" style="color: var(--text-muted)">
     這些課修的人多，但還沒有任何學生留下評價。寫第一篇等於佔住話題權，
@@ -41,7 +40,7 @@
         <span class="text-right font-medium" style="font-variant-numeric: tabular-nums">{{ row.credits }}</span>
         <span class="text-right text-xs" style="color: var(--text-soft); font-variant-numeric: tabular-nums">{{ row.enrolled }} / {{ row.capacity }}</span>
         <span class="text-right">
-          <a href="{% url 'reviews:write' %}?course_code={{ row.code }}" class="btn btn-primary btn-sm">寫第一篇 →</a>
+          <a href="{% url 'reviews:write' %}?course={{ row.code }}" class="btn btn-primary btn-sm">寫第一篇 →</a>
         </span>
       </div>
     {% empty %}

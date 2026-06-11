@@ -37,9 +37,14 @@
   --danger-600: #9c310a;
   --danger-700: #6f2207;
 
-  /* success (used in graduation progress) */
+  /* success (graduation progress, 加入候選 banners) — same shape as
+     the danger scale: near-white tint at -50, pale wash at -100, then
+     monotonically darker inks for borders and text. */
+  --success-50:  #eff9f2;
+  --success-100: #d3eedd;
   --success-500: #15803d;
   --success-600: #14532d;
+  --success-700: #0d3a23;
 
   /* warm-cool neutral grays — slightly cool */
   --gray-0:   #ffffff;
@@ -251,6 +256,9 @@
 
   --success-500: #4ea876;   /* "無衝堂" text, charts, progress */
   --success-600: #5fb582;
+  --success-700: #9fd9b8;   /* fg on success tint */
+  --success-50:   rgba(74,180,120,.10);
+  --success-100: rgba(74,180,120,.20);
 
   --shadow-sm:  0 1px 2px rgba(0,0,0,.45);
   --shadow-md:  0 6px 16px -4px rgba(0,0,0,.55), 0 2px 4px rgba(0,0,0,.3);

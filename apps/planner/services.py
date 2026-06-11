@@ -21,6 +21,7 @@ from django.db import transaction
 from apps.core.models import CourseRecord, StudentCourseEnrollmentRecord, StudentRecord
 from apps.core.services import course_record_to_domain
 from apps.graduation.services import (
+    load_student_bucket_overrides,
     load_student_identities,
     load_student_taken_credits,
 )
@@ -112,8 +113,43 @@ def build_planner_for_student(student_record: StudentRecord) -> TimetablePlanner
         identities=load_student_identities(student_record),
         taken_credits=load_student_taken_credits(student_record),
         course_lookup=course_lookup,
+        bucket_overrides=load_student_bucket_overrides(student_record),
     )
     return TimetablePlanner(student=student, tracker=tracker)
+
+
+def graduation_impact_for_codes(
+    student_record: StudentRecord,
+    course_codes: list[str],
+) -> dict:
+    """Per-identity graduation deficit if the student took ``course_codes``.
+
+    UC-4's spec dimension (d): each compared plan must show 各身分別畢業缺額影響.
+    Reuses ``SimpleGraduationTracker.evaluate`` with a catalog lookup scoped
+    to the plan's codes only — CompareView's payload was once bloated to
+    2.5 MB by full-catalog walks, so never widen this query.
+    """
+    identities = load_student_identities(student_record)
+    if not identities:
+        return {"per_identity": {}, "available": False}
+    lookup = {
+        record.code: course_record_to_domain(record)
+        for record in (
+            CourseRecord.objects
+            .filter(code__in=course_codes)
+            .select_related("teacher")
+        )
+    }
+    tracker = SimpleGraduationTracker(
+        identities=identities,
+        taken_credits=load_student_taken_credits(student_record),
+        course_lookup=lookup,
+        bucket_overrides=load_student_bucket_overrides(student_record),
+    )
+    report = tracker.evaluate(
+        TimetableVersion(version_id="compare", course_codes=tuple(course_codes)),
+    )
+    return {"per_identity": dict(report.per_identity), "available": True}
 
 
 def list_all_courses() -> list[BaseCourse]:
