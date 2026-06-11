@@ -53,11 +53,19 @@ def test_nl_card_renders_no_data_label(client, course_record, monkeypatch):
     assert "A+率: 無資料" in content
     assert "A+率: 0%" not in content
 
-    GradeDistributionRecord.objects.create(
-        course=course_record, year=113,
-        a_plus_rate=0, a_rate=40, b_rate=40, c_or_lower_rate=20,
+    row = GradeDistributionRecord.objects.create(
+        course=course_record, year="113-1",
+        a_plus_rate=0.0, a_rate=0.4, b_rate=0.4, c_or_lower_rate=0.2,
     )
     response = client.get(reverse("courses:search-nl"), {"q": "誠實顯示"})
     content = response.content.decode("utf-8")
     # A REAL 0% (grade data exists) still renders as 0%.
     assert "A+率: 0%" in content
+
+    # Fraction-scale rows (the model convention) must reach the card as
+    # percent — 0.42 means 42%, not int(0.42) == 0.
+    row.a_plus_rate = 0.42
+    row.save(update_fields=["a_plus_rate"])
+    response = client.get(reverse("courses:search-nl"), {"q": "誠實顯示"})
+    content = response.content.decode("utf-8")
+    assert "A+率: 42%" in content
