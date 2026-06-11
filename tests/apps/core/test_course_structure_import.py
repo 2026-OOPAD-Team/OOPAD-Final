@@ -75,7 +75,9 @@ class TestImportCommand:
         output = self._run()
 
         requirement = GraduationRequirementRecord.objects.get(code="SU47-U1-115")
-        assert requirement.name == "資訊工程學系課程架構(115)"
+        # Clean display name: type label and 課程架構 boilerplate live in
+        # the UI, not the stored name (the dropdown renders 主修｜<name>).
+        assert requirement.name == "資訊工程學系（115）"
         assert requirement.identity_type == (
             GraduationRequirementRecord.IdentityType.MAJOR
         )
@@ -108,6 +110,66 @@ class TestImportCommand:
         assert "not in the catalog" in output
         assert "CSU0011" in output
 
+    def test_u2_name_drops_duplicated_type_suffix(self) -> None:
+        """courseap2 titles U2/U3 structures with the type word already
+        in the department name; the old builder appended it again plus
+        課程架構 boilerplate, so the 設定身分別 dropdown read
+        雙主修｜體育與運動科學系雙主修雙主修課程架構(115) (tester
+        report). The stored name is now just 系所（學年）."""
+        from apps.graduation.services import import_structure_entry
+
+        parsed = {
+            "department_name": "體育與運動科學系雙主修",
+            "applicable_year": 115,
+            "graduation_min_credits": 30,
+            "division_name": "",
+            "sections": [{
+                "name": "必修課程",
+                "min_credits": 20,
+                "courses": [{"code": "PEU0001", "name": "體育課", "credits": 2}],
+            }],
+        }
+        import_structure_entry(parsed, dept_code="PE01", sst="U2", year=115)
+        requirement = GraduationRequirementRecord.objects.get(code="PE01-U2-115")
+        assert requirement.name == "體育與運動科學系（115）"
+        assert requirement.identity_type == (
+            GraduationRequirementRecord.IdentityType.DOUBLE_MAJOR
+        )
+
+    def test_division_scoped_name_keeps_division(self) -> None:
+        """Division-level structures stay distinguishable in the
+        dropdown: the 組別 name (or the cssgno fallback) rides in the
+        display name."""
+        from apps.graduation.services import import_structure_entry
+
+        parsed = {
+            "department_name": "特殊教育學系",
+            "applicable_year": 115,
+            "graduation_min_credits": 40,
+            "division_name": "身心障礙組",
+            "sections": [{
+                "name": "必修課程",
+                "min_credits": 30,
+                "courses": [{"code": "SPU0001", "name": "特教課", "credits": 2}],
+            }],
+        }
+        import_structure_entry(
+            parsed, dept_code="SP01", sst="U1", year=115, cssgno="01",
+        )
+        requirement = GraduationRequirementRecord.objects.get(
+            code="SP01-U1-115-01",
+        )
+        assert requirement.name == "特殊教育學系（身心障礙組・115）"
+
+        parsed["division_name"] = ""
+        import_structure_entry(
+            parsed, dept_code="SP01", sst="U1", year=115, cssgno="02",
+        )
+        fallback = GraduationRequirementRecord.objects.get(
+            code="SP01-U1-115-02",
+        )
+        assert fallback.name == "特殊教育學系（02 組・115）"
+
     def test_import_is_idempotent(self) -> None:
         self._seed_partial_catalog()
         self._run()
@@ -129,4 +191,6 @@ class TestImportCommand:
         assert requirement.identity_type == (
             GraduationRequirementRecord.IdentityType.MINOR
         )
-        assert "輔系" in requirement.name
+        # The type label lives on identity_type (the UI renders 輔系｜
+        # in front); the stored name stays clean.
+        assert requirement.name == "資訊工程學系（115）"

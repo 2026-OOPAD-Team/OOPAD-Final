@@ -551,17 +551,31 @@ def import_structure_entry(
     if cssgno:
         code = f"{code}-{cssgno[:8]}"
     division = parsed.get("division_name", "")
-    division_label = f"（{division}）" if division else ""
+
+    # Clean display name. The UI always renders the identity type label
+    # (主修/雙主修/輔系) separately, and the courseap2 structure titles
+    # for U2/U3 already end with it — the old builder appended it again
+    # plus a 課程架構 boilerplate, producing dropdown rows like
+    # 雙主修｜體育與運動科學系雙主修雙主修課程架構(115) (tester report).
+    # Keep just 系所（組別・學年）; division-scoped rows without a parsed
+    # division name fall back to the cssgno so same-named rows stay apart.
+    dept_name = (parsed["department_name"] or "").strip()
+    type_label = sst_label.get(sst, "")
+    if type_label and dept_name.endswith(type_label):
+        dept_name = dept_name[: -len(type_label)].strip()
+    if division:
+        suffix = f"（{division}・{year}）"
+    elif cssgno:
+        suffix = f"（{cssgno[:8]} 組・{year}）"
+    else:
+        suffix = f"（{year}）"
     requirement, created = GraduationRequirementRecord.objects.update_or_create(
         code=code,
         defaults={
             "identity_type": sst_identity.get(
                 sst, GraduationRequirementRecord.IdentityType.MAJOR,
             ),
-            "name": (
-                f"{parsed['department_name']}{sst_label.get(sst, '')}"
-                f"課程架構({year}){division_label}"
-            )[:64],
+            "name": f"{dept_name}{suffix}"[:64],
             "academic_year": parsed["applicable_year"] or year,
             "total_required_credits": int(
                 parsed["graduation_min_credits"] or 0,
