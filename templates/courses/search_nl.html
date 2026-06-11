@@ -40,7 +40,8 @@
     <div class="mb-6 p-4 bg-blue-50 rounded-lg border border-blue-100">
       <p class="text-xs font-bold text-blue-800 mb-2 uppercase tracking-wider">
         {% if nl_source == 'llm' %}
-          Claude Haiku 模型解析的過濾條件
+          Claude Haiku 模型解析的過濾條件{% if nl_reranked %}
+          <span class="text-blue-500 font-normal normal-case">（結果已由模型依相關性重新排序）</span>{% endif %}
         {% elif nl_source == 'rule_high_confidence' %}
           規則引擎解析的過濾條件
           <span class="text-blue-500 font-normal normal-case">（LLM 備援已啟用，但這個 query 規則引擎已能完整解析，未呼叫模型）</span>

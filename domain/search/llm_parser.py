@@ -42,7 +42,7 @@ _PROMPT_LINES: tuple[str, ...] = (
     '  "no_conflict": boolean,',
     '  "max_workload": number | null,',
     '  "instructor": string | null,',
-    '  "keywords": string[]',
+    '  "keywords": string[][]',
     "}",
     "",
     "Field semantics:",
@@ -72,18 +72,22 @@ _PROMPT_LINES: tuple[str, ...] = (
     "- instructor: teacher-name fragment when the student names a teacher"
     ' (「紀老師」/「林軒田教授」 -> "紀" / "林軒田" — strip 老師/教授). Teacher'
     " names NEVER go into keywords. null when no teacher mentioned.",
-    "- keywords: SHORT topic nouns likely to literally appear in course names"
-    ' (e.g. "國際", "程式", "日文", "資安"). Reduce compound intents to their'
-    ' head noun (培養國際視野 -> "國際"). NEVER emit audience, mood, or'
-    " appearance words (大一, 新生, 有趣, 輕鬆, 帥哥, 正妹) as keywords — they"
-    " never appear in course names and would zero out the match.",
+    "- keywords: an array of SYNONYM GROUPS. Each group is an array of"
+    " interchangeable phrasings for ONE topic concept: the student's own term"
+    " first, then 1-3 full forms / common synonyms likely to literally appear"
+    ' in course names (資安 -> ["資安","資訊安全","網路安全"]). Courses must'
+    " match EVERY group but only need ANY phrasing within a group. Reduce"
+    ' compound intents to their head noun first (培養國際視野 -> ["國際","全球"]).'
+    " NEVER emit audience, mood, or appearance words (大一, 新生, 有趣, 輕鬆,"
+    " 帥哥, 正妹) — they never appear in course names and would zero out the"
+    " match. Teacher names never go here.",
     "",
     "Examples:",
     '"禮拜五早上甜一點資工系或生科系" -> {"days":[5],"period_range":[1,4],"departments":["資工系","生科系"],"department_logic":"or","category":null,"grading_sweetness_min":3.0,"credits":null,"rating_min":null,"a_plus_min":null,"no_conflict":false,"max_workload":null,"instructor":null,"keywords":[]}',  # noqa: E501
     '"3 學分通識不衝堂" -> {"days":[],"period_range":null,"departments":[],"department_logic":"or","category":"ge","grading_sweetness_min":null,"credits":3,"rating_min":null,"a_plus_min":null,"no_conflict":true,"max_workload":null,"instructor":null,"keywords":[]}',  # noqa: E501
-    '"林軒田老師的機器學習" -> {"days":[],"period_range":null,"departments":[],"department_logic":"or","category":null,"grading_sweetness_min":null,"credits":null,"rating_min":null,"a_plus_min":null,"no_conflict":false,"max_workload":null,"instructor":"林軒田","keywords":["機器學習"]}',  # noqa: E501
-    '"適合大一新生培養國際視野的有趣課程" -> {"days":[],"period_range":null,"departments":[],"department_logic":"or","category":"ge","grading_sweetness_min":null,"credits":null,"rating_min":null,"a_plus_min":null,"no_conflict":false,"max_workload":3.5,"instructor":null,"keywords":["國際"]}',  # noqa: E501
-    '"紀老師的帥哥資安課程" -> {"days":[],"period_range":null,"departments":[],"department_logic":"or","category":null,"grading_sweetness_min":null,"credits":null,"rating_min":null,"a_plus_min":null,"no_conflict":false,"max_workload":null,"instructor":"紀","keywords":["資安"]}',  # noqa: E501
+    '"林軒田老師的機器學習" -> {"days":[],"period_range":null,"departments":[],"department_logic":"or","category":null,"grading_sweetness_min":null,"credits":null,"rating_min":null,"a_plus_min":null,"no_conflict":false,"max_workload":null,"instructor":"林軒田","keywords":[["機器學習","人工智慧"]]}',  # noqa: E501
+    '"適合大一新生培養國際視野的有趣課程" -> {"days":[],"period_range":null,"departments":[],"department_logic":"or","category":"ge","grading_sweetness_min":null,"credits":null,"rating_min":null,"a_plus_min":null,"no_conflict":false,"max_workload":3.5,"instructor":null,"keywords":[["國際","全球"]]}',  # noqa: E501
+    '"紀老師的帥哥資安課程" -> {"days":[],"period_range":null,"departments":[],"department_logic":"or","category":null,"grading_sweetness_min":null,"credits":null,"rating_min":null,"a_plus_min":null,"no_conflict":false,"max_workload":null,"instructor":"紀","keywords":[["資安","資訊安全","網路安全"]]}',  # noqa: E501
     "",
     "No prose. No markdown fences. Just the JSON object.",
 )
@@ -181,6 +185,22 @@ def _coerce_payload(payload: dict) -> ParsedQuery:
         if cleaned_category in {"ge", "common", "required", "elective"}:
             category = cleaned_category
 
+    # keywords: prompt v4 emits synonym groups (string[][]); older
+    # responses and the rule parser emit flat strings. Accept both —
+    # a bare string becomes a singleton group. ``keywords`` keeps the
+    # head term of each group.
+    keyword_groups: list[tuple[str, ...]] = []
+    raw_keywords = payload.get("keywords")
+    if isinstance(raw_keywords, (list, tuple)):
+        for item in raw_keywords:
+            if isinstance(item, str) and item.strip():
+                keyword_groups.append((item.strip(),))
+            elif isinstance(item, (list, tuple)):
+                group = _safe_str_tuple(item)
+                if group:
+                    keyword_groups.append(group)
+    head_keywords = tuple(group[0] for group in keyword_groups)
+
     return ParsedQuery(
         days=days,
         period_range=period_range,
@@ -192,12 +212,13 @@ def _coerce_payload(payload: dict) -> ParsedQuery:
         a_plus_min=_safe_float(payload.get("a_plus_min")),
         no_conflict=bool(payload.get("no_conflict", False)),
         max_workload=_safe_float(payload.get("max_workload")),
-        keywords=_safe_str_tuple(payload.get("keywords")),
+        keywords=head_keywords,
         free_days=free_days,
         period_start=period_start,
         instructor=instructor,
         subject_keywords=subject_keywords,
         category=category,
+        keyword_groups=tuple(keyword_groups),
     )
 
 
