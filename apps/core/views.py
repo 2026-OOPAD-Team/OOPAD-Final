@@ -191,6 +191,14 @@ class OnboardingView(MobileAwareView):
     """
     template_name = "core/onboarding.html"
 
+    def get(self, request, *args, **kwargs):
+        # A returning, already-authenticated user has no use for the
+        # new-signup splash, whose only CTA points at the login form — a
+        # dead-end loop for them. Send them to the home page instead.
+        if request.user.is_authenticated:
+            return HttpResponseRedirect(reverse("courses:home"))
+        return super().get(request, *args, **kwargs)
+
 
 class NotificationsView(MobileAwareView):
     """X4: Notifications center.

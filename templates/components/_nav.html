@@ -22,15 +22,18 @@
     </nav>
     <div class="hidden md:flex items-center gap-3 text-sm text-[var(--text-muted)]">
       {% if request.user.is_authenticated %}
-        <span>
+        <a href="{% url 'core:me' %}"
+           class="hover:underline {% if request.resolver_match.url_name == 'me' %}text-[var(--primary-700)]{% endif %}">
           {% if request.user.first_name %}{{ request.user.first_name }}{% else %}{{ request.user.username }}{% endif %}
-        </span>
+        </a>
         {% if not is_teacher %}
           <a href="{% url 'core:notifications' %}"
              class="px-2 py-1 rounded hover:bg-[var(--bg-subtle)] text-xs {% if request.resolver_match.url_name == 'notifications' %}bg-[var(--primary-100)] text-[var(--primary-700)]{% endif %}">通知</a>
+          <a href="{% url 'personalization:calendar' %}"
+             class="px-2 py-1 rounded hover:bg-[var(--bg-subtle)] text-xs {% if request.resolver_match.namespace == 'personalization' and request.resolver_match.url_name == 'calendar' %}bg-[var(--primary-100)] text-[var(--primary-700)]{% endif %}">行事曆</a>
         {% endif %}
         <a href="{% url 'personalization:themes' %}"
-           class="px-2 py-1 rounded hover:bg-[var(--bg-subtle)] text-xs">主題</a>
+           class="px-2 py-1 rounded hover:bg-[var(--bg-subtle)] text-xs {% if request.resolver_match.namespace == 'personalization' and request.resolver_match.url_name == 'themes' %}bg-[var(--primary-100)] text-[var(--primary-700)]{% endif %}">主題</a>
         <form action="{% url 'core:logout' %}" method="post" class="inline">
           {% csrf_token %}
           <button type="submit" class="px-2 py-1 rounded hover:bg-[var(--bg-subtle)] text-xs">

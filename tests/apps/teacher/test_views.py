@@ -364,6 +364,108 @@ def test_create_course_view_creates_course_record(
 
 
 @pytest.mark.django_db
+def test_edit_course_view_renders_category_select(
+    client,
+    course_record: CourseRecord,
+) -> None:
+    url = reverse("teacher:edit", kwargs={"course_code": course_record.code})
+    html = client.get(url).content.decode()
+    # The form must let a teacher pick a category (previously absent, so
+    # every created course was forced to 選修 and could never be fixed).
+    assert 'name="category"' in html
+    assert "必修" in html
+    assert "通識" in html
+
+
+@pytest.mark.django_db
+def test_edit_course_view_persists_category(
+    client,
+    course_record: CourseRecord,
+) -> None:
+    url = reverse("teacher:edit", kwargs={"course_code": course_record.code})
+    response = client.post(
+        url,
+        data={
+            "code": course_record.code,
+            "name": course_record.name,
+            "category": "required",
+            "classroom": "R101",
+            "capacity": "50",
+            "credits": "3",
+            "add_rule": "不接受加簽",
+        },
+    )
+    assert response.status_code == 302
+    course_record.refresh_from_db()
+    assert course_record.category == "required"
+
+
+@pytest.mark.django_db
+def test_create_course_view_persists_chosen_category(
+    client,
+    course_record: CourseRecord,
+) -> None:
+    response = client.post(
+        reverse("teacher:create"),
+        data={
+            "code": "CSIE9998",
+            "name": "通識新課",
+            "english_name": "GE New",
+            "credits": "2",
+            "category": "ge",
+            "classroom": "R1",
+            "capacity": "60",
+            "add_rule": "不接受加簽",
+            "contact_email": "ge@ntnu.edu.tw",
+        },
+    )
+    assert response.status_code == 302
+    assert CourseRecord.objects.get(code="CSIE9998").category == "ge"
+
+
+@pytest.mark.django_db
+def test_teacher_dashboard_teaching_eval_card_shows_rating_when_reviewed(
+    client,
+    teacher_record: TeacherRecord,
+) -> None:
+    from apps.core.models import StudentRecord
+    from apps.reviews.models import ReviewRecord
+
+    course = CourseRecord.objects.create(
+        code="CSIE7001", name="評鑑課", credits=3, teacher=teacher_record,
+        category="required", timeslots=[{"day": 1, "period": 3}],
+    )
+    student = StudentRecord.objects.create(
+        student_id="d01", name="評分生", department="CSIE", grade=2,
+    )
+    ReviewRecord.objects.create(
+        course=course, author=student, semester="113-1", rating=5,
+        body="x", teaching_quality=4, content_depth=4, workload=2,
+        grading_sweetness=4,
+    )
+    response = client.get(reverse("teacher:dashboard"))
+    assert response.status_code == 200
+    # 教學評鑑 headline used to read a non-existent dict key and render
+    # blank for every teacher. It now shows the real overall rating.
+    assert response.context["overall_rating"] > 0
+    assert f"{response.context['overall_rating']}" in response.content.decode()
+
+
+@pytest.mark.django_db
+def test_teacher_dashboard_teaching_eval_card_handles_no_reviews(
+    client,
+    teacher_record: TeacherRecord,
+) -> None:
+    CourseRecord.objects.create(
+        code="CSIE7002", name="無評鑑課", credits=3, teacher=teacher_record,
+        category="required", timeslots=[{"day": 2, "period": 3}],
+    )
+    response = client.get(reverse("teacher:dashboard"))
+    assert response.status_code == 200
+    assert "尚無評價" in response.content.decode()
+
+
+@pytest.mark.django_db
 def test_create_course_view_rejects_hijack_of_other_teachers_code(
     client,
     teacher_record: TeacherRecord,

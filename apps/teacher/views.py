@@ -115,12 +115,14 @@ def _course_form_values(course: CourseRecord | None) -> dict[str, str]:
             "office_hours": "",
             "applicable_weeks": "1-18",
             "description": _DEFAULT_DESCRIPTION,
+            "category": "elective",
         }
     return {
         "code": course.code,
         "name": course.name,
         "english_name": course.english_name,
         "credits": str(course.credits),
+        "category": course.category,
         "classroom": course.classroom,
         "capacity": str(course.capacity),
         "reserved_capacity": str(course.reserved_capacity),
@@ -527,6 +529,7 @@ class EditCourseView(TeacherOnlyMixin, MobileAwareView):  # UC-18
                 return self.render_to_response(context)
 
         new_values = {
+            "category": request.POST.get("category", course_record.category),
             "classroom": request.POST.get("classroom", course_record.classroom),
             "capacity": capacity,
             "reserved_capacity": reserved_capacity,

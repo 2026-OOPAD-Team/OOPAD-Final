@@ -503,10 +503,34 @@ def _build_home_payload(
     recommender = slot_recommender_for_student(student)
     free_slots = empty_slots_for_student(student)
     enrolled_codes = {c.code for c in enrolled}
-    rec_courses = [
+    rec_candidates = [
         c for c in recommender.recommend(student, free_slots)
         if c.code not in enrolled_codes
-    ][:4]
+    ]
+    # The domain ``get_avg_rating()`` is a 0.0 stub for catalog courses,
+    # so the recommender's rating sort is an arbitrary tie and the card
+    # used to show "平均評分 0.0" while claiming to be rating-sorted. Pull
+    # the real review averages and re-rank required-first, then by real
+    # rating, so the home card surfaces relevant, reputable courses and
+    # only shows a rating when one actually exists.
+    rec_codes = [c.code for c in rec_candidates]
+    real_ratings = {
+        row["course__code"]: row["avg"]
+        for row in (
+            ReviewRecord.objects
+            .filter(course__code__in=rec_codes, rating__gt=0)
+            .values("course__code")
+            .annotate(avg=Avg("rating"))
+        )
+    }
+    rec_candidates.sort(
+        key=lambda c: (
+            0 if getattr(c, "category", "") == "required" else 1,
+            -(real_ratings.get(c.code) or 0.0),
+            c.code,
+        )
+    )
+    rec_courses = rec_candidates[:4]
     recommendations = [
         {
             "code": c.code,
@@ -515,12 +539,11 @@ def _build_home_payload(
             "credits": c.credits,
             "slot_label": _slot_summary(c),
             "category": c.category_label(),
-            "rating": round(c.get_avg_rating(), 1),
-            # Match-score is a soft heuristic: rating share + a small
-            # boost for shorter timeslot lists (single-slot courses
-            # land in a free hour with no spill). Not displayed as a
-            # firm number — used to sort the cards.
-            "match_score": _match_score(c, enrolled),
+            "rating": (
+                round(real_ratings[c.code], 1)
+                if c.code in real_ratings else None
+            ),
+            "rating_known": c.code in real_ratings,
         }
         for c in rec_courses
     ]
@@ -591,19 +614,6 @@ def _first_overlapping_slot(a, b):
             if sa.overlaps(sb):
                 return sa
     return None
-
-
-def _match_score(course, enrolled) -> int:
-    """Rough 0-100 score for the recommendation card sort.
-
-    Pure heuristic — the cards are already filtered to overlap a free
-    slot and the list is rating-sorted upstream. This just hints
-    visually that the top card is "better" than the bottom.
-    """
-    rating = course.get_avg_rating() or 0.0
-    base = int(rating / 5 * 80)
-    bonus = 20 if len(course.timeslots) == 1 else 10 if len(course.timeslots) == 2 else 0
-    return min(100, base + bonus)
 
 
 def _week_events_from_enrolled(enrolled, conflicts) -> list[dict]:
