@@ -749,8 +749,15 @@ class Command(BaseCommand):
                     "is_staff": False,
                 },
             )
-            user.set_password(_DEMO_PASSWORD)
-            user.save(update_fields=["password"])
+            if was_new or not user.check_password(_DEMO_PASSWORD):
+                # Only (re)hash when the account is new or the stored
+                # password genuinely differs. This command runs in the
+                # deploy preDeployCommand, so re-hashing on every idempotent
+                # run changes the password hash on each deploy — which
+                # rotates every user's session auth hash and silently logs
+                # all logged-in users out (forced re-login on every push).
+                user.set_password(_DEMO_PASSWORD)
+                user.save(update_fields=["password"])
             created += int(was_new)
 
         for teacher in teacher_lookup.values():
@@ -763,8 +770,15 @@ class Command(BaseCommand):
                     "is_staff": True,  # teachers see /teacher/* views
                 },
             )
-            user.set_password(_DEMO_PASSWORD)
-            user.save(update_fields=["password"])
+            if was_new or not user.check_password(_DEMO_PASSWORD):
+                # Only (re)hash when the account is new or the stored
+                # password genuinely differs. This command runs in the
+                # deploy preDeployCommand, so re-hashing on every idempotent
+                # run changes the password hash on each deploy — which
+                # rotates every user's session auth hash and silently logs
+                # all logged-in users out (forced re-login on every push).
+                user.set_password(_DEMO_PASSWORD)
+                user.save(update_fields=["password"])
             created += int(was_new)
 
         # Administrator account — the 系統管理員 actor operates through
@@ -780,8 +794,11 @@ class Command(BaseCommand):
                 "is_superuser": True,
             },
         )
-        admin_user.set_password(_DEMO_PASSWORD)
-        admin_user.save(update_fields=["password"])
+        if admin_new or not admin_user.check_password(_DEMO_PASSWORD):
+            # Same session-stability guard as the demo students/teachers
+            # above — don't re-hash an unchanged password every deploy.
+            admin_user.set_password(_DEMO_PASSWORD)
+            admin_user.save(update_fields=["password"])
         created += int(admin_new)
 
         self.stdout.write(
