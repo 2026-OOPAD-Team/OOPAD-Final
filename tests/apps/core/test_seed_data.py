@@ -187,6 +187,29 @@ def test_seed_data_is_idempotent() -> None:
     assert first_counts == second_counts
 
 
+def test_reseeding_keeps_demo_password_hash_stable() -> None:
+    """seed_data runs in the deploy preDeployCommand on every push. It must
+    not re-hash an unchanged demo password — doing so rotates each user's
+    session auth hash (HMAC of the password field) and force-logs-out every
+    logged-in user on every deploy."""
+    from django.contrib.auth.models import User
+
+    usernames = ["41143203s", "lin@ntnu.edu.tw", "admin"]
+    call_command("seed_data", stdout=io.StringIO())
+    before = {
+        u.username: u.password
+        for u in User.objects.filter(username__in=usernames)
+    }
+    call_command("seed_data", stdout=io.StringIO())
+    for username, hash_before in before.items():
+        hash_after = User.objects.get(username=username).password
+        assert hash_after == hash_before, (
+            f"{username} password re-hashed on re-seed → live sessions drop"
+        )
+    # The password must still authenticate after the guarded path.
+    assert User.objects.get(username="41143203s").check_password("demo1234")
+
+
 def test_seed_data_reset_clears_then_repopulates() -> None:
     call_command("seed_data", stdout=io.StringIO())
     call_command("seed_data", "--reset", stdout=io.StringIO())
