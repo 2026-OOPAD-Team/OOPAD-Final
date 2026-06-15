@@ -6,8 +6,11 @@
   <div class="flex items-baseline justify-between mb-1">
     <h1 class="text-[24px] font-bold tracking-tight">{{ department|default:"—" }} 系所開課</h1>
   </div>
-  <p class="text-sm mb-5" style="color: var(--text-muted)">
+  <p class="text-sm mb-1" style="color: var(--text-muted)">
     共 {{ total_courses }} 門課 · {{ total_credits }} 學分
+  </p>
+  <p class="text-xs mb-5" style="color: var(--text-soft)">
+    此處列出系上已在本系統建立課程的教師所開設的課；尚未加入系統的同仁開課不會出現在這裡。
   </p>
 
   {% if category_groups %}

@@ -170,12 +170,18 @@ def aggregate_ratings(review_records: Iterable[ReviewRecord]) -> dict:
     content = sum(r.content_depth for r in rows) / n
     workload = sum(r.workload for r in rows) / n
     grading = sum(r.grading_sweetness for r in rows) / n
+    # ``overall`` is the mean of the explicit ``rating`` field the reviewer
+    # gave — the same basis the reviews feed card and its sort use
+    # (ReviewsFeedView avg_rating). Previously this synthesised an overall
+    # from (teach+content+grading)/3, which silently disagreed with the
+    # feed headline by ~0.5 for the same course. Keep one canonical number.
+    overall = sum(r.rating for r in rows) / n
     return {
         "teaching_quality": round(teach, 2),
         "content_depth": round(content, 2),
         "workload": round(workload, 2),
         "grading_sweetness": round(grading, 2),
-        "overall": round((teach + content + grading) / 3, 2),  # workload reverse-scored
+        "overall": round(overall, 1),
         "sample_size": n,
     }
 

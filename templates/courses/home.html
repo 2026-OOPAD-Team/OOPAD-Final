@@ -40,11 +40,14 @@
     <div class="app-card p-4 hot" data-hot="stat-credits">
       <p class="text-xs mb-2" style="color: var(--text-muted); letter-spacing: .04em;">本學期學分</p>
       <p class="text-[22px] font-bold" style="font-variant-numeric: tabular-nums">
-        {{ payload.stats.current_credits }}<span class="text-sm font-medium" style="color: var(--text-soft)"> / 25</span>
+        {{ payload.stats.current_credits }}<span class="text-sm font-medium" style="color: var(--text-soft)"> / 25 建議</span>
       </p>
       <div class="progress-track mt-2">
-        <div class="progress-fill" style="width:{% widthratio payload.stats.current_credits 25 100 %}%; background: var(--primary-700)"></div>
+        <div class="progress-fill" style="width:{% widthratio payload.stats.current_credits 25 100 %}%; max-width:100%; background:{% if payload.stats.current_credits > 25 %} var(--accent-500){% else %} var(--primary-700){% endif %}"></div>
       </div>
+      {% if payload.stats.current_credits > 25 %}
+        <p class="text-[11px] mt-1" style="color: var(--accent-600)">超出建議上限 {{ payload.stats.current_credits|add:"-25" }} 學分</p>
+      {% endif %}
     </div>
     <div class="app-card p-4">
       <p class="text-xs mb-2" style="color: var(--text-muted); letter-spacing: .04em;">已加入</p>
@@ -166,7 +169,7 @@
         </div>
         <p class="text-xs mb-3" style="color: var(--text-muted)">
           {% if payload.recommendations %}
-            這幾門課同時符合：你目前空堂內可上、按平均評價排序。
+            依你目前的空堂可上，優先列出本系與有評價口碑的課。
           {% else %}
             目前沒有推薦的課程（可能因為你已經修滿，或還沒登入）。
           {% endif %}
@@ -177,13 +180,15 @@
               <a href="{% url 'reviews:detail' course_code=rec.code %}" class="app-card app-card-hover p-3 block">
                 <div class="flex items-start justify-between gap-2 mb-1">
                   <span class="text-xs font-mono" style="color: var(--text-muted)">{{ rec.code }}</span>
-                  <span class="text-[10px] font-semibold" style="color: var(--success-600); font-family: var(--font-mono);">符合 {{ rec.match_score }}%</span>
+                  {% if rec.rating_known %}
+                    <span class="text-[10px] font-semibold" style="color: var(--success-600); font-family: var(--font-mono);">★ {{ rec.rating }}</span>
+                  {% endif %}
                 </div>
                 <p class="font-semibold text-[14px]">{{ rec.name }}</p>
                 <p class="text-[11px] mt-0.5" style="color: var(--text-muted)">{{ rec.teacher }} · {{ rec.credits }} 學分 · {{ rec.slot_label }}</p>
                 <p class="text-[11px] mt-2 flex items-center gap-1" style="color: var(--accent-700)">
                   <span style="display:inline-block; width:4px; height:4px; border-radius:50%; background: var(--accent-500);"></span>
-                  {{ rec.category }} · 平均評分 {{ rec.rating }}
+                  {{ rec.category }}{% if rec.rating_known %} · 平均評分 {{ rec.rating }}{% else %} · 尚無評價{% endif %}
                 </p>
               </a>
             {% endfor %}

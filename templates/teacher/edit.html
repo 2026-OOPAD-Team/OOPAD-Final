@@ -136,6 +136,16 @@
             <label class="field-label">學分數 *</label>
             <input class="form-input w-full" type="number" name="credits" value="{{ form_values.credits }}"/>
           </div>
+          <div>
+            <label class="field-label">課程類別 *</label>
+            <select class="form-input w-full" name="category">
+              <option value="required" {% if form_values.category == "required" %}selected{% endif %}>必修</option>
+              <option value="elective" {% if form_values.category == "elective" or not form_values.category %}selected{% endif %}>選修</option>
+              <option value="ge" {% if form_values.category == "ge" %}selected{% endif %}>通識</option>
+              <option value="common" {% if form_values.category == "common" %}selected{% endif %}>共同科</option>
+            </select>
+            <p class="field-help">決定課程在「我的課程」與系所總覽的分組</p>
+          </div>
         </div>
       </div>
 

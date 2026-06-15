@@ -169,13 +169,13 @@
   <!-- Quick stats row -->
   <div class="grid gap-3 mb-5" style="grid-template-columns: repeat(4, 1fr);">
     <div class="stat-block">
-      <p class="text-[11px]" style="color: var(--text-muted)">本學期開課</p>
+      <p class="text-[11px]" style="color: var(--text-muted)">開課總數</p>
       {{ current_course_count }} <span class="text-[12px] font-normal" style="color: var(--text-muted)">門 · {{ total_credits }} 學分</span>
     </div>
     <div class="stat-block">
       <p class="text-[11px]" style="color: var(--text-muted)">教學評鑑</p>
       <div class="flex items-baseline gap-2 mt-0.5">
-        <p class="text-[22px] font-bold" style="font-variant-numeric: tabular-nums; color: var(--success-600)">{{ review_statistics.clarity }}</p>
+        <p class="text-[22px] font-bold" style="font-variant-numeric: tabular-nums; color: var(--success-600)">{% if review_count %}{{ overall_rating }} <span class="text-[12px] font-normal" style="color: var(--text-muted)">/ 5</span>{% else %}<span class="text-[14px] font-normal" style="color: var(--text-muted)">尚無評價</span>{% endif %}</p>
       </div>
     </div>
     <div class="stat-block">
