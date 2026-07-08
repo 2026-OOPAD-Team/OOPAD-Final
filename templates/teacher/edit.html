@@ -352,6 +352,9 @@ the standard browser load indicator without a fake toast.
 <script>
 const timeslotsInput = document.getElementById('timeslots-input');
 
+// Server-provided grid shape: [{d: 0-6, p: ['3', 'A', ...]}] — the
+// view converts stored canonical {day, period} slots via
+// apps.teacher.forms.timeslots_to_grid so existing slots render.
 let initialTimeslots = [];
 try {
   initialTimeslots = JSON.parse(timeslotsInput.value || '[]');
@@ -364,25 +367,55 @@ const grid = window.TimeSlotGrid({
   selected: initialTimeslots,
   cellH: 24,
 });
-// First serialisation becomes the baseline; later divergence means the
-// teacher touched the grid (which never fires change events itself).
-let timeslotsBaseline = null;
+
+// Canonical serialisation of a grid selection: days ascending, periods
+// in grid-row order. Invariant: two selections covering the same cells
+// always serialise to the same string, regardless of the click order
+// that produced them — so "touched, then reverted to the original"
+// compares equal to the baseline and counts as untouched.
+const GRID_PERIODS = ['1','2','3','4','5','6','7','8','9','10','A','B','C','D','E'];
+function serializeSelection(sel) {
+  return JSON.stringify(
+    sel
+      .map(s => ({
+        d: s.d,
+        p: [...s.p].sort((a, b) => GRID_PERIODS.indexOf(a) - GRID_PERIODS.indexOf(b)),
+      }))
+      .sort((a, b) => a.d - b.d),
+  );
+}
+
+// Baseline = the selection the page loaded with. While the current
+// selection equals it, the hidden input stays disabled so the POST has
+// no ``timeslots`` field at all and the server keeps the stored slots
+// (with their wall-clock metadata) untouched. Only a genuinely changed
+// grid submits the field.
+const timeslotsBaseline = serializeSelection(grid.getSelected());
+timeslotsInput.disabled = true;
 
 function refreshSummary() {
   const sel = grid.getSelected();
-  timeslotsInput.value = JSON.stringify(sel);
-  if (timeslotsBaseline === null) {
-    timeslotsBaseline = timeslotsInput.value;
-  } else if (timeslotsInput.value !== timeslotsBaseline) {
+  const serialized = serializeSelection(sel);
+  timeslotsInput.value = serialized;
+  const touched = serialized !== timeslotsBaseline;
+  timeslotsInput.disabled = !touched;
+  if (touched) {
     markUnsaved();
   }
   const days = ['一','二','三','四','五'];
-  const PERIODS = ['1','2','3','4','5','6','7','8','9','10'];
-  const html = sel.map(s => `<div class="text-[12.5px]" style="background: var(--bg-subtle); padding: 6px 10px; border-radius: 6px;">週${days[s.d]} 第 ${s.p.sort((a,b)=>PERIODS.indexOf(a)-PERIODS.indexOf(b)).join(',')} 節</div>`).join('');
+  const html = sel.map(s => `<div class="text-[12.5px]" style="background: var(--bg-subtle); padding: 6px 10px; border-radius: 6px;">週${days[s.d]} 第 ${[...s.p].sort((a,b)=>GRID_PERIODS.indexOf(a)-GRID_PERIODS.indexOf(b)).join(',')} 節</div>`).join('');
   document.getElementById('ts-summary').innerHTML = html || '<p class="text-[12px]" style="color: var(--text-muted)">尚未選擇</p>';
 }
 refreshSummary();
 setInterval(refreshSummary, 500);
+
+// The 500ms poll alone can miss a grid change made in the final
+// half-second before submit — the stale hidden input would post the
+// previous selection, or stay disabled and drop the change entirely.
+// Flush synchronously while the form serialises.
+if (timeslotsInput.form) {
+  timeslotsInput.form.addEventListener('submit', refreshSummary);
+}
 
 // 清除全部 button — touch-friendly stand-in for Shift+right-click.
 // Sync the summary right away instead of waiting for the 500ms poll.

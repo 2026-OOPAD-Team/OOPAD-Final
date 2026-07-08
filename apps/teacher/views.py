@@ -19,9 +19,15 @@ from apps.core.models import (
     SyllabusAnnouncementRecord,
     TeacherRecord,
 )
+from apps.core.services import get_period_window
 from apps.core.views import MobileAwareView
 from apps.reviews.models import GradeDistributionRecord, ReviewRecord
-from apps.teacher.forms import TimeslotValidationError, validate_timeslots_json
+from apps.teacher.forms import (
+    TimeslotValidationError,
+    period_int_to_code,
+    timeslots_to_grid,
+    validate_timeslots_json,
+)
 from domain.teacher.syllabus_update import SyllabusUpdate
 from domain.teacher.teacher_portal import TeacherPortal
 
@@ -465,6 +471,60 @@ class TeacherProfileView(MobileAwareView):  # supporting (public)
         return context
 
 
+def _merge_slot_metadata(
+    new_slots: list[dict],
+    original_slots: list,
+    *,
+    school: str,
+) -> list[dict]:
+    """Re-attach extended metadata to a validated timeslot list.
+
+    ``validate_timeslots_json`` returns bare canonical slots, but stored
+    rows may carry wall-clock metadata (``period_code`` / ``school`` /
+    ``start_time`` / ``end_time`` — written by ``import_data``). A slot
+    the teacher kept selected must not lose that metadata just because
+    the grid round-tripped it through ``{d, p}``; slots that match an
+    original (day, period) therefore reuse the original dict verbatim.
+    Genuinely new slots get wall-clock data from SchoolPeriodSchedule
+    when a row exists, else stay bare ``{day, period}``.
+    """
+    original_by_key: dict[tuple, dict] = {}
+    for entry in original_slots or []:
+        if isinstance(entry, dict) and "day" in entry and "period" in entry:
+            original_by_key.setdefault((entry["day"], entry["period"]), entry)
+
+    merged: list[dict] = []
+    for slot in new_slots:
+        original = original_by_key.get((slot["day"], slot["period"]))
+        if original is not None:
+            merged.append(dict(original))
+        else:
+            merged.append(_with_wall_clock(slot, school))
+    return merged
+
+
+def _with_wall_clock(slot: dict, school: str) -> dict:
+    """Enrich a bare canonical slot with wall-clock fields if known.
+
+    CourseRecord has no campus column, so we query the default campus
+    (``""``); ``get_period_window`` already falls back to it anyway.
+    Missing schedule rows leave the slot bare rather than fabricating
+    times.
+    """
+    code = period_int_to_code(slot["period"])
+    window = get_period_window(school, "", code) if code else None
+    if window is None:
+        return slot
+    start, end = window
+    return {
+        **slot,
+        "period_code": code,
+        "school": school,
+        "start_time": start.strftime("%H:%M"),
+        "end_time": end.strftime("%H:%M"),
+    }
+
+
 class EditCourseView(TeacherOnlyMixin, MobileAwareView):  # UC-18
     template_name = "teacher/edit.html"
 
@@ -478,7 +538,13 @@ class EditCourseView(TeacherOnlyMixin, MobileAwareView):  # UC-18
         context["course_code"] = course_record.code
         context["semester_label"] = _CURRENT_SEMESTER
         context["form_values"] = _course_form_values(course_record)
-        context["timeslots_json"] = json.dumps(course_record.timeslots)
+        # The template feeds this straight into TimeSlotGrid, which only
+        # understands the ``{d, p}`` shape — stored slots are canonical
+        # ``{day, period}`` so they must be converted or the grid shows
+        # nothing (the prod bug where existing slots never rendered).
+        context["timeslots_json"] = json.dumps(
+            timeslots_to_grid(course_record.timeslots),
+        )
         return context
 
     def post(self, request, *args, **kwargs):
@@ -514,10 +580,18 @@ class EditCourseView(TeacherOnlyMixin, MobileAwareView):  # UC-18
         # let malformed dicts leak into ``CourseRecord.timeslots``.
         raw_timeslots = request.POST.get("timeslots")
         if raw_timeslots is None:
+            # The edit form disables the hidden ``timeslots`` input while
+            # the grid matches its baseline, so "field absent" reliably
+            # means "grid untouched" — keep the stored slots (and their
+            # wall-clock metadata) exactly as they are.
             timeslots = course_record.timeslots
         else:
             try:
-                timeslots = validate_timeslots_json(raw_timeslots)
+                timeslots = _merge_slot_metadata(
+                    validate_timeslots_json(raw_timeslots),
+                    course_record.timeslots,
+                    school=course_record.school or "ntnu",
+                )
             except TimeslotValidationError as exc:
                 # Re-render the form with the teacher's input intact and
                 # a visible error — a plain-text 400 page threw the
