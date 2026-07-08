@@ -2,13 +2,13 @@ import pytest
 from django.contrib.auth.models import User
 
 from apps.core.models import (
+    CourseOffering,
     CourseRecord,
     StudentCourseEnrollmentRecord,
     StudentRecord,
     TeacherRecord,
 )
 from apps.graduation.models import (
-    CourseOfferingRecord,
     GraduationRequirementRecord,
     RequirementCourseRecord,
     RequirementRuleRecord,
@@ -101,7 +101,17 @@ def _setup_feasibility_case() -> None:
     )
     RequirementCourseRecord.objects.create(rule=rule, course=completed, is_required=True)
     RequirementCourseRecord.objects.create(rule=rule, course=missing, is_required=True)
-    CourseOfferingRecord.objects.create(course=missing, semester="113-1")
+    # F09: feasibility now reads real 開課史 from core.CourseOffering. Seed the
+    # missing course as a recent yearly staple (offered in each of the last
+    # academic years) so build_offering_semesters projects it forward as a
+    # usable offering and the domain flags it 尚未排入 rather than 沒有可用開課
+    # 紀錄. A single stale row strictly before the current term would now be
+    # (correctly) treated as no-longer-takeable.
+    for year in (112, 113, 114):
+        CourseOffering.objects.create(
+            school="ntnu", year=year, term=1, serial_number=f"AI4070-{year}",
+            course_code="CSIE4070", name="人工智慧", credits=3, category="elective",
+        )
     student = StudentRecord.objects.create(
         student_id="41143206s",
         name="蔡政翰",
