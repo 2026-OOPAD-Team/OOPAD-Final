@@ -12,9 +12,11 @@ from apps.graduation.services import (
     compute_feasibility_tabs,
     default_target_semester,
     load_student_taken_credits,
+    load_student_total_completed_credits,
     recommend_programs_for_student,
     requirement_record_to_identity,
     semesters_until,
+    sync_credit_buckets_from_completions,
 )
 from domain.graduation.feasibility import (
     GraduationFeasibilityChecker,
@@ -71,6 +73,7 @@ def _build_identity_progress(student: StudentRecord) -> tuple[list[dict], list[d
         for record in identity_records
     )
     taken_credits = load_student_taken_credits(student)
+    total_completed_credits = load_student_total_completed_credits(student)
 
     tracker = SimpleGraduationTracker(
         identities=identities,
@@ -79,6 +82,14 @@ def _build_identity_progress(student: StudentRecord) -> tuple[list[dict], list[d
     report = tracker.evaluate(
         TimetableVersion(version_id="dashboard", course_codes=())
     )
+
+    # Sum of every identity's bucket deficit. The F10 total-credit gate must
+    # subtract the SAME aggregate the domain feasibility checker uses
+    # (``sum(plan.identity_credit_deficits.values())``); subtracting only the
+    # current identity's own bucket gap would let a multi-identity student
+    # double-count another identity's shortfall into this identity's 自由選修
+    # figure, diverging from the feasibility page.
+    all_bucket_deficit = sum(report.per_identity.values())
 
     identity_progress = []
     deficit_items = []
@@ -90,6 +101,19 @@ def _build_identity_progress(student: StudentRecord) -> tuple[list[dict], list[d
         deficit = report.per_identity.get(requirement.name, 0)
         earned_credits = max(0, required_credits - deficit)
         percent = _progress_percent(earned_credits, required_credits)
+        # F10 總學分 gate. The graduation minimum (含自由選修) usually exceeds
+        # the three rule buckets; the free-elective shortfall left after the
+        # buckets are filled is required − completed − Σ bucket_deficits (the
+        # subtraction avoids double-counting the bucket gap). It subtracts the
+        # aggregate bucket deficit across all identities, matching the domain
+        # feasibility checker, so the dashboard and feasibility page agree. An
+        # identity is only satisfied when BOTH its buckets and this total are met.
+        total_credit_deficit = max(
+            0,
+            requirement.total_required_credits
+            - total_completed_credits
+            - all_bucket_deficit,
+        )
 
         categories = []
         for rule in rules:
@@ -118,6 +142,14 @@ def _build_identity_progress(student: StudentRecord) -> tuple[list[dict], list[d
                     "code_prefix": rule.code_prefix,
                 })
 
+        if total_credit_deficit > 0:
+            deficit_items.append({
+                "identity_name": requirement.name,
+                "name": "自由選修 / 總學分",
+                "credits": total_credit_deficit,
+                "code_prefix": "FREE",
+            })
+
         identity_progress.append({
             "name": requirement.name,
             "identity_type_label": requirement.get_identity_type_display(),
@@ -126,7 +158,7 @@ def _build_identity_progress(student: StudentRecord) -> tuple[list[dict], list[d
             "earned_credits": earned_credits,
             "required_credits": required_credits,
             "deficit": deficit,
-            "satisfied": deficit == 0,
+            "satisfied": deficit == 0 and total_credit_deficit == 0,
             "percent": percent,
             "ring_offset": _ring_offset(percent),
             "is_program": is_program,
@@ -225,6 +257,14 @@ class FeasibilityView(MobileAwareView):  # UC-7
             {"identity_name": identity_name, "deficit": deficit}
             for identity_name, deficit in report.credit_deficits.items()
         ]
+        # F10: the 總學分 (含自由選修) shortfall left after the three buckets
+        # are filled is a distinct blocker. Surfaced as its own row so the
+        # student sees "還缺 N 學分自由選修/總學分" instead of a silent pass.
+        if report.total_credit_deficit > 0:
+            credit_deficits.append({
+                "identity_name": "總學分（含自由選修）",
+                "deficit": report.total_credit_deficit,
+            })
 
         context["target_semester"] = target_semester
         context["report"] = report
@@ -266,6 +306,8 @@ class FeasibilityView(MobileAwareView):  # UC-7
             credit_deficits=credit_deficits,
             identity_progress=identity_progress,
             grade=student.grade,
+            total_completed_credits=plan.total_completed_credits,
+            total_required_credits=plan.total_required_credits,
         )
 
         return context
@@ -324,6 +366,11 @@ class ProgramsView(MobileAwareView):  # UC-8
             student=student,
             requirement=requirement,
         )
+        # F11: joining an identity can introduce new bucket prefixes; already
+        # completed courses that route into them must accrue immediately, so
+        # the dashboard rings are correct without a detour through 修課紀錄.
+        # Recompute is idempotent (rebuilds every bucket from scratch).
+        sync_credit_buckets_from_completions(student)
         params = urlencode({"joined": requirement.name})
         return HttpResponseRedirect(f"{reverse('graduation:programs')}?{params}")
 
@@ -370,6 +417,9 @@ class IdentityJoinView(MobileAwareView):  # UC-6 main-flow step 1
             student=student,
             requirement=requirement,
         )
+        # F11: recompute buckets so a newly joined major/雙主修/輔系 counts
+        # the student's already-completed courses immediately. Idempotent.
+        sync_credit_buckets_from_completions(student)
         params = urlencode({"joined": requirement.name})
         return HttpResponseRedirect(f"{reverse('graduation:dashboard')}?{params}")
 
@@ -414,6 +464,12 @@ class IdentityLeaveView(MobileAwareView):  # UC-6 — remove a joined identity
         StudentIdentityRecord.objects.filter(
             student=student, requirement=requirement,
         ).delete()
+        # F11: recompute buckets after leaving so credits that were routed
+        # into the departed identity's buckets by link overrides flow back to
+        # the remaining identities (and its buckets drop out entirely).
+        # Idempotent — leaving an identity never joined recomputes the same
+        # snapshot.
+        sync_credit_buckets_from_completions(student)
         params = urlencode({"left": requirement.name})
         return HttpResponseRedirect(f"{reverse('graduation:dashboard')}?{params}")
 
@@ -507,10 +563,20 @@ def _build_feasibility_summary(
     credit_deficits: list[dict],
     identity_progress: list[dict],
     grade: int = 4,
+    total_completed_credits: int | None = None,
+    total_required_credits: int | None = None,
 ) -> dict:
-    total_earned = sum(item["earned_credits"] for item in identity_progress)
-    total_required = sum(item["required_credits"] for item in identity_progress)
-    total_deficit = sum(item["deficit"] for item in identity_progress)
+    # F10: prefer the real 總學分 numbers (all completed credits vs the
+    # graduation minimum 含自由選修) over the sum of the three rule buckets,
+    # which understates both. Falls back to the bucket sums when the caller
+    # can't supply them (anonymous / legacy call sites).
+    if total_completed_credits is not None and total_required_credits:
+        total_earned = total_completed_credits
+        total_required = total_required_credits
+    else:
+        total_earned = sum(item["earned_credits"] for item in identity_progress)
+        total_required = sum(item["required_credits"] for item in identity_progress)
+    total_deficit = max(0, total_required - total_earned)
     blocker_count = len(risks) + len(credit_deficits)
     completion_percent = _progress_percent(total_earned, total_required)
     semesters_to_target = _semesters_until(target_semester)

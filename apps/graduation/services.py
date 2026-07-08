@@ -1,7 +1,10 @@
 from apps.core import semester as current_semester
-from apps.core.models import StudentCourseEnrollmentRecord, StudentRecord
+from apps.core.models import (
+    CourseOffering,
+    StudentCourseEnrollmentRecord,
+    StudentRecord,
+)
 from apps.graduation.models import (
-    CourseOfferingRecord,
     GraduationRequirementRecord,
     RequirementCourseRecord,
     RequirementRuleRecord,
@@ -142,6 +145,139 @@ def required_course_codes_for_student(student: StudentRecord) -> frozenset[str]:
     return frozenset(codes)
 
 
+def load_student_total_completed_credits(student: StudentRecord) -> int:
+    """Every completed credit the student has earned, counted once per course.
+
+    Drives the F10 總學分 gate: the graduation minimum (含自由選修) is
+    checked against this single sum, not against the three rule buckets, so
+    a course that satisfies a bucket AND counts toward the total is never
+    added twice. ``credits_earned`` wins over the catalog credits when set
+    (transfer / re-take adjustments).
+
+    The (student, course, semester) unique constraint lets a re-taken-for-
+    grade course carry two COMPLETED rows for the same course. A course
+    counts once toward the graduation total, so rows are de-duplicated by
+    course code (keeping the largest per-row credit value) before summing —
+    otherwise a re-taken 3-credit course would inflate the total to 6 and
+    could clamp the total-credit deficit to 0, flipping 不可畢業 to 可畢業.
+    Falls back to the bucket snapshot when it is larger, so directly-seeded
+    buckets without matching enrollment rows (legacy / fixture data) don't
+    read as a spurious total-credit shortfall.
+    """
+    if not student.pk:
+        return 0
+    credits_by_course: dict[tuple[str, str], int] = {}
+    for enrollment in (
+        StudentCourseEnrollmentRecord.objects
+        .filter(
+            student=student,
+            status=StudentCourseEnrollmentRecord.Status.COMPLETED,
+        )
+        .select_related("course")
+    ):
+        credits = (
+            enrollment.credits_earned
+            if enrollment.credits_earned is not None
+            else enrollment.course.credits
+        )
+        # De-duplicate on the course's real identity ``(school, code)`` — the
+        # ``CourseRecord`` unique key — not ``code`` alone. Two cross-school
+        # courses that share a code text are distinct courses and must both
+        # count; collapsing them on ``code`` would drop one.
+        key = (enrollment.course.school, enrollment.course.code)
+        credits_by_course[key] = max(credits_by_course.get(key, 0), credits)
+    enrollment_total = sum(credits_by_course.values())
+    bucket_total = sum(load_student_taken_credits(student).values())
+    return max(enrollment_total, bucket_total)
+
+
+def graduation_credit_threshold(student: StudentRecord) -> int:
+    """Binding graduation minimum across the student's joined identities.
+
+    Each identity carries its own ``total_required_credits``; the largest
+    (the 主修's 128-style figure dwarfs a 20-credit 輔系) is the overall
+    graduation bar the F10 total-credit gate checks against. Returns 0 for an
+    unsaved student or one whose identities all store 0 (legacy rows), which
+    makes the gate a no-op there rather than a false negative.
+    """
+    if not student.pk:
+        return 0
+    values = (
+        StudentIdentityRecord.objects
+        .filter(student=student)
+        .values_list("requirement__total_required_credits", flat=True)
+    )
+    return max(values, default=0)
+
+
+def build_offering_semesters(
+    course_codes: set[str],
+    *,
+    school: str,
+    target_semester: str,
+    current: tuple[int, int] = current_semester.TUPLE,
+    regular_window: int = 3,
+    regular_min_years: int = 2,
+) -> dict[str, tuple[str, ...]]:
+    """Real open-course history for UC-7 feasibility, from ``core.CourseOffering``.
+
+    Replaces the hand-written ``graduation.CourseOfferingRecord`` (19 rows)
+    with the fixture's real cross-semester offering data so a 課程架構
+    staple that is offered every year is no longer mis-reported as 沒有可用
+    開課紀錄.
+
+    Heuristic (documented per the requirement): a course is a *yearly
+    staple* in a given term when ``core.CourseOffering`` shows it in that
+    term in at least ``regular_min_years`` of the last ``regular_window``
+    academic years. Such (course, term) pairs are projected forward to every
+    academic year up to the target year, so even a target that sits past the
+    latest real row still sees the course as available.
+
+    The returned semesters model "when can the student actually take this
+    before the target". Only verbatim history from ``current`` onward is kept
+    (a still-live offering); past terms strictly before ``current`` are
+    dropped because they are no longer takeable. A course that was offered
+    only long ago and then stopped (and is not a recent staple) therefore
+    yields an empty tuple, so the domain correctly flags it 沒有可用開課紀錄
+    rather than mistaking a stale pre-target row for availability. A course
+    with no history at all is simply absent from the result.
+
+    This stays in the apps layer (ORM lives here); the returned plain
+    ``{code: (semester, ...)}`` dict is what the pure-domain checker consumes.
+    """
+    if not course_codes:
+        return {}
+
+    offered: dict[str, set[tuple[int, int]]] = {}
+    for code, year, term in (
+        CourseOffering.objects
+        .filter(school=school, course_code__in=course_codes)
+        .values_list("course_code", "year", "term")
+    ):
+        offered.setdefault(code, set()).add((int(year), int(term)))
+
+    current_year, _current_term = current
+    target_year, _target_term = semester_key(target_semester)
+    window_years = set(range(current_year - regular_window + 1, current_year + 1))
+
+    result: dict[str, tuple[str, ...]] = {}
+    for code, history in offered.items():
+        # Keep only still-takeable verbatim history (>= the current term);
+        # strictly-past offerings are gone and must not read as availability.
+        semesters = {
+            f"{year}-{term}"
+            for year, term in history
+            if (year, term) >= current
+        }
+        for term in {term for _year, term in history}:
+            years_in_term = {year for year, t in history if t == term}
+            if len(years_in_term & window_years) >= regular_min_years:
+                for year in range(min(years_in_term), target_year + 1):
+                    semesters.add(f"{year}-{term}")
+        result[code] = tuple(sorted(semesters, key=semester_key))
+    return result
+
+
 def build_graduation_plan(
     student: StudentRecord,
     target_semester: str,
@@ -196,24 +332,21 @@ def build_graduation_plan(
             .select_related("course")
         )
     }
-    offering_semesters: dict[str, list[str]] = {}
-    for record in (
-        CourseOfferingRecord.objects
-        .filter(course__code__in=required_course_codes)
-        .select_related("course")
-    ):
-        offering_semesters.setdefault(record.course.code, []).append(record.semester)
+    course_offering_semesters = build_offering_semesters(
+        required_course_codes,
+        school=student.school,
+        target_semester=target_semester,
+    )
 
     return GraduationPlan(
         target_semester=target_semester,
         completed_course_codes=completed_course_codes,
         planned_course_semesters=planned_course_semesters,
         required_courses=required_courses,
-        course_offering_semesters={
-            code: tuple(sorted(semesters))
-            for code, semesters in offering_semesters.items()
-        },
+        course_offering_semesters=course_offering_semesters,
         identity_credit_deficits=deficit_report.per_identity,
+        total_required_credits=graduation_credit_threshold(student),
+        total_completed_credits=load_student_total_completed_credits(student),
     )
 
 
@@ -431,7 +564,6 @@ def sync_credit_buckets_from_completions(student: StudentRecord) -> None:
         prefixes |= _gather_rule_prefixes(identity.get_rules())
     overrides = load_student_bucket_overrides(student)
 
-    totals: dict[str, int] = {}
     completed = (
         StudentCourseEnrollmentRecord.objects
         .filter(
@@ -440,10 +572,15 @@ def sync_credit_buckets_from_completions(student: StudentRecord) -> None:
         )
         .select_related("course")
     )
+    # De-duplicate by course before bucketing: a course re-taken for grade
+    # carries two COMPLETED rows (the (student, course, semester) constraint
+    # permits it) and must accrue into its bucket ONCE — keep the largest
+    # per-row credit value — or a re-take would double the bucket and could
+    # falsely satisfy it. Same root cause the total-credit gate guards against.
+    credits_by_course: dict[tuple[str, str], tuple[str, int]] = {}
     for enrollment in completed:
-        bucket = overrides.get(enrollment.course.code) or _find_bucket_prefix(
-            enrollment.course.code, prefixes,
-        )
+        code = enrollment.course.code
+        bucket = overrides.get(code) or _find_bucket_prefix(code, prefixes)
         if bucket is None:
             continue
         credits = (
@@ -451,6 +588,17 @@ def sync_credit_buckets_from_completions(student: StudentRecord) -> None:
             if enrollment.credits_earned is not None
             else enrollment.course.credits
         )
+        # De-duplicate on the course's real identity ``(school, code)`` (the
+        # ``CourseRecord`` unique key). Bucket/override lookup still keys on
+        # ``code`` alone; only the re-take de-dup gains ``school`` so two
+        # cross-school courses sharing a code are not wrongly merged.
+        key = (enrollment.course.school, code)
+        prev = credits_by_course.get(key)
+        if prev is None or credits > prev[1]:
+            credits_by_course[key] = (bucket, credits)
+
+    totals: dict[str, int] = {}
+    for bucket, credits in credits_by_course.values():
         totals[bucket] = totals.get(bucket, 0) + credits
 
     StudentCreditBucketRecord.objects.filter(student=student).delete()

@@ -42,6 +42,14 @@ class GraduationPlan:
     required_courses: tuple[RequiredCoursePlan, ...]
     course_offering_semesters: dict[str, tuple[str, ...]]
     identity_credit_deficits: dict[str, int]
+    # F10 total-credit gate. ``total_required_credits`` is the graduation
+    # minimum (含自由選修) carried on GraduationRequirementRecord;
+    # ``total_completed_credits`` is every completed credit the student has
+    # earned, counted once. Both default to 0 so older callers (and the
+    # pure-domain unit tests) that only exercise the three rule buckets keep
+    # working unchanged.
+    total_required_credits: int = 0
+    total_completed_credits: int = 0
 
 
 @dataclass(frozen=True)
@@ -60,6 +68,11 @@ class FeasibilityReport:
     risks: tuple[FeasibilityRisk, ...]
     credit_deficits: dict[str, int]
     earliest_graduation_semester: str | None
+    # Free-elective / 總學分 shortfall left AFTER the three rule buckets are
+    # filled. Kept separate from ``credit_deficits`` (which is per-identity
+    # bucket deficits) so the UI can label it 自由選修/總學分 without
+    # double-counting the bucket gaps. Defaults to 0.
+    total_credit_deficit: int = 0
 
 
 class GraduationFeasibilityChecker:
@@ -131,7 +144,26 @@ class GraduationFeasibilityChecker:
                 suggestion=f"在 {plan.target_semester} 前排入 {course.name}。",
             ))
 
-        feasible = len(risks) == 0 and len(credit_deficits) == 0
+        # F10 總學分 gate. The graduation minimum (含自由選修) is only met
+        # when the student's total completed credits reach
+        # ``total_required_credits``. Subtracting the bucket deficits avoids
+        # double-counting: those missing bucket credits ALSO count toward the
+        # total, so the free-elective shortfall left after the buckets are
+        # filled is ``required − completed − Σ bucket_deficits``. A student
+        # with every bucket satisfied but the total still short surfaces here.
+        bucket_deficit_total = sum(plan.identity_credit_deficits.values())
+        total_credit_deficit = max(
+            0,
+            plan.total_required_credits
+            - plan.total_completed_credits
+            - bucket_deficit_total,
+        )
+
+        feasible = (
+            len(risks) == 0
+            and len(credit_deficits) == 0
+            and total_credit_deficit == 0
+        )
         return FeasibilityReport(
             target_semester=plan.target_semester,
             feasible=feasible,
@@ -140,6 +172,7 @@ class GraduationFeasibilityChecker:
             earliest_graduation_semester=(
                 plan.target_semester if feasible else _next_semester(plan.target_semester)
             ),
+            total_credit_deficit=total_credit_deficit,
         )
 
     def _check_prereqs(

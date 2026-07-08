@@ -126,6 +126,59 @@ def test_feasibility_reports_identity_credit_deficit() -> None:
     assert report.credit_deficits == {"主修 · 資工系": 18}
 
 
+def test_feasibility_blocks_when_total_credits_short_despite_full_buckets() -> None:
+    # F10: every rule bucket is satisfied (no bucket deficit) and the single
+    # required course is done, but the graduation minimum (含自由選修) of 128
+    # is not yet met — 122 completed. The plan must be infeasible and report
+    # the 6-credit free-elective / 總學分 shortfall, WITHOUT double-counting
+    # any bucket gap.
+    plan = GraduationPlan(
+        target_semester="114-2",
+        completed_course_codes=("CSU0001",),
+        planned_course_semesters={},
+        required_courses=(
+            RequiredCoursePlan(
+                code="CSU0001",
+                name="程式設計（一）",
+                identity_name="主修 · 資工系",
+            ),
+        ),
+        course_offering_semesters={"CSU0001": ("113-1",)},
+        identity_credit_deficits={"主修 · 資工系": 0},
+        total_required_credits=128,
+        total_completed_credits=122,
+    )
+
+    report = GraduationFeasibilityChecker().check(plan)
+
+    assert report.feasible is False
+    assert report.risks == ()
+    assert report.credit_deficits == {}
+    assert report.total_credit_deficit == 6
+
+
+def test_total_credit_deficit_does_not_double_count_bucket_gap() -> None:
+    # A 6-credit program whose only bucket is 3 short and the student has
+    # completed exactly those 3 credits: the total gap (6−3) equals the
+    # bucket gap, so no SEPARATE total-credit shortfall must be reported.
+    plan = GraduationPlan(
+        target_semester="113-1",
+        completed_course_codes=(),
+        planned_course_semesters={},
+        required_courses=(),
+        course_offering_semesters={},
+        identity_credit_deficits={"AI 學程": 3},
+        total_required_credits=6,
+        total_completed_credits=3,
+    )
+
+    report = GraduationFeasibilityChecker().check(plan)
+
+    assert report.feasible is False
+    assert report.credit_deficits == {"AI 學程": 3}
+    assert report.total_credit_deficit == 0
+
+
 def test_next_semester_cycles_through_summer() -> None:
     """1 → 2 → 3 (暑修) → next-year-1."""
     assert _next_semester("113-1") == "113-2"
