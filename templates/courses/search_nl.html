@@ -94,13 +94,37 @@
   {% endif %}
 {% endif %}
 
+  {% comment %}
+  F27/F29a candidate-add banners: the per-card 加入候選 POST redirects
+  back here with ?candidate_added=<code> on success or ?candidate_error=…
+  on failure, mirroring the search page's feedback.
+  {% endcomment %}
+  {% if request.GET.candidate_added %}
+    <div class="mb-6 p-4 rounded-lg" style="background: var(--success-50); border: 1px solid var(--success-500);">
+      <p class="text-[13px]" style="color: var(--success-700)">已將 {{ request.GET.candidate_added }} 加入候選池，可至 <a href="{% url 'planner:planner' %}" style="color: var(--primary-700)">我的課表</a> 查看。</p>
+    </div>
+  {% endif %}
+  {% if request.GET.candidate_error %}
+    <div class="mb-6 p-4 rounded-lg" style="background: var(--danger-50, #fef2f2); border: 1px solid var(--danger-500);">
+      <p class="text-[13px]" style="color: var(--danger-700)">{{ request.GET.candidate_error }}</p>
+    </div>
+  {% endif %}
+
   <div class="space-y-4">
     <div class="flex justify-between items-center mb-2 border-b pb-2">
       <h2 class="text-lg font-semibold">搜尋結果 ({{ total_count }})</h2>
     </div>
 
+    {% comment %}
+    Card is a relatively-positioned div with a full-bleed overlay link so
+    the whole card still opens the course detail, while the 加入候選
+    button (F27/F29a) sits above the overlay and targets its out-of-line
+    POST form via the HTML5 form="" attribute (forms rendered at the end
+    of this block). Same pattern as the search page's result cards.
+    {% endcomment %}
     {% for course in results_cards %}
-      <a href="{% url 'reviews:detail' course_code=course.code %}" class="block app-card p-5 border border-gray-200 rounded-xl hover:shadow-md transition-shadow bg-white">
+      <div class="app-card p-5 border border-gray-200 rounded-xl hover:shadow-md transition-shadow bg-white" style="position: relative;">
+        <a href="{% url 'reviews:detail' course_code=course.code %}" aria-label="{{ course.name }} 課程詳情" style="position: absolute; inset: 0; z-index: 0;"></a>
         <div class="flex justify-between items-start">
           <div>
             <span class="text-xs font-mono text-gray-400">{{ course.code }}</span>
@@ -127,7 +151,11 @@
             <span class="text-gray-400">A+率: 無資料</span>
           {% endif %}
         </div>
-      </a>
+
+        <div class="mt-4 pt-3 flex items-center justify-end" style="border-top: 1px solid var(--border); position: relative; z-index: 1;">
+          <button type="submit" form="candidate-add-{{ course.code }}" class="btn btn-secondary btn-sm whitespace-nowrap" title="加入候選池，用於排列組合比較">加入候選</button>
+        </div>
+      </div>
     {% empty %}
       {% if query %}
         <div class="text-center py-20 bg-gray-50 rounded-xl border border-dashed border-gray-300">
@@ -156,6 +184,20 @@
     </nav>
     {% endif %}
   </div>
+
+  {% comment %}
+  Out-of-line 加入候選 POST forms (F27/F29a). Each result card's button
+  targets its form via form="candidate-add-<code>". The hidden next field
+  carries the current URL (minus banner params) so the redirect lands
+  back here. Reuses the shared planner:candidate-add endpoint.
+  {% endcomment %}
+  {% for course in results_cards %}
+    <form method="post" action="{% url 'planner:candidate-add' %}" id="candidate-add-{{ course.code }}" hidden>
+      {% csrf_token %}
+      <input type="hidden" name="course_code" value="{{ course.code }}">
+      <input type="hidden" name="next" value="{{ candidate_next }}">
+    </form>
+  {% endfor %}
 </div>
 
 <script type="module">

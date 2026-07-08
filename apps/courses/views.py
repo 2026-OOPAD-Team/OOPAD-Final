@@ -800,6 +800,9 @@ class HomeView(MobileAwareView):
         context["home_payload_json"] = safe_json_for_script(
             payload, cls=DjangoJSONEncoder, ensure_ascii=False,
         )
+        # ``next`` target for the recommendation cards' 加入候選 POST forms
+        # (F27/F29a): current URL minus the one-shot banner params.
+        context["candidate_next"] = _path_without_banner_params(self.request)
         return context
 
 
@@ -2169,6 +2172,10 @@ class NLSearchView(BaseCourseView):
         )
         context['nl_force_llm'] = bool(self.request.GET.get('force_llm'))
         context['student'] = student_domain_obj
+        # ``next`` target for the per-card 加入候選 POST forms (F27/F29a):
+        # the current URL minus the banner params, same contract as
+        # SearchView so a repeat add doesn't re-embed the last banner.
+        context['candidate_next'] = _path_without_banner_params(self.request)
 
         return context
 

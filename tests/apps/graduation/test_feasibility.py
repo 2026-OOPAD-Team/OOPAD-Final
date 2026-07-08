@@ -214,6 +214,30 @@ def test_mobile_feasibility_page_renders_backend_data(client) -> None:
     assert "尚缺 3 學分" in content
 
 
+def test_mobile_feasibility_apply_link_uses_slot_bootstrap(client) -> None:
+    """F29b: the mobile 套用此路徑到課表 link must carry the same slot
+    bootstrap (apply_plan_url) the desktop page uses, not a bare
+    /planner/ link that drops the risk-course slot params."""
+    _setup_feasibility_case()
+    user, _ = User.objects.get_or_create(username="41143206s")
+    client.force_login(user)
+
+    response = client.get(
+        "/graduation/feasibility/?target=113-1",
+        HTTP_USER_AGENT="Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)",
+    )
+
+    content = response.content.decode()
+    assert response.status_code == 200
+    # The risk course makes apply_plan_url a slot deep-link.
+    assert response.context["apply_plan_url"].startswith("/planner/?slot=")
+    assert "套用此路徑到課表" in content
+    # The rendered mobile button must point at that slot deep-link, not
+    # the pre-fix bare "/planner/".
+    assert 'href="/planner/?slot=' in content
+    assert "CSIE4070" in content
+
+
 @pytest.mark.parametrize(
     "grade, current_semester, expected",
     [

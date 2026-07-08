@@ -174,10 +174,31 @@
             目前沒有推薦的課程（可能因為你已經修滿，或還沒登入）。
           {% endif %}
         </p>
+        {% comment %}
+        F27/F29a candidate-add banners: the recommendation cards' 加入候選
+        POST redirects back here with the banner param, mirroring the
+        search page.
+        {% endcomment %}
+        {% if request.GET.candidate_added %}
+          <div class="app-card p-3 mb-3" style="background: var(--success-50); border-color: var(--success-500);">
+            <p class="text-[13px]" style="color: var(--success-700)">已將 {{ request.GET.candidate_added }} 加入候選池，可至 <a href="{% url 'planner:planner' %}" style="color: var(--primary-700)">我的課表</a> 查看。</p>
+          </div>
+        {% endif %}
+        {% if request.GET.candidate_error %}
+          <div class="app-card p-3 mb-3" style="background: var(--danger-50, #fef2f2); border-color: var(--danger-500);">
+            <p class="text-[13px]" style="color: var(--danger-700)">{{ request.GET.candidate_error }}</p>
+          </div>
+        {% endif %}
         {% if payload.recommendations %}
+          {% comment %}
+          Card is a relative div with a full-bleed overlay link (opens the
+          course detail) plus a 加入候選 button that targets its out-of-line
+          POST form via form="". Same pattern as the search result cards.
+          {% endcomment %}
           <div class="grid grid-cols-2 gap-3">
             {% for rec in payload.recommendations %}
-              <a href="{% url 'reviews:detail' course_code=rec.code %}" class="app-card app-card-hover p-3 block">
+              <div class="app-card app-card-hover p-3 block" style="position: relative;">
+                <a href="{% url 'reviews:detail' course_code=rec.code %}" aria-label="{{ rec.name }} 課程詳情" style="position: absolute; inset: 0; z-index: 0;"></a>
                 <div class="flex items-start justify-between gap-2 mb-1">
                   <span class="text-xs font-mono" style="color: var(--text-muted)">{{ rec.code }}</span>
                   {% if rec.rating_known %}
@@ -190,9 +211,24 @@
                   <span style="display:inline-block; width:4px; height:4px; border-radius:50%; background: var(--accent-500);"></span>
                   {{ rec.category }}{% if rec.rating_known %} · 平均評分 {{ rec.rating }}{% else %} · 尚無評價{% endif %}
                 </p>
-              </a>
+                <div class="mt-2.5 pt-2 flex items-center justify-end" style="border-top: 1px solid var(--border); position: relative; z-index: 1;">
+                  <button type="submit" form="candidate-add-{{ rec.code }}" class="btn btn-secondary btn-sm whitespace-nowrap" title="加入候選池，用於排列組合比較">加入候選</button>
+                </div>
+              </div>
             {% endfor %}
           </div>
+          {% comment %}
+          Out-of-line 加入候選 POST forms — reuse the shared
+          planner:candidate-add endpoint; next carries the current URL so
+          the redirect lands back on the home dashboard.
+          {% endcomment %}
+          {% for rec in payload.recommendations %}
+            <form method="post" action="{% url 'planner:candidate-add' %}" id="candidate-add-{{ rec.code }}" hidden>
+              {% csrf_token %}
+              <input type="hidden" name="course_code" value="{{ rec.code }}">
+              <input type="hidden" name="next" value="{{ candidate_next }}">
+            </form>
+          {% endfor %}
         {% endif %}
       </section>
 
