@@ -39,7 +39,6 @@ from domain.search.filter_strategy import (
     DayFilter,
     DepartmentFilter,
     FreeDayFilter,
-    GradingSweetnessFilter,
     InstructorFilter,
     NLQueryCommand,
     PeriodRangeFilter,
@@ -1259,6 +1258,31 @@ def _filter_by_workload_inclusive(results, threshold: float, course_stats: dict)
     return result
 
 
+def _filter_by_sweetness_inclusive(results, threshold: float, course_stats: dict):
+    """Inclusive grading-sweetness filter — keep courses without review data.
+
+    ``avg_grading`` is the mean ``ReviewRecord.grading_sweetness`` (1..5)
+    from :func:`_annotated_courses_with_stats`, which already excludes
+    moderated (``is_hidden``) reviews. The NL parser emits a 1..5
+    ``grading_sweetness_min`` threshold (甜 → 4.0), so this compares on
+    the same scale — no A+-rate proxy conversion.
+
+    The old NL path fed ``grading_sweetness_min`` into the domain
+    ``GradingSweetnessFilter``, which read the ``get_grade_dist()`` stub
+    (always 0) and let every course ride through — the 甜度下限 chip was a
+    no-op. Reading the real per-course aggregate here makes it actually
+    filter, matching how rating / A+ / workload already route around the
+    stubbed domain strategies. ``None`` = no review scored the dimension =
+    unknown, passes through (same convention as the sibling filters).
+    """
+    result = []
+    for c in results:
+        sweetness = course_stats.get(c.code, {}).get("avg_grading")
+        if sweetness is None or sweetness >= threshold:
+            result.append(c)
+    return result
+
+
 _SORT_LABELS: dict[str, str] = {
     "rating": "綜合評分 ↓",
     "enrolled": "修課人數 ↓",
@@ -2249,8 +2273,10 @@ class NLSearchView(BaseCourseView):
             strategies.append(PeriodStartFilter())
         if parsed.credits is not None:
             strategies.append(CreditsFilter())
-        if parsed.grading_sweetness_min is not None:
-            strategies.append(GradingSweetnessFilter())
+        # NB: grading-sweetness is NOT a strategy — the domain
+        # GradingSweetnessFilter reads the 0-stub get_grade_dist() and never
+        # filters. It runs at the view level below off the real
+        # ReviewRecord.grading_sweetness aggregate instead.
         if parsed.instructor:
             strategies.append(InstructorFilter())
         if parsed.subject_keywords:
@@ -2309,6 +2335,10 @@ class NLSearchView(BaseCourseView):
         if parsed.max_workload is not None:
             results = _filter_by_workload_inclusive(
                 results, parsed.max_workload, stats,
+            )
+        if parsed.grading_sweetness_min is not None:
+            results = _filter_by_sweetness_inclusive(
+                results, parsed.grading_sweetness_min, stats,
             )
 
         # Keyword narrowing. LLM keywords arrive as synonym groups

@@ -58,8 +58,9 @@ _PROMPT_LINES: tuple[str, ...] = (
     "- category: \"ge\" for 通識/博雅 asks (including broad self-enrichment asks like"
     " 培養視野/跨領域/陶冶), \"common\" for 共同科 (體育/國文/英文共同課),"
     " \"required\" for 必修, \"elective\" for 選修. null when no type intent.",
-    "- grading_sweetness_min: 0..5 minimum required A+ rate threshold proxy."
-    " Use 3.0 for \"甜一點/好過\", 4.0 for \"甜/高分/佛系\", null if not mentioned.",
+    "- grading_sweetness_min: 0..5 minimum 甜度 (grading-sweetness) score from"
+    " course reviews, where higher means more lenient grading. Use 3.0 for"
+    " \"甜一點/好過\", 4.0 for \"甜/高分/佛系\", null if not mentioned.",
     "- credits: integer credit count if explicitly requested (e.g. \"3 學分\")."
     " null otherwise.",
     "- rating_min: 0..5 minimum average rating if mentioned (e.g. \"高評價\")."

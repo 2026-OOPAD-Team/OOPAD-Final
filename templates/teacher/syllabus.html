@@ -59,7 +59,7 @@
   {% endif %}
   {% if request.GET.published %}
     <div class="mb-3 p-3 rounded" role="alert" style="border: 1px solid rgba(34,138,82,.4); background: var(--success-50); color: var(--success-700); font-size: 13px;">
-      公告已發布並通知 {{ enrolled_count }} 名學生。
+      公告已發布，已以站內通知送達 {{ enrolled_count }} 名選課學生。
     </div>
   {% endif %}
   <div class="flex items-baseline justify-between mb-1">
@@ -71,7 +71,7 @@
       <span class="badge" style="background: var(--accent-100); color: var(--accent-700)">● 編輯中 (草稿)</span>
     </div>
   </div>
-<p class="text-sm mb-4" style="color: var(--text-muted)">寫下調整內容，發布後將透過 App 推播、e-mail、Calendar 三管齊下通知 {{ enrolled_count }} 名學生。</p>
+<p class="text-sm mb-4" style="color: var(--text-muted)">寫下調整內容，發布後會以站內通知送達 {{ enrolled_count }} 名選課學生。E-mail、推播、行事曆等其他通道尚未開放。</p>
 
 <!-- UC-19 metadata -->
 <div class="app-card p-4 mb-3">
@@ -88,8 +88,8 @@
       <label class="text-[12px] font-semibold block mb-1" style="color: var(--text-muted)">通知對象</label>
       <select class="form-input w-full" name="notify_target">
         <option value="enrolled">通知已選課學生</option>
-        <option value="following">通知關注課程學生</option>
-        <option value="both">通知已選 / 關注的學生</option>
+        <option value="following" disabled>通知關注課程學生（尚未開放）</option>
+        <option value="both" disabled>通知已選 / 關注的學生（尚未開放）</option>
       </select>
     </div>
   </div>
@@ -152,30 +152,38 @@
     <div class="flex items-center gap-3 flex-wrap">
       <p class="text-[13px] font-semibold mr-3">發布通道</p>
       <label class="flex items-center gap-2 text-[13px]">
-        <input type="checkbox" name="channels" value="app" checked/>App 推播
+        <input type="checkbox" name="channels" value="app" checked/>站內通知
       </label>
-      <label class="flex items-center gap-2 text-[13px]">
-        <input type="checkbox" name="channels" value="email" checked/>E-mail ({{ enrolled_count }} 收件人)
+      {% comment %}
+      E-mail / 行事曆 / 課程網頁 need external integrations that don't exist
+      yet — the publish path only writes the in-app SyllabusAnnouncementRecord.
+      They stay visible but disabled + 尚未開放 (same pattern as the
+      預覽通知卡片 / 排程發布 placeholder buttons) so a teacher can't tick a
+      box that silently delivers nothing. Disabled inputs also don't POST,
+      so no false channel gets stamped on the record.
+      {% endcomment %}
+      <label class="flex items-center gap-2 text-[13px]" style="opacity: .55;" title="尚未開放">
+        <input type="checkbox" name="channels" value="email" disabled/>E-mail（尚未開放）
       </label>
-      <label class="flex items-center gap-2 text-[13px]">
-        <input type="checkbox" name="channels" value="calendar"/>Google Calendar 標註
+      <label class="flex items-center gap-2 text-[13px]" style="opacity: .55;" title="尚未開放">
+        <input type="checkbox" name="channels" value="calendar" disabled/>Google Calendar 標註（尚未開放）
       </label>
-      <label class="flex items-center gap-2 text-[13px]">
-        <input type="checkbox" name="channels" value="course_page"/>同步至課程網頁
+      <label class="flex items-center gap-2 text-[13px]" style="opacity: .55;" title="尚未開放">
+        <input type="checkbox" name="channels" value="course_page" disabled/>同步至課程網頁（尚未開放）
       </label>
       <div class="ml-auto flex gap-2">
         {% comment %}
         預覽通知卡片 + 排程發布 are presentational placeholders — the
         announcement-card preview UI and the scheduled-publish flow
         are tracked as future work and live outside this MVP. The
-        發布並推播 submit button is the real path; it fires the
+        發布公告 submit button is the real path; it fires the
         SyllabusUpdate Subject → DjangoAnnouncementObserver chain
         that persists a SyllabusAnnouncementRecord and surfaces it on
-        the /notifications/ page.
+        the student /notifications/ page as an in-app notification.
         {% endcomment %}
         <button type="button" class="btn btn-ghost" disabled aria-disabled="true" title="尚未開放" style="opacity: .55; cursor: default;">預覽通知卡片</button>
         <button type="button" class="btn btn-secondary" disabled aria-disabled="true" title="尚未開放" style="opacity: .55; cursor: default;">排程發布</button>
-        <button class="btn btn-primary" type="submit" name="action" value="publish">發布並推播</button>
+        <button class="btn btn-primary" type="submit" name="action" value="publish">發布公告</button>
       </div>
     </div>
   </div>
@@ -221,7 +229,7 @@
         <div class="flex gap-1.5 mt-2">
           {% for channel in announcement.record.channels %}
             {% if channel == "app" %}
-              <span class="badge" style="font-size: 10px">App 推播</span>
+              <span class="badge" style="font-size: 10px">站內通知</span>
             {% elif channel == "email" %}
               <span class="badge" style="font-size: 10px">e-mail</span>
             {% elif channel == "calendar" %}
