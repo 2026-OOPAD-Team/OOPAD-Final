@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
-from django.db.models import Avg, Count, F
+from django.db.models import Avg, Count, F, Q
 from django.http import HttpResponseRedirect, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.urls import reverse_lazy
@@ -26,7 +26,7 @@ from apps.core.views import MobileAwareView
 from apps.core.views import (
     resolve_authenticated_student as _resolve_student,
 )
-from apps.reviews.models import GradeDistributionRecord, ReviewRecord
+from apps.reviews.models import GradeDistributionRecord, ReviewRecord, ReviewReport
 from apps.reviews.services import (
     aggregate_ratings,
     grade_distribution_for,
@@ -101,16 +101,20 @@ class ReviewsFeedView(MobileAwareView):
         # the unfiltered catalog; this feed is reviews-only by intent.
         # An explicit ``?include_all=1`` falls back to the full catalog
         # so the older UX is still reachable for QA / debugging.
+        # B3: every aggregate below counts only visible reviews — a
+        # moderated (is_hidden) review must not move a course's rating,
+        # review count, or feed ranking.
+        _visible = Q(reviewrecord__is_hidden=False)
         annotated = (
             CourseRecord.objects
             .select_related("teacher")
             .annotate(
-                avg_rating=Avg("reviewrecord__rating"),
-                avg_teaching=Avg("reviewrecord__teaching_quality"),
-                avg_content=Avg("reviewrecord__content_depth"),
-                avg_workload=Avg("reviewrecord__workload"),
-                avg_grading=Avg("reviewrecord__grading_sweetness"),
-                review_count=Count("reviewrecord"),
+                avg_rating=Avg("reviewrecord__rating", filter=_visible),
+                avg_teaching=Avg("reviewrecord__teaching_quality", filter=_visible),
+                avg_content=Avg("reviewrecord__content_depth", filter=_visible),
+                avg_workload=Avg("reviewrecord__workload", filter=_visible),
+                avg_grading=Avg("reviewrecord__grading_sweetness", filter=_visible),
+                review_count=Count("reviewrecord", filter=_visible),
             )
             .order_by("-review_count", "-avg_rating", "code")
         )
@@ -195,7 +199,10 @@ class WantedBoardView(MobileAwareView):
                         StudentCourseEnrollmentRecord.Status.ENROLLED,
                     ]),
                 ),
-                review_count=Count("reviewrecord"),
+                review_count=Count(
+                    "reviewrecord",
+                    filter=Q(reviewrecord__is_hidden=False),
+                ),
             )
             .filter(review_count=0)
             .order_by("-live_enrolled", "code")[:24]
@@ -444,6 +451,47 @@ class ReviewHelpfulView(View):
         })
 
 
+class ReviewReportView(View):
+    """POST /reviews/report/<id>/ — flag a review for moderation (B3).
+
+    JSON endpoint consumed by the 檢舉 button on the course detail page.
+    Only an authenticated student may report: anonymous callers get a
+    403 JSON body (a login redirect would be swallowed silently by
+    ``fetch``), matching ReviewHelpfulView. Repeat reports are
+    idempotent via ``get_or_create`` on the (review, reporter) unique
+    pair, so a second click returns ``already_reported`` instead of a
+    500 from the constraint. Filing a report never hides the review;
+    that stays a manual admin decision.
+    """
+
+    def post(self, request, review_id: int):
+        if not request.user.is_authenticated:
+            return JsonResponse(
+                {"ok": False, "error": "請先登入後再檢舉評價。"},
+                status=403,
+            )
+        student = _resolve_student(request)
+        if student is None:
+            return JsonResponse(
+                {"ok": False, "error": "找不到學生資料，無法檢舉。"},
+                status=403,
+            )
+        review = get_object_or_404(ReviewRecord, pk=review_id)
+        reason = (request.POST.get("reason") or "").strip()[:255]
+        _report, created = ReviewReport.objects.get_or_create(
+            review=review,
+            reporter=student,
+            defaults={"reason": reason},
+        )
+        return JsonResponse({
+            "ok": True,
+            "already_reported": not created,
+            "message": (
+                "已檢舉，待管理員審核。" if created else "你已經檢舉過這則評價。"
+            ),
+        })
+
+
 class CourseDetailView(MobileAwareView):
     """P15: course detail — UC-11 ratings, UC-12 grades, UC-13 reviews list,
     UC-15 petition modal.
@@ -471,8 +519,12 @@ class CourseDetailView(MobileAwareView):
             ],
         ).count()
 
+        # B3: moderated (is_hidden) reviews must not appear in the list
+        # nor feed the 4-dim aggregate / radar below.
         review_records = list(
-            ReviewRecord.objects.filter(course=course_record).order_by("-id")
+            ReviewRecord.objects
+            .filter(course=course_record, is_hidden=False)
+            .order_by("-id")
         )
         # UC-11 4-dim aggregate (drives radar + sidebar) + UC-12 grade dist.
         rating_aggregate = aggregate_ratings(review_records)

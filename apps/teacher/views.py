@@ -236,7 +236,9 @@ class TeacherDashboardView(TeacherOnlyMixin, MobileAwareView):  # UC-20
 
         review_records = (
             ReviewRecord.objects
-            .filter(course_id__in=owned_course_ids)
+            # B3: moderated reviews are excluded from the teacher's
+            # stats the same as from every student-facing surface.
+            .filter(course_id__in=owned_course_ids, is_hidden=False)
             .select_related("course")
             .order_by("-id")
         )
@@ -399,7 +401,8 @@ class TeacherProfileView(MobileAwareView):  # supporting (public)
         )
         reviews = list(
             ReviewRecord.objects
-            .filter(course__in=owned_courses)
+            # B3: hidden reviews excluded from the public profile stats.
+            .filter(course__in=owned_courses, is_hidden=False)
             .select_related("course")
             .order_by("-id")
         )

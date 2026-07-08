@@ -28,6 +28,16 @@
       </label>
     {% endif %}
 
+    {% if nl_llm_active %}
+      {% comment %}
+      B2 third-party disclosure: shown only when the LLM path can
+      actually fire, so the "sent to Anthropic" statement stays honest.
+      {% endcomment %}
+      <p class="mt-3 text-xs text-gray-500 leading-relaxed">
+        使用自然語言搜尋時，您輸入的查詢文字會傳送給第三方 AI 服務（Anthropic Claude）協助解析，不包含您的帳號或身分資訊。
+      </p>
+    {% endif %}
+
     <div class="mt-4 flex flex-wrap gap-2">
       <span class="text-sm text-gray-500 self-center mr-1">試試看：</span>
       <button type="button" onclick="setQuery('找資工系的課')" class="nl-prompt px-3 py-1 bg-gray-100 rounded-full text-xs border hover:bg-gray-200">找資工系的課</button>

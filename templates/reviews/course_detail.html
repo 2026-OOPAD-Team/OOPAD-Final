@@ -193,6 +193,11 @@
                         style="background: none; border: none; padding: 0; cursor: pointer; color: inherit; font: inherit;">
                   👍 <span data-helpful-count>{{ r.helpful }}</span>
                 </button>
+                <button type="button" class="inline-flex items-center gap-1 report-btn"
+                        data-review-id="{{ r.id }}" title="檢舉這則評價"
+                        style="background: none; border: none; padding: 0; cursor: pointer; color: inherit; font: inherit;">
+                  檢舉
+                </button>
               </div>
             </header>
             <div class="flex items-center gap-3 mb-3 text-[12px]" style="color: var(--text-muted)">
@@ -435,6 +440,44 @@ if (distChartEl && yearSelect && Object.keys(distData).length > 0) {
       }).catch(() => {
         btn.disabled = false;
         flashNote(btn, '標記失敗，請稍後再試');
+      });
+    });
+  });
+
+  // B3: 檢舉 (report). POSTs to ReviewReportView; the server dedupes per
+  // (review, reporter), so a repeat report is idempotent and returns
+  // already_reported. Same inline-note feedback channel, no alert().
+  function markReported(btn, text) {
+    btn.disabled = true;
+    btn.title = text;
+    btn.style.opacity = '.55';
+    btn.style.cursor = 'default';
+    btn.textContent = '已檢舉';
+  }
+  document.querySelectorAll('.report-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      btn.disabled = true; // no double-submit while in flight
+      const body = new URLSearchParams({ reason: '' });
+      fetch(`/reviews/report/${btn.dataset.reviewId}/`, {
+        method: 'POST',
+        headers: {
+          'X-CSRFToken': csrfToken(),
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: body.toString(),
+      }).then(async (resp) => {
+        if (resp.status === 403) {
+          btn.disabled = false;
+          flashNote(btn, '請先登入後再檢舉');
+          return;
+        }
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        const data = await resp.json();
+        flashNote(btn, data.message || '已檢舉，待管理員審核');
+        markReported(btn, data.message || '已檢舉');
+      }).catch(() => {
+        btn.disabled = false;
+        flashNote(btn, '檢舉失敗，請稍後再試');
       });
     });
   });

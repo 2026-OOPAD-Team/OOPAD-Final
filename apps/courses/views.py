@@ -285,6 +285,8 @@ def _annotated_courses_with_stats():
         row["course_id"]: row
         for row in (
             ReviewRecord.objects
+            # B3: moderated reviews must not move card ratings / A+ chips.
+            .filter(is_hidden=False)
             .values("course_id")
             .annotate(
                 avg_workload=Avg("workload", filter=Q(workload__gt=0)),
@@ -522,7 +524,7 @@ def _build_home_payload(
         row["course__code"]: row["avg"]
         for row in (
             ReviewRecord.objects
-            .filter(course__code__in=rec_codes, rating__gt=0)
+            .filter(course__code__in=rec_codes, rating__gt=0, is_hidden=False)
             .values("course__code")
             .annotate(avg=Avg("rating"))
         )
@@ -699,7 +701,11 @@ def _recent_reviews_snapshot(limit: int = 3) -> list[dict]:
     """Latest review rows, joined to the course they're for."""
     rows = []
     for review in (
-        ReviewRecord.objects.select_related("course").order_by("-id")[:limit]
+        ReviewRecord.objects
+        # B3: hidden reviews never surface in the home 最近評價 snapshot.
+        .filter(is_hidden=False)
+        .select_related("course")
+        .order_by("-id")[:limit]
     ):
         body = (review.body or "").strip()
         rows.append(
@@ -2130,6 +2136,13 @@ class NLSearchView(BaseCourseView):
         context['parsed_filters_display'] = _parsed_filters_display(parsed_filters)
         context['ml_search_enabled'] = _ml_search_enabled()
         context['nl_provider'] = _nl_provider()
+        # B2 disclosure gate: only claim the query is sent to Anthropic
+        # when the LLM path can actually fire — provider opts in AND the
+        # SDK + API key are present. A rules-only deployment (or hybrid
+        # with no key) never leaves the server, so no disclosure.
+        context['nl_llm_active'] = (
+            _nl_provider() in {"llm", "hybrid"} and _llm_available()
+        )
         context['nl_force_llm'] = bool(self.request.GET.get('force_llm'))
         context['student'] = student_domain_obj
 

@@ -444,6 +444,48 @@ def test_empty_slots_view_with_no_student_returns_unavailable_payload(client) ->
     assert payload == {"available": False}
 
 
+def test_empty_slots_recommendation_rank_excludes_hidden_reviews(client) -> None:
+    """UC-10 ranks recommendations by real review averages. A moderated
+    (is_hidden=True) review must not count toward that average, so a
+    down-ranked course cannot be pushed up the list by hidden ratings.
+
+    XHIGH ranks visible-4.0 above hidden-inflated (visible 3 + two hidden
+    5 = 4.33 if the hidden rows leak in, 3.0 once excluded)."""
+    from apps.reviews.models import ReviewRecord
+
+    student = _seed_student_with_courses()
+    teacher = TeacherRecord.objects.first()
+    # Two identity-linked required gaps, both fitting free Wed slots.
+    high = CourseRecord.objects.create(
+        code="CSU0100", name="離散數學", credits=3, teacher=teacher,
+        category="required", timeslots=[{"day": 3, "period": 5}], capacity=40,
+    )
+    low = CourseRecord.objects.create(
+        code="CSU0200", name="數位邏輯", credits=3, teacher=teacher,
+        category="required", timeslots=[{"day": 3, "period": 6}], capacity=40,
+    )
+    _join_structure_with_courses(student, [("CSU0100", True), ("CSU0200", True)])
+
+    def _rev(course, rating, hidden):
+        ReviewRecord.objects.create(
+            course=course, author=student, semester="113-1", rating=rating,
+            body="x", teaching_quality=rating, content_depth=rating,
+            workload=rating, grading_sweetness=rating, is_hidden=hidden,
+        )
+
+    # CSU0100: visible avg 4.0.
+    _rev(high, 4, False)
+    # CSU0200: visible 3.0; hidden 5s would inflate to 4.33 if they leak.
+    _rev(low, 3, False)
+    _rev(low, 5, True)
+    _rev(low, 5, True)
+
+    response = client.get("/planner/empty-slots/")
+    rec_codes = [r["code"] for r in response.context["recommendations"]]
+    # With hidden rows excluded, CSU0100 (4.0) outranks CSU0200 (3.0).
+    assert rec_codes.index("CSU0100") < rec_codes.index("CSU0200")
+
+
 def test_empty_slots_view_exposes_full_period_labels_and_semester(client) -> None:
     """The grid renders rows for 1..10 + A..E (15 periods total), and
     the heading reflects the active term rather than a hardcoded
