@@ -561,6 +561,14 @@ COURSE_OFFERINGS: list[tuple[str, list[str]]] = [
 _DEMO_PASSWORD = os.environ.get("DJANGO_DEMO_PASSWORD", "demo1234")  # noqa: S105
 
 
+def _env_flag(name: str, *, default: bool = False) -> bool:
+    """Parse a boolean environment flag (1/true/yes/on, case-insensitive)."""
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
 class Command(BaseCommand):
     help = "Seed the local DB with realistic NTNU CSIE sample data (idempotent)."
 
@@ -570,30 +578,64 @@ class Command(BaseCommand):
             action="store_true",
             help="Delete all CourseRecord/TeacherRecord/StudentRecord rows first.",
         )
+        parser.add_argument(
+            "--force",
+            action="store_true",
+            help=(
+                "Re-assert the demo timeline (enrollments, identities, "
+                "teacher re-point) even on an already-initialised DB. "
+                "Without this, those user-mutable rows are seeded only on "
+                "a fresh DB so a redeploy never reverts a student's "
+                "enrollment or a re-assigned instructor (F03)."
+            ),
+        )
 
     @transaction.atomic
     def handle(self, *args: object, **options: object) -> None:
         if options.get("reset"):
             self._reset_all()
+
+        # Deploy safety (F03): the demo timeline is user-mutable data. Seed
+        # it only when the DB has not been initialised yet (no StudentRecord)
+        # or when --force is given. Compute the sentinel ONCE, before any
+        # seeding, so mid-run inserts don't flip it. Account creation and the
+        # Tier 0 A admin-password hardening (_seed_users) always run.
+        force = bool(options.get("force"))
+        already_initialised = StudentRecord.objects.exists()
+        seed_demo = force or not already_initialised
+        # F02: synthetic grade/review fiction is additionally gated behind an
+        # env flag (default OFF) so production never ships demo statistics,
+        # even on a --force reseed. Local demos opt in via the env var.
+        demo_stats = seed_demo and _env_flag("DJANGO_SEED_DEMO_STATS")
+
         self._cleanup_legacy_demo()
 
         teacher_lookup = self._seed_teachers()
-        course_lookup = self._seed_courses(teacher_lookup)
+        course_lookup = self._seed_courses(teacher_lookup, repoint=seed_demo)
         student_lookup = self._seed_students()
         self._seed_users(student_lookup, teacher_lookup)
-        self._seed_grade_distributions(course_lookup)
-        self._seed_reviews(course_lookup)
 
-        requirement_lookup = self._seed_graduation_requirements(course_lookup)
-        self._seed_student_identities(student_lookup, requirement_lookup)
-        self._seed_course_offerings(course_lookup)
-        self._seed_student_enrollments(student_lookup, course_lookup)
-        # After the graduation requirements exist so 課架-linked courses
-        # (the recommendation surfaces) land in the target slice.
-        self._seed_bulk_demo_stats()
-        # Buckets derive from the completed timeline (not hand-written
-        # numbers) so the UC-6 dashboard always agrees with the records.
-        self._sync_credit_buckets(student_lookup)
+        if demo_stats:
+            self._seed_grade_distributions(course_lookup)
+            self._seed_reviews(course_lookup)
+
+        if seed_demo:
+            requirement_lookup = self._seed_graduation_requirements(course_lookup)
+            self._seed_student_identities(student_lookup, requirement_lookup)
+            self._seed_course_offerings(course_lookup)
+            self._seed_student_enrollments(student_lookup, course_lookup)
+            if demo_stats:
+                # After the graduation requirements exist so 課架-linked
+                # courses (the recommendation surfaces) land in the slice.
+                self._seed_bulk_demo_stats()
+            # Buckets derive from the completed timeline (not hand-written
+            # numbers) so the UC-6 dashboard always agrees with the records.
+            self._sync_credit_buckets(student_lookup)
+        else:
+            self.stdout.write(
+                "  demo timeline: skipped (DB already initialised; "
+                "pass --force to re-seed)"
+            )
 
         self.stdout.write(
             self.style.SUCCESS(
@@ -662,7 +704,10 @@ class Command(BaseCommand):
         return lookup
 
     def _seed_courses(
-        self, teacher_lookup: dict[str, TeacherRecord],
+        self,
+        teacher_lookup: dict[str, TeacherRecord],
+        *,
+        repoint: bool = True,
     ) -> dict[str, CourseRecord]:
         """Ensure the real demo courses exist; never overwrite the importer.
 
@@ -672,6 +717,10 @@ class Command(BaseCommand):
         left untouched — except the two ``TEACHER_OWNED_COURSES``, whose
         instructor is deliberately re-pointed at the demo teacher so
         UC-18 is demoable.
+
+        The re-point runs only when ``repoint`` is set (fresh DB or a
+        --force reseed). On a redeploy it is skipped so an instructor a
+        teacher/admin re-assigned through the app is not reverted (F03).
         """
         created_count = 0
         lookup: dict[str, CourseRecord] = {}
@@ -691,15 +740,16 @@ class Command(BaseCommand):
                 created_count += 1
 
         overridden = 0
-        for code, teacher_email in TEACHER_OWNED_COURSES.items():
-            record = lookup.get(code)
-            teacher = teacher_lookup.get(teacher_email)
-            if record is None or teacher is None:
-                continue
-            if record.teacher_id != teacher.pk:
-                record.teacher = teacher
-                record.save(update_fields=["teacher"])
-                overridden += 1
+        if repoint:
+            for code, teacher_email in TEACHER_OWNED_COURSES.items():
+                record = lookup.get(code)
+                teacher = teacher_lookup.get(teacher_email)
+                if record is None or teacher is None:
+                    continue
+                if record.teacher_id != teacher.pk:
+                    record.teacher = teacher
+                    record.save(update_fields=["teacher"])
+                    overridden += 1
         self.stdout.write(
             f"  courses: {created_count} created, "
             f"{len(COURSES) - created_count} already imported, "

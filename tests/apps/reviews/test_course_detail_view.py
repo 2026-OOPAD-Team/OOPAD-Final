@@ -227,3 +227,27 @@ def test_grade_distribution_chart_renders_when_records_exist(client) -> None:
     html = response.content.decode("utf-8")
     assert "尚無成績分佈資料" not in html
     assert 'id="grade-dist-chart"' in html
+
+
+# ---------------------------------------------------------------------------
+# F02 UI honesty: no official-source hint, neutral empty state, disclaimer.
+# ---------------------------------------------------------------------------
+def test_grade_empty_state_has_no_official_source_hint(client) -> None:
+    """The empty-state copy must not imply the numbers come from an
+    official NTNU statistics source."""
+    course, _ = _seed_course_and_student()
+    response = client.get(f"/reviews/{course.code}/")
+    html = response.content.decode("utf-8")
+    assert "NTNU 公開的歷史成績統計" not in html
+    # Neutral replacement copy is present.
+    assert "目前沒有這門課的成績分布資料" in html
+
+
+def test_course_detail_shows_demo_disclaimer(client) -> None:
+    """A low-key disclaimer must state the grade/review figures are
+    demonstration data, deferring to the teacher and 教務處."""
+    course, _ = _seed_course_and_student()
+    response = client.get(f"/reviews/{course.code}/")
+    html = response.content.decode("utf-8")
+    assert "示範資料" in html
+    assert "教務處" in html
