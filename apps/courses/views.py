@@ -7,9 +7,10 @@ import logging
 import os
 from datetime import date
 
+from django.core.cache import cache
 from django.core.paginator import Paginator
 from django.core.serializers.json import DjangoJSONEncoder
-from django.db.models import Avg, Count, Q
+from django.db.models import Avg, Count, Q, Sum
 from django.http import HttpRequest
 
 from apps.core import semester as current_semester
@@ -58,6 +59,24 @@ logger = logging.getLogger(__name__)
 # Default page size for the search result grids. Keeps the rendered HTML
 # under ~200 KB even when the live NTNU catalog of 13k+ rows is loaded.
 SEARCH_PAGE_SIZE = 50
+
+# --- Search-stats cache (review F17) -----------------------------------------
+# ``_annotated_courses_with_stats`` scans CourseRecord, GradeDistributionRecord
+# and ReviewRecord and materializes ~13.5k domain objects on EVERY search /
+# NL-search / batch-add GET. Its output carries no per-user data (the live
+# enrollment count is a global total, not a per-student marker), so it is safe
+# to compute once and share across requests and users. We cache the whole
+# ``(domain_courses, stats)`` blob under a key that folds in a cheap data
+# fingerprint (row counts of the source tables), so any add / remove /
+# hide-unhide / enrollment change flips the key and a stale blob is never
+# served after a mutation that changes the result set. A short TTL backstops
+# in-place edits (capacity / timeslot / rating value) that keep the counts
+# constant — the kind of staleness F17 explicitly tolerates for non-realtime
+# stats. Per-user data (already-enrolled markers, the logged-in student's
+# schedule) is computed OUTSIDE this cache by each view, so nothing
+# personalized ever enters the shared entry.
+SEARCH_STATS_CACHE_TTL = 300  # seconds; 5-minute backstop for in-place edits.
+SEARCH_STATS_CACHE_VERSION = "v1"
 
 # Grid label → ``TimeSlot.period`` integer mapping.
 #
@@ -230,7 +249,100 @@ def course_to_card_dict(
     }
 
 
+def _search_stats_fingerprint() -> str:
+    """Value-sensitive data-version signature for the cached stats blob.
+
+    Folds, for every table
+    :func:`_compute_annotated_courses_with_stats` reads, both the row
+    count AND a ``Sum`` over exactly the columns that feed the output.
+    Row counts catch add / remove / hide-unhide; the sums catch in-place
+    edits that keep the count constant (an admin correcting a course
+    capacity or an A+ rate, a reviewer changing a score), so the cache
+    key flips the moment any observable input changes rather than only
+    when a row appears or disappears. The short TTL is a last-resort
+    backstop for the handful of inputs no cheap aggregate can see
+    (JSON ``timeslots`` edits, a grade row's ``year`` being repointed).
+
+    Four indexed aggregate queries — far cheaper than the full-catalog
+    materialization and the three full-table scans they guard, and the
+    review aggregation uses ``Sum`` (not ``Avg``) so it never collides
+    with the guarded aggregation's ``AVG`` SQL.
+    """
+    # Course adds / removes plus in-place capacity edits (the "12/50"
+    # denominator). timeslots is JSON and can't be summed — TTL-backstopped.
+    course_sig = CourseRecord.objects.aggregate(
+        n=Count("id"), cap=Sum("capacity"),
+    )
+    # Grade adds / removes plus in-place ``a_plus_rate`` corrections (the
+    # only grade column the card / A+ filter / A+ sort read).
+    grade_sig = GradeDistributionRecord.objects.aggregate(
+        n=Count("id"), ap=Sum("a_plus_rate"),
+    )
+    # is_hidden=False mirrors the aggregation's own filter, so hiding a
+    # review moves ``n`` and editing any score moves the matching sum —
+    # both flip the key. One query for the whole review signature.
+    review_sig = ReviewRecord.objects.filter(is_hidden=False).aggregate(
+        n=Count("id"),
+        r=Sum("rating"),
+        t=Sum("teaching_quality"),
+        c=Sum("content_depth"),
+        w=Sum("workload"),
+        g=Sum("grading_sweetness"),
+    )
+    # live_enrolled counts PLANNED + ENROLLED together, so a status move
+    # WITHIN that set leaves every course's count unchanged; only entering
+    # or leaving the set matters, which the count captures.
+    live_enroll_count = StudentCourseEnrollmentRecord.objects.filter(
+        status__in=[
+            StudentCourseEnrollmentRecord.Status.PLANNED,
+            StudentCourseEnrollmentRecord.Status.ENROLLED,
+        ],
+    ).count()
+    parts = (
+        current_semester.CODE,
+        course_sig["n"], course_sig["cap"],
+        grade_sig["n"], grade_sig["ap"],
+        review_sig["n"], review_sig["r"], review_sig["t"],
+        review_sig["c"], review_sig["w"], review_sig["g"],
+        live_enroll_count,
+    )
+    return ":".join(str(p) for p in parts)
+
+
+def _search_stats_cache_key() -> str:
+    """Build the fingerprinted default-cache key for the stats blob."""
+    return (
+        f"courses:annotated_stats:{SEARCH_STATS_CACHE_VERSION}:"
+        f"{_search_stats_fingerprint()}"
+    )
+
+
 def _annotated_courses_with_stats():
+    """Cached wrapper over :func:`_compute_annotated_courses_with_stats`.
+
+    On a cache hit the three full-table scans and the ~13.5k-object
+    domain materialization are skipped entirely; only the four cheap
+    fingerprint aggregates run. On a miss we compute once and store the
+    ``(domain_courses, stats)`` blob under the fingerprinted key with a
+    short TTL. Django's cache pickles on set and unpickles on get, so
+    every caller receives a fresh copy — mutating the returned list or
+    stats dict cannot corrupt the shared entry.
+
+    The blob is global: it holds no per-user markers, so sharing it
+    between anonymous and logged-in requests cannot leak personalized
+    data (each view derives already-enrolled / schedule state
+    separately, off this cache).
+    """
+    key = _search_stats_cache_key()
+    cached = cache.get(key)
+    if cached is not None:
+        return cached
+    result = _compute_annotated_courses_with_stats()
+    cache.set(key, result, SEARCH_STATS_CACHE_TTL)
+    return result
+
+
+def _compute_annotated_courses_with_stats():
     """Return all CourseRecords with per-course display / filter stats.
 
     Builds a per-code stats dict alongside the domain course list so cards
