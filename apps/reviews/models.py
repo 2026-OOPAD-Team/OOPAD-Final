@@ -32,9 +32,49 @@ class ReviewRecord(models.Model):
     # UC-13: six labelled prose sections (content / teaching / material /
     # homework / grade / verdict). Empty dict for plain UC-11 numeric reviews.
     sections = models.JSONField(default=dict, blank=True)
+    # B3 content governance: an admin sets this True to take a review down.
+    # Hidden reviews are excluded from every user-facing surface (feed,
+    # course detail, home snapshot) and from every rating / A+ aggregate.
+    # The row is kept (not deleted) so a moderation decision is reversible.
+    is_hidden = models.BooleanField(default=False)
 
     def __str__(self) -> str:
         return f"{self.course.code} {self.rating}/5"
+
+
+class ReviewReport(models.Model):
+    """B3 abuse report — a student flags a review for admin moderation.
+
+    One row per (review, reporter): the unique constraint makes repeat
+    reports idempotent so a student clicking 檢舉 twice never errors and
+    never inflates the count. Reports are advisory only; taking a review
+    down is a manual admin decision (ReviewRecord.is_hidden), never an
+    automatic threshold.
+    """
+
+    review = models.ForeignKey(
+        ReviewRecord,
+        on_delete=models.CASCADE,
+        related_name="reports",
+    )
+    reporter = models.ForeignKey(
+        StudentRecord,
+        on_delete=models.CASCADE,
+        related_name="review_reports",
+    )
+    reason = models.CharField(max_length=255, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["review", "reporter"],
+                name="uniq_review_reporter",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"report#{self.pk} on review#{self.review_id}"
 
 class GradeDistributionRecord(models.Model):
     course = models.ForeignKey(

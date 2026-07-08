@@ -2169,7 +2169,7 @@ class EmptySlotsView(MobileAwareView):
             row["course__code"]: row["avg"]
             for row in (
                 ReviewRecord.objects
-                .filter(course__code__in=candidate_codes)
+                .filter(course__code__in=candidate_codes, is_hidden=False)
                 .values("course__code")
                 .annotate(avg=Avg("rating", filter=Q(rating__gt=0)))
             )
