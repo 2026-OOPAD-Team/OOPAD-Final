@@ -33,6 +33,7 @@ from pathlib import Path
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 from django.db import transaction
 
+from apps.graduation.models import GraduationRequirementRecord
 from apps.graduation.services import import_structure_entry
 from tools.scrapers.course_structure import (
     CourseStructureScraper,
@@ -66,6 +67,14 @@ class Command(BaseCommand):
                             help="seconds between requests in --scrape-all")
         parser.add_argument("--common-prefix", default="01UG",
                             help="code prefix tracking 校共同必修 (default 01UG)")
+        parser.add_argument("--force", action="store_true",
+                            help=(
+                                "Re-import structures whose requirement "
+                                "already exists. Without this, existing "
+                                "requirements are left untouched so a "
+                                "redeploy never reverts manual grad-rule "
+                                "edits (F03)."
+                            ))
 
     def handle(self, *args: object, **options: object) -> None:
         if options["scrape_all"]:
@@ -114,13 +123,28 @@ class Command(BaseCommand):
         if not json_path.exists():
             raise CommandError(f"JSON dump not found: {json_path}")
         entries = json.loads(json_path.read_text(encoding="utf-8"))
+        force: bool = bool(options.get("force"))
 
         imported = 0
         skipped: list[tuple[str, str]] = []
+        skipped_existing = 0
         total_linked = 0
         total_missing: set[str] = set()
         for entry in entries:
             label = f"{entry['dept_code']}-{entry['sst']}-{entry['year']}"
+            # Deploy safety (F03): skip entries whose requirement already
+            # exists so a redeploy never overwrites manual grad-rule edits.
+            # A first deploy (empty table) still imports everything; the
+            # requirement code mirrors import_structure_entry's format.
+            code = label
+            cssgno = entry.get("cssgno", "")
+            if cssgno:
+                code = f"{code}-{cssgno[:8]}"
+            if not force and GraduationRequirementRecord.objects.filter(
+                code=code,
+            ).exists():
+                skipped_existing += 1
+                continue
             try:
                 with transaction.atomic():
                     summary = import_structure_entry(
@@ -141,6 +165,11 @@ class Command(BaseCommand):
             f"imported {imported}/{len(entries)} structures "
             f"({total_linked} course links)"
         ))
+        if skipped_existing:
+            self.stdout.write(
+                f"  skipped {skipped_existing} structures already present "
+                f"(pass --force to re-import)"
+            )
         if skipped:
             self.stdout.write(self.style.WARNING(
                 f"  skipped {len(skipped)} structures with atypical layouts:"

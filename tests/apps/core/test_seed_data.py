@@ -42,9 +42,12 @@ def test_seed_data_populates_db() -> None:
     assert not CourseRecord.objects.filter(code__startswith="GETW").exists()
 
 
-def test_bulk_demo_stats_cover_every_seed_course() -> None:
+def test_bulk_demo_stats_cover_every_seed_course(monkeypatch) -> None:
     """Demo enrichment: every curated seed course carries a grade row
-    and at least two reviews so rating sorts / A+ filters demo well."""
+    and at least two reviews so rating sorts / A+ filters demo well.
+
+    Synthetic stats are gated (F02) — opt in via the env flag."""
+    monkeypatch.setenv("DJANGO_SEED_DEMO_STATS", "1")
     from apps.core.management.commands.seed_data import COURSES
     from apps.reviews.models import GradeDistributionRecord, ReviewRecord
 
@@ -58,9 +61,12 @@ def test_bulk_demo_stats_cover_every_seed_course() -> None:
         ).count() >= 2, f"{data['code']} missing bulk reviews"
 
 
-def test_bulk_grade_rows_use_fraction_scale_and_keep_curated_values() -> None:
+def test_bulk_grade_rows_use_fraction_scale_and_keep_curated_values(
+    monkeypatch,
+) -> None:
     """Bulk rows must store 0-1 fractions on semester-string years like
     every other writer, and must never clobber a curated row."""
+    monkeypatch.setenv("DJANGO_SEED_DEMO_STATS", "1")
     from apps.core.management.commands.seed_data import GRADE_DISTRIBUTIONS
     from apps.reviews.models import GradeDistributionRecord
 
@@ -80,9 +86,10 @@ def test_bulk_grade_rows_use_fraction_scale_and_keep_curated_values() -> None:
     assert curated.a_plus_rate == 0.18
 
 
-def test_bulk_pass_heals_mis_scaled_rows() -> None:
+def test_bulk_pass_heals_mis_scaled_rows(monkeypatch) -> None:
     """The first bulk deploy wrote 0-100 ints under a bare "113" year;
     re-seeding must remove them."""
+    monkeypatch.setenv("DJANGO_SEED_DEMO_STATS", "1")
     from apps.reviews.models import GradeDistributionRecord
 
     call_command("seed_data", stdout=io.StringIO())
@@ -91,18 +98,20 @@ def test_bulk_pass_heals_mis_scaled_rows() -> None:
         course=course, year="113",
         a_plus_rate=35, a_rate=25, b_rate=20, c_or_lower_rate=20,
     )
-    call_command("seed_data", stdout=io.StringIO())
+    call_command("seed_data", "--force", stdout=io.StringIO())
     assert not GradeDistributionRecord.objects.filter(year="113").exists()
 
 
-def test_bulk_demo_stats_are_idempotent() -> None:
+def test_bulk_demo_stats_are_idempotent(monkeypatch) -> None:
     """Re-seeding must not duplicate the generated rows — values derive
-    from the course-code hash and upsert on natural keys."""
+    from the course-code hash and upsert on natural keys. Use --force so
+    the (gated) generation actually re-runs on the second pass."""
+    monkeypatch.setenv("DJANGO_SEED_DEMO_STATS", "1")
     from apps.reviews.models import GradeDistributionRecord, ReviewRecord
 
     call_command("seed_data", stdout=io.StringIO())
     first = (ReviewRecord.objects.count(), GradeDistributionRecord.objects.count())
-    call_command("seed_data", stdout=io.StringIO())
+    call_command("seed_data", "--force", stdout=io.StringIO())
     assert first == (
         ReviewRecord.objects.count(),
         GradeDistributionRecord.objects.count(),

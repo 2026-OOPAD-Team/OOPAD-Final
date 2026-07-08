@@ -63,8 +63,34 @@ class Command(BaseCommand):
                 "Defaults to the bundled apps/core/fixtures/ntnu_catalog.json.gz."
             ),
         )
+        parser.add_argument(
+            "--force",
+            action="store_true",
+            help=(
+                "Reload the fixture even when the catalog is already "
+                "populated. Without this, a non-empty CourseRecord table "
+                "is left untouched so a redeploy never reverts edits made "
+                "through the app (teacher timeslots/capacity/name/etc.)."
+            ),
+        )
 
     def handle(self, *args, **options) -> None:
+        # Deploy safety (F03): the Railway preDeployCommand runs this on
+        # every push. loaddata upserts by primary key, so re-running it
+        # would revert any CourseRecord a teacher edited back to the
+        # bundled snapshot. Skip when the catalog already exists; only an
+        # explicit --force reloads. A first deploy has an empty table and
+        # still initialises fully.
+        from apps.core.models import CourseRecord
+
+        if not options.get("force") and CourseRecord.objects.exists():
+            self.stdout.write(
+                "Catalog already populated "
+                f"({CourseRecord.objects.count()} courses); skipping fixture "
+                "load. Pass --force to reload from the bundled snapshot."
+            )
+            return
+
         src = Path(options["fixture"])
         if not src.exists():
             self.stderr.write(self.style.ERROR(
