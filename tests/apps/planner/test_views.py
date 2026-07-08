@@ -620,3 +620,141 @@ def test_simulate_view_includes_credits_per_row(client) -> None:
     # _seed_student_with_courses creates 2110 + 2120 each at 3 credits.
     assert credits_by_code["CSIE2110"] == 3
     assert credits_by_code["CSIE2120"] == 3
+
+
+# ---------------------------------------------------------------------------
+# F07-2 — simulated probability must not self-feed from the viewer's own
+# enrollment / direct 選課 action
+# ---------------------------------------------------------------------------
+
+
+def test_simulate_probability_unaffected_by_own_direct_enroll(client) -> None:
+    """F07-2: a student directly 選課-ing a course must not change the
+    simulated 中籤率 shown for that course. The applicant denominator is the
+    other students' PLANNED demand, never the viewer's own row."""
+    from django.contrib.auth.models import User
+
+    from apps.core import semester as current_semester
+
+    teacher = TeacherRecord.objects.create(
+        name="林教授", email="sim@ntnu.edu.tw", department="CSIE", title="教授",
+    )
+    course = CourseRecord.objects.create(
+        code="CSIE5000", name="熱門課", credits=3, teacher=teacher,
+        category="elective", timeslots=[{"day": 3, "period": 5}], capacity=1,
+    )
+    # Three OTHER students plan the course → a stable demand of 3.
+    for i in range(3):
+        peer = StudentRecord.objects.create(
+            student_id=f"peer{i}", name="別人", department="CSIE", grade=2,
+        )
+        StudentCourseEnrollmentRecord.objects.create(
+            student=peer, course=course, semester=current_semester.CODE,
+            status=StudentCourseEnrollmentRecord.Status.PLANNED,
+        )
+    # The acting student (logged in) has no row for the course yet.
+    student = StudentRecord.objects.create(
+        student_id="me001", name="我", department="CSIE", grade=2,
+    )
+    user = User.objects.create_user(username="me001", password="x")
+    client.force_login(user)
+
+    before = client.get("/planner/simulate/?course=CSIE5000")
+    row_before = before.context["report_rows"][0]
+    # Denominator reflects the 3 other competitors, not the viewer.
+    assert row_before["sample_size"] == 3
+    prob_before = row_before["probability"]
+
+    # The student directly 選課 — writes an ENROLLED current-term row.
+    StudentCourseEnrollmentRecord.objects.create(
+        student=student, course=course, semester=current_semester.CODE,
+        status=StudentCourseEnrollmentRecord.Status.ENROLLED,
+    )
+    after = client.get("/planner/simulate/?course=CSIE5000")
+    row_after = after.context["report_rows"][0]
+
+    # The viewer's own ENROLLED row neither inflates the denominator nor
+    # changes the probability shown for that course.
+    assert row_after["sample_size"] == 3
+    assert row_after["probability"] == prob_before
+
+
+def test_enrollment_simulator_counts_planned_excluding_self(client) -> None:
+    """F07-2 at the services layer: applicant demand is PLANNED rows only
+    (ENROLLED = 已選上, never an applicant) and excludes the requesting
+    student's own rows, so neither a direct 選課 nor the viewer's own plan
+    inflates the denominator."""
+    from apps.core import semester as current_semester
+    from apps.planner.services import enrollment_simulator
+
+    teacher = TeacherRecord.objects.create(
+        name="林教授", email="sim2@ntnu.edu.tw", department="CSIE", title="教授",
+    )
+    course = CourseRecord.objects.create(
+        code="CSIE5100", name="人氣課", credits=3, teacher=teacher,
+        category="elective", timeslots=[{"day": 3, "period": 5}], capacity=50,
+    )
+    applicant = StudentRecord.objects.create(
+        student_id="appl1", name="申請人", department="CSIE", grade=2,
+    )
+    StudentCourseEnrollmentRecord.objects.create(
+        student=applicant, course=course, semester=current_semester.CODE,
+        status=StudentCourseEnrollmentRecord.Status.PLANNED,
+    )
+    got_in = StudentRecord.objects.create(
+        student_id="got1", name="已選上", department="CSIE", grade=2,
+    )
+    StudentCourseEnrollmentRecord.objects.create(
+        student=got_in, course=course, semester=current_semester.CODE,
+        status=StudentCourseEnrollmentRecord.Status.ENROLLED,
+    )
+    viewer = StudentRecord.objects.create(
+        student_id="view1", name="使用者", department="CSIE", grade=2,
+    )
+    StudentCourseEnrollmentRecord.objects.create(
+        student=viewer, course=course, semester=current_semester.CODE,
+        status=StudentCourseEnrollmentRecord.Status.PLANNED,
+    )
+
+    simulator = enrollment_simulator(
+        course_codes=["CSIE5100"], exclude_student=viewer,
+    )
+    reports = simulator.simulate(["CSIE5100"])
+    # Only the OTHER PLANNED applicant counts: the ENROLLED row is 已選上
+    # (not an applicant) and the viewer's own PLANNED row is excluded.
+    assert reports[0].sample_size == 1
+
+
+@pytest.mark.django_db
+def test_enrollment_simulator_ignores_other_semester_planned(client) -> None:
+    """F07-2 boundary: only the current term's PLANNED pool competes for
+    this term's seats; a stale PLANNED row from a past semester must not
+    inflate the applicant demand."""
+    from apps.core import semester as current_semester
+    from apps.planner.services import enrollment_simulator
+
+    teacher = TeacherRecord.objects.create(
+        name="陳教授", email="sim3@ntnu.edu.tw", department="CSIE", title="教授",
+    )
+    course = CourseRecord.objects.create(
+        code="CSIE5200", name="跨期課", credits=3, teacher=teacher,
+        category="elective", timeslots=[{"day": 4, "period": 2}], capacity=50,
+    )
+    current_applicant = StudentRecord.objects.create(
+        student_id="cur1", name="當期申請", department="CSIE", grade=2,
+    )
+    StudentCourseEnrollmentRecord.objects.create(
+        student=current_applicant, course=course, semester=current_semester.CODE,
+        status=StudentCourseEnrollmentRecord.Status.PLANNED,
+    )
+    past_applicant = StudentRecord.objects.create(
+        student_id="past1", name="舊學期申請", department="CSIE", grade=4,
+    )
+    StudentCourseEnrollmentRecord.objects.create(
+        student=past_applicant, course=course, semester="112-1",
+        status=StudentCourseEnrollmentRecord.Status.PLANNED,
+    )
+
+    reports = enrollment_simulator(course_codes=["CSIE5200"]).simulate(["CSIE5200"])
+    # Only the current-term PLANNED row counts; the 112-1 row is ignored.
+    assert reports[0].sample_size == 1
