@@ -74,3 +74,59 @@ STATIC_URL = "static/"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+# --- logging (observability, review F19) -------------------------------------
+# Prod runs DEBUG=False, where Django's default console handler is gated
+# behind ``require_debug_true`` and ``mail_admins`` no-ops without ADMINS —
+# so uncaught-exception tracebacks never reached the Railway logs and 500s
+# were undiagnosable. This config sends everything to a plain stdout console
+# handler with NO debug filter, which gunicorn (--access-logfile -) and
+# Railway then collect. Level is env-tunable via DJANGO_LOG_LEVEL (default
+# INFO); the loggers below deliberately keep the default propagate=True so
+# their records reach the root console handler (and pytest's caplog).
+DJANGO_LOG_LEVEL = os.environ.get("DJANGO_LOG_LEVEL", "INFO").upper()
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "console": {
+            "format": "{levelname} {asctime} {name} {message}",
+            "style": "{",
+        },
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "stream": "ext://sys.stdout",
+            "formatter": "console",
+        },
+    },
+    "root": {
+        "handlers": ["console"],
+        "level": DJANGO_LOG_LEVEL,
+    },
+    "loggers": {
+        # Strip Django's DEFAULT_LOGGING ``django`` logger of its own handlers
+        # (a require_debug_true console + mail_admins) so records flow only to
+        # the root console handler above — otherwise DEBUG=True emits every
+        # django.request record twice (once here, once at root). propagate
+        # stays True so the records still reach root.
+        "django": {
+            "handlers": [],
+            "level": DJANGO_LOG_LEVEL,
+            "propagate": True,
+        },
+        # Uncaught view exceptions (the 500 tracebacks) land here at ERROR.
+        "django.request": {
+            "level": "ERROR",
+        },
+        # First-party application loggers.
+        "apps": {
+            "level": DJANGO_LOG_LEVEL,
+        },
+        "domain": {
+            "level": DJANGO_LOG_LEVEL,
+        },
+    },
+}

@@ -13,6 +13,7 @@ Three layered improvements over the literal-substring pipeline:
 from __future__ import annotations
 
 import json
+import logging
 
 import pytest
 from django.urls import reverse
@@ -210,3 +211,44 @@ def test_rerank_failure_keeps_bm25_order(client, catalog, monkeypatch):
     assert response.context["nl_reranked"] is False
     codes = [c.code for c in response.context["results"]]
     assert codes[0] == "ZSEC02"
+
+
+def test_rerank_failure_is_logged(client, catalog, monkeypatch, caplog):
+    # F19: the fallback must stay (nl_reranked False) but the swallowed
+    # exception must no longer be silent — it needs a WARNING with the
+    # traceback so a broken reranker is diagnosable in prod logs.
+    def boom(prompt):
+        raise RuntimeError("api down")
+
+    monkeypatch.setattr("apps.courses.views._anthropic_rerank_call", boom)
+    with caplog.at_level(logging.WARNING, logger="apps.courses.views"):
+        response = _search(
+            client, monkeypatch, "資訊安全的課",
+            _llm_response(keywords=[["資訊安全"]]),
+            force_llm="1",
+        )
+    assert response.context["nl_reranked"] is False  # fallback preserved
+    hits = [r for r in caplog.records if r.levelno >= logging.WARNING
+            and "rerank" in r.getMessage().lower()]
+    assert hits, "rerank failure should log a WARNING"
+    assert hits[0].exc_info is not None  # traceback attached
+
+
+def test_nl_parse_failure_is_logged(client, catalog, monkeypatch, caplog):
+    # F19: a dispatcher parse blow-up used to fall back to an empty
+    # ParsedQuery silently; the endpoint must stay alive AND log it.
+    class BoomDispatcher:
+        llm_parser = None  # read by the view when classifying the parse source
+
+        def parse(self, query):
+            raise RuntimeError("parser exploded")
+
+    monkeypatch.setattr(
+        "apps.courses.views._build_dispatcher", lambda **kw: BoomDispatcher(),
+    )
+    with caplog.at_level(logging.WARNING, logger="apps.courses.views"):
+        response = client.get(reverse("courses:search-nl"), {"q": "資訊安全"})
+    assert response.status_code == 200  # endpoint stays alive
+    hits = [r for r in caplog.records if r.levelno >= logging.WARNING
+            and "parse" in r.getMessage().lower()]
+    assert hits, "NL parse failure should log a WARNING"
