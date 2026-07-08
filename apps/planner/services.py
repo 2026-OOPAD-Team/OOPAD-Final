@@ -86,6 +86,35 @@ def _student_with_enrollments(student_record: StudentRecord) -> Student:
     )
 
 
+def candidate_pool_count(student_record: StudentRecord) -> int:
+    """Number of distinct courses in the student's real candidate pool.
+
+    F07-1: the candidate pool is the ``CandidatePoolRecord`` JSON list
+    written by the 加入候選 endpoints, NOT the PLANNED enrollment rows.
+    Counting PLANNED enrollments (the home page's previous behaviour)
+    mislabeled the pool: a student with real candidates but no PLANNED row
+    saw 「候選池為空」, and PLANNED rows created elsewhere inflated the
+    number. Counts distinct course codes so 「N 門課」 reads as courses.
+    """
+    from apps.planner.models import CandidatePoolRecord
+
+    if not student_record.pk:
+        return 0
+    record = (
+        CandidatePoolRecord.objects.filter(student=student_record).first()
+    )
+    if record is None:
+        return 0
+    codes: set[str] = set()
+    for entry in record.entries if isinstance(record.entries, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        code = str(entry.get("code") or "").strip()
+        if code:
+            codes.add(code)
+    return len(codes)
+
+
 def build_future_planner_for_student(student_record: StudentRecord) -> FuturePlanner:
     """Initialize a FuturePlanner for UC-9 four-year planning."""
     student = _student_with_enrollments(student_record)
@@ -184,39 +213,65 @@ def slot_recommender_for_student(student: Student) -> SlotRecommender:
     return SlotRecommender(course_catalog=list_all_courses())
 
 
-def enrollment_simulator(course_codes: list[str] | None = None) -> EnrollmentSimulator:
-    """Construct an EnrollmentSimulator over historical course offerings.
+def enrollment_simulator(
+    course_codes: list[str] | None = None,
+    *,
+    exclude_student: StudentRecord | None = None,
+) -> EnrollmentSimulator:
+    """Construct an EnrollmentSimulator over current lottery demand.
 
     Until the team has real enrollment lottery data, this seeds the simulator
-    from CourseRecord.capacity vs current PLANNED + ENROLLED counts as a
-    rough approximation of historical demand. Replace with a real history
-    table when one becomes available.
+    from CourseRecord.capacity vs the number of PLANNED enrollment rows as a
+    rough approximation of demand. It is an honest stopgap, not a precise
+    forecast — replace with a real history table when one becomes available.
+
+    F07-2 (self-feedback removal). Two rules keep a student's own actions
+    from moving the odds they see:
+
+    - The applicant denominator counts PLANNED rows ONLY, never ENROLLED.
+      An ENROLLED row is 已選上 (already holds a seat), so counting it as an
+      applicant is the self-reinforcing loop F07 flags: every 直接選課 (which
+      writes ENROLLED) would inflate the very denominator that drives
+      everyone's probability. With PLANNED-only demand, a direct 選課 does
+      not change the probability shown for that course. The same row is
+      therefore never both 已選上 and part of the 抽籤分母.
+    - ``exclude_student`` drops that student's own PLANNED rows from the
+      count, so the estimate reflects the OTHER competitors rather than the
+      viewer's own picks; a student's own planning never changes the odds
+      they see.
 
     Args:
         course_codes: Optional whitelist. When supplied the simulator is
             seeded only with rows for those codes — useful for UC-14
-            which simulates a tight set of courses (PLANNED + ENROLLED)
-            rather than the full 13K-row catalog. Pre-fix the page took
-            ~22 s because it counted applicants per course in a Python
-            loop (1 query per CourseRecord, ~13K queries).
+            which simulates a tight set of courses rather than the full
+            13K-row catalog. Pre-fix the page took ~22 s because it counted
+            applicants per course in a Python loop (1 query per
+            CourseRecord, ~13K queries).
+        exclude_student: When given, that student's own PLANNED rows are
+            excluded from the applicant count (self-feedback removal).
 
-    Performance: the per-course applicant count is now annotated in a
-    single aggregate query via ``Count(..., filter=...)``. Combined with
-    the optional whitelist the page now responds in well under 5 s.
+    Performance: the per-course applicant count is annotated in a single
+    aggregate query via ``Count(..., filter=...)``. Combined with the
+    optional whitelist the page responds in well under 5 s.
     """
     from django.db.models import Count, Q
+
+    from apps.core import semester as current_semester
+
+    # Only the current term's lottery pool competes for this term's seats;
+    # a stale PLANNED row from a past semester must not inflate the demand.
+    applicant_filter = Q(
+        enrollments__status=StudentCourseEnrollmentRecord.Status.PLANNED,
+        enrollments__semester=current_semester.CODE,
+    )
+    if exclude_student is not None and exclude_student.pk:
+        applicant_filter &= ~Q(enrollments__student=exclude_student)
 
     qs = CourseRecord.objects.all()
     if course_codes is not None:
         qs = qs.filter(code__in=course_codes)
     qs = qs.annotate(
-        applicants=Count(
-            "enrollments",
-            filter=Q(enrollments__status__in=[
-                StudentCourseEnrollmentRecord.Status.PLANNED,
-                StudentCourseEnrollmentRecord.Status.ENROLLED,
-            ]),
-        ),
+        applicants=Count("enrollments", filter=applicant_filter),
     ).values("code", "capacity", "applicants")
 
     historical: dict[str, dict[str, int]] = {}

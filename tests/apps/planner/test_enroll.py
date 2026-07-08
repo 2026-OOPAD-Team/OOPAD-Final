@@ -113,6 +113,31 @@ def test_enroll_is_idempotent_for_active_courses(client):
     assert StudentCourseEnrollmentRecord.objects.count() == 1
 
 
+def test_enroll_upgrades_existing_current_term_planned_to_enrolled(client):
+    """F07-3: 直接選課 on a course the student already has PLANNED for the
+    current term upgrades that row to ENROLLED (planned→enrolled), rather
+    than returning success while leaving the row PLANNED."""
+    course = _course(_teacher(), "CSU0018", "演算法", [{"day": 1, "period": 3}])
+    student = _student_logged_in(client)
+    planned = StudentCourseEnrollmentRecord.objects.create(
+        student=student, course=course, semester=current_semester.CODE,
+        status=StudentCourseEnrollmentRecord.Status.PLANNED,
+    )
+    response = _post_json(client, "CSU0018")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["ok"] is True
+    # A real transition happened — not the idempotent already_enrolled no-op.
+    assert "already_enrolled" not in body
+
+    planned.refresh_from_db()
+    assert planned.status == StudentCourseEnrollmentRecord.Status.ENROLLED
+    # Upgraded in place — still exactly one row for this (student, course).
+    assert StudentCourseEnrollmentRecord.objects.filter(
+        student=student, course=course,
+    ).count() == 1
+
+
 def test_enroll_rejects_timeslot_conflict(client):
     teacher = _teacher()
     occupied = _course(teacher, "CSU0013", "資料結構", [{"day": 2, "period": 3}])

@@ -194,6 +194,56 @@ def test_home_page_renders_candidate_banner(client) -> None:
 
 
 # ---------------------------------------------------------------------------
+# F07-1 — home 候選池 stat reads the real CandidatePoolRecord
+# ---------------------------------------------------------------------------
+
+
+def test_home_candidate_pool_counts_real_pool_not_planned_rows(client) -> None:
+    """F07-1: the home 候選池 stat must read the real CandidatePoolRecord,
+    not the PLANNED enrollment rows. A student who has candidates saved but
+    zero PLANNED enrollment rows must not see an empty pool."""
+    from apps.planner.models import CandidatePoolRecord
+
+    # Seeds a student with ONE ENROLLED course and NO PLANNED rows.
+    student = _seed_student_with_one_course()
+    CandidatePoolRecord.objects.create(
+        student=student,
+        entries=[
+            {"bucket": "g1", "code": "CSIE2110"},
+            {"bucket": "g1", "code": "CSU3300"},
+        ],
+    )
+    response = client.get("/")
+    payload = json.loads(response.context["home_payload_json"])
+
+    # Two distinct candidates in the pool → stat is 2, despite zero PLANNED
+    # enrollment rows (the old code counted PLANNED and showed 0).
+    assert payload["stats"]["candidate_pool"] == 2
+    # The to-do list surfaces the non-empty pool.
+    todo_labels = [t["label"] for t in payload["todos"]]
+    assert any("候選池中還有 2 門課" in label for label in todo_labels)
+
+
+def test_home_candidate_pool_zero_when_no_pool_record(client) -> None:
+    """A student with no CandidatePoolRecord reports an empty pool even when
+    PLANNED enrollment rows exist (PLANNED is not the candidate pool)."""
+    student = _seed_student_with_one_course()
+    course = CourseRecord.objects.get(code="CSIE2110")
+    # A PLANNED row must NOT count toward the candidate-pool stat any more.
+    other = CourseRecord.objects.create(
+        code="CSU9001", name="計畫課", credits=3, teacher=course.teacher,
+        category="elective", timeslots=[{"day": 5, "period": 6}], capacity=40,
+    )
+    StudentCourseEnrollmentRecord.objects.create(
+        student=student, course=other, semester="2026-1",
+        status=StudentCourseEnrollmentRecord.Status.PLANNED,
+    )
+    response = client.get("/")
+    payload = json.loads(response.context["home_payload_json"])
+    assert payload["stats"]["candidate_pool"] == 0
+
+
+# ---------------------------------------------------------------------------
 # Key-date sidebar (Bug 1) — 114-2 calendar + all-past empty state
 # ---------------------------------------------------------------------------
 

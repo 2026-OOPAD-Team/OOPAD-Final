@@ -27,6 +27,7 @@ from apps.courses.services import llm_throttle
 from apps.planner.models import TimetableVersionRecord
 from apps.planner.services import (
     _student_with_enrollments,
+    candidate_pool_count,
     empty_slots_for_student,
     slot_recommender_for_student,
 )
@@ -563,15 +564,12 @@ def _build_home_payload(
     enrolled = student.enrolled_courses
     current_credits = sum(course.credits for course in enrolled)
 
-    enrollment_rows = list(
-        StudentCourseEnrollmentRecord.objects
-        .filter(student=student_record)
-        .values_list("status", flat=True)
-    )
-    candidate_pool = sum(
-        1 for status in enrollment_rows
-        if status == StudentCourseEnrollmentRecord.Status.PLANNED
-    )
+    # F07-1: the candidate pool is the CandidatePoolRecord written by the
+    # 加入候選 endpoints, NOT the PLANNED enrollment rows. Counting PLANNED
+    # rows mislabeled the pool — a student with real candidates but no
+    # PLANNED row saw 「候選池為空」, and PLANNED rows created elsewhere
+    # inflated the number. Read the real pool instead.
+    candidate_pool = candidate_pool_count(student_record)
 
     # Graduation progress — sum of bucket credits the student has
     # actually completed via the existing helper, falls back to 0 on

@@ -1552,7 +1552,26 @@ class EnrollView(View):
             .filter(student=student_record, status__in=active_statuses)
             .select_related("course")
         )
-        if any(e.course.code == record.code for e in active):
+        # F07-3 planned→enrolled transition. A matching row that is a
+        # CURRENT-TERM PLANNED pick (候選/計畫) is UPGRADED to ENROLLED
+        # (已選上) further down — the same lifecycle the model docstring
+        # promises but the view never performed. Any OTHER already-active
+        # match (already ENROLLED this term, or an active row in a different
+        # term) stays an idempotent no-op success, preserving the prior
+        # contract. The upgrade still clears the conflict + F16 eligibility
+        # gates below, because turning a plan into this term's real
+        # enrollment must pass the same checks a fresh 選課 does — otherwise
+        # a planned-but-unofferable course would slip past the F16 gates.
+        matching = [e for e in active if e.course.code == record.code]
+        current_planned = next(
+            (
+                e for e in matching
+                if e.semester == current_semester.CODE
+                and e.status == StudentCourseEnrollmentRecord.Status.PLANNED
+            ),
+            None,
+        )
+        if matching and current_planned is None:
             # Idempotent: re-enrolling something already on the schedule
             # is a no-op success, not an error.
             if wants_json:
@@ -1569,6 +1588,10 @@ class EnrollView(View):
         # the place to resolve that.
         occupied: dict[tuple, str] = {}
         for e in active:
+            # Skip the same course when upgrading a PLANNED row (F07-3), so
+            # the course can never be reported as clashing with itself.
+            if e.course.code == record.code:
+                continue
             for slot in (e.course.timeslots or []):
                 occupied[(slot.get("day"), slot.get("period"))] = e.course.name
         for slot in (record.timeslots or []):
@@ -2300,8 +2323,12 @@ class SimulateView(MobileAwareView):
         # courses. The previous unscoped build counted applicants for
         # every CourseRecord (~13K on production) via an N+1 loop and
         # took 22 s. The whitelist keeps the work proportional to the
-        # tens of courses actually being simulated.
-        simulator = enrollment_simulator(course_codes=target_codes)
+        # tens of courses actually being simulated. ``exclude_student``
+        # keeps the viewer's own PLANNED/選課 rows out of the applicant
+        # count so their own picks don't move the odds shown (F07-2).
+        simulator = enrollment_simulator(
+            course_codes=target_codes, exclude_student=student_record,
+        )
 
         # 身分優先序 — resolve the courses required by the student's
         # identities so the simulator can boost their admission chance
