@@ -464,10 +464,6 @@ NTNU_114_2_KEY_DATES: tuple[dict, ...] = (
 # rows downstream read from this name; the value lives in
 # ``apps.core.semester`` so the term rollover is a one-line edit.
 CURRENT_SEMESTER_LABEL = current_semester.LABEL
-# NTNU CSIE undergraduate minimum credit threshold for graduation.
-# Used by the dashboard progress bar; can be overridden per-identity
-# via the graduation module once that's hooked up here.
-GRADUATION_CREDIT_TARGET = 128
 
 
 def _build_key_dates(today: date) -> list[dict]:
@@ -543,7 +539,7 @@ def _build_home_payload(
             "student": None,
             "stats": {
                 "credits_done": 0,
-                "credits_target": GRADUATION_CREDIT_TARGET,
+                "credits_target": 0,
                 "credits_target_percent": 0,
                 "current_credits": 0,
                 "course_count": 0,
@@ -571,17 +567,18 @@ def _build_home_payload(
     # inflated the number. Read the real pool instead.
     candidate_pool = candidate_pool_count(student_record)
 
-    # Graduation progress — sum of bucket credits the student has
-    # actually completed via the existing helper, falls back to 0 on
-    # any failure so the page still renders if the graduation app
-    # hasn't been seeded.
+    # Graduation progress — the F31 canonical 已修/應修總學分 pair, shared
+    # with the UC-6 dashboard, UC-7 feasibility and UC-9 planner so the same
+    # student never reads four different totals. 應修 is the identity's
+    # graduation minimum, never a hardcoded 128; a student with no identity
+    # gets 0 (rendered as 未設定). Falls back to 0 on any failure so the page
+    # still renders if the graduation app hasn't been seeded.
     try:
-        from apps.graduation.services import load_student_taken_credits
+        from apps.graduation.services import student_credit_totals
 
-        credits_done = sum(load_student_taken_credits(student_record).values())
+        credits_done, credits_target = student_credit_totals(student_record)
     except Exception:  # noqa: BLE001 — defensive on the dashboard
-        credits_done = 0
-    credits_target = GRADUATION_CREDIT_TARGET
+        credits_done, credits_target = 0, 0
     credits_target_percent = (
         int(min(100, round(credits_done / credits_target * 100)))
         if credits_target else 0

@@ -85,17 +85,20 @@ class SimpleGraduationTracker(GraduationTracker):
     need to load the whole catalog. UC-3/4/9 callers should pass it so
     "would taking this version graduate me?" gets a real answer.
 
-    ``bucket_overrides`` maps a course code to the bucket prefix it
+    ``bucket_overrides`` maps a course code to the bucket prefixes it
     should accrue into, taking precedence over longest-prefix matching.
     Callers build it from real 課程架構 course links so, e.g., a CSU-coded
     elective listed under the 系選修 rule lands in the CSC bucket instead
-    of being miscounted as 系必修.
+    of being miscounted as 系必修. The value is a tuple because a course
+    designated by several identities accrues into each of their buckets
+    (per-identity attribution); an empty / missing entry falls back to
+    longest-prefix matching.
     """
 
     identities: tuple[IdentityProfile, ...]
     taken_credits: dict[str, int]
     course_lookup: dict[str, BaseCourse] = field(default_factory=dict)
-    bucket_overrides: dict[str, str] = field(default_factory=dict)
+    bucket_overrides: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
     def evaluate(self, version: TimetableVersion) -> DeficitReport:
         combined_credits = self._merge_credits(
@@ -127,12 +130,12 @@ class SimpleGraduationTracker(GraduationTracker):
             course = self.course_lookup.get(code)
             if course is None:
                 continue
-            bucket = self.bucket_overrides.get(code) or _find_bucket_prefix(
-                code, rule_prefixes,
-            )
-            if bucket is None:
-                continue
-            accumulated[bucket] = accumulated.get(bucket, 0) + course.get_credits()
+            buckets = self.bucket_overrides.get(code)
+            if not buckets:
+                fallback = _find_bucket_prefix(code, rule_prefixes)
+                buckets = (fallback,) if fallback is not None else ()
+            for bucket in buckets:
+                accumulated[bucket] = accumulated.get(bucket, 0) + course.get_credits()
         return accumulated
 
     def _rule_prefixes(self) -> set[str]:

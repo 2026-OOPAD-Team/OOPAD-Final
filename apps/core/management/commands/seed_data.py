@@ -936,6 +936,8 @@ class Command(BaseCommand):
         self, course_lookup: dict[str, CourseRecord],
     ) -> dict[str, GraduationRequirementRecord]:
         """Import the real major + seed the demo programs."""
+        from apps.graduation.services import program_bucket_key
+
         lookup_real: dict[str, GraduationRequirementRecord] = {
             REAL_MAJOR_CODE: self._import_real_major(),
         }
@@ -973,11 +975,21 @@ class Command(BaseCommand):
                 .delete()
             )
             for rule_data in data["rules"]:
+                # F30: a 學程 rule must not key its bucket on a plain letter
+                # prefix (e.g. "CSC") shared with the 系選修 rule, or every
+                # 系選修 CSC credit would flood the 學程 progress ring. Give
+                # program buckets a 學程-specific isolation key so only
+                # courses linked to the 學程 accrue into them.
+                code_prefix = rule_data["code_prefix"]
+                if requirement.identity_type == (
+                    GraduationRequirementRecord.IdentityType.PROGRAM
+                ):
+                    code_prefix = program_bucket_key(code_prefix, data["code"])
                 rule, _ = RequirementRuleRecord.objects.update_or_create(
                     requirement=requirement,
                     name=rule_data["name"],
                     defaults={
-                        "code_prefix": rule_data["code_prefix"],
+                        "code_prefix": code_prefix,
                         "min_credits": rule_data["min_credits"],
                     },
                 )
