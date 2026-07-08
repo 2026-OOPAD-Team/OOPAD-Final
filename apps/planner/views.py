@@ -24,6 +24,7 @@ from django.views import View
 # ``apps.core.views`` because graduation / reviews / personalization all
 # need the same anti-data-leak rule.
 from apps.core import semester as current_semester
+from apps.core.json_utils import safe_json_for_script
 from apps.core.models import CourseRecord, StudentRecord
 from apps.core.services import course_record_to_domain
 from apps.core.views import MobileAwareView
@@ -186,7 +187,7 @@ class PlannerView(MobileAwareView):
             # the React grid has nothing to look up. Emit an empty
             # ``all_courses`` rather than the full catalog (~13K rows /
             # 2 MB) so the page stays light.
-            context["planner_payload"] = json.dumps(
+            context["planner_payload"] = safe_json_for_script(
                 {
                     "available": False,
                     "reason": "no-student-record",
@@ -346,7 +347,7 @@ class PlannerView(MobileAwareView):
         context["candidate_buckets"] = candidate_buckets
         context["versions"] = version_dicts
         context["version_count"] = len(versions)
-        context["planner_payload"] = json.dumps(
+        context["planner_payload"] = safe_json_for_script(
             {
                 "available": True,
                 "student": {
@@ -453,7 +454,7 @@ class CompareView(MobileAwareView):  # UC-4
             # No student record → no plans to compare → no catalog needed.
             # Emit an empty ``all_courses`` rather than the full catalog
             # (which was the source of CompareView's 2.5 MB payload).
-            context["compare_payload"] = json.dumps(
+            context["compare_payload"] = safe_json_for_script(
                 {
                     "available": False,
                     "all_courses": [],
@@ -547,7 +548,7 @@ class CompareView(MobileAwareView):  # UC-4
                     plan["summary"]["delay_risk"] = False
 
         context["plans"] = plans
-        context["compare_payload"] = json.dumps(
+        context["compare_payload"] = safe_json_for_script(
             {
                 "available": True,
                 "all_courses": all_courses,
@@ -584,7 +585,7 @@ class EditView(MobileAwareView):
         version_id = kwargs.get("version_id", "")
         student_record = _resolve_student_record(self.request)
         if student_record is None:
-            context["edit_payload"] = json.dumps({"available": False})
+            context["edit_payload"] = safe_json_for_script({"available": False})
             context["history"] = []
             return context
 
@@ -692,7 +693,7 @@ class EditView(MobileAwareView):
         context["active_version_id"] = planner._active_version_id
         context["total_credits"] = total_credits
         context["course_count"] = len(active_courses)
-        context["edit_payload"] = json.dumps(
+        context["edit_payload"] = safe_json_for_script(
             {
                 "available": True,
                 "version_id": planner._active_version_id,
@@ -843,7 +844,7 @@ class FuturePlannerView(MobileAwareView):
                 "total_required": 0,
                 "categories": [],
             }
-            context["planner_payload"] = json.dumps({
+            context["planner_payload"] = safe_json_for_script({
                 "available": False,
                 "semesters": SEMESTER_LABELS,
                 "predictions": [],
@@ -1113,7 +1114,7 @@ class FuturePlannerView(MobileAwareView):
         # rules + StudentCreditBucketRecord).
         context["credit_summary"] = _credit_summary_for_student(student_record)
 
-        context["planner_payload"] = json.dumps({
+        context["planner_payload"] = safe_json_for_script({
             "available": True,
             "semesters": semesters,
             "predictions": predictions,
@@ -1983,7 +1984,7 @@ class EmptySlotsView(MobileAwareView):
         context["period_labels"] = list(_PERIOD_LABELS)
         student_record = _resolve_student_record(self.request)
         if student_record is None:
-            context["empty_slots_payload"] = json.dumps({"available": False})
+            context["empty_slots_payload"] = safe_json_for_script({"available": False})
             context["recommendations"] = []
             context["empty_slots"] = []
             return context
@@ -2112,7 +2113,7 @@ class EmptySlotsView(MobileAwareView):
         context["recommendations"] = recommendations_serialized
         context["empty_slot_count"] = len(empty_slots)
         context["recommendation_count"] = len(recommendations)
-        context["empty_slots_payload"] = json.dumps(
+        context["empty_slots_payload"] = safe_json_for_script(
             {
                 "available": True,
                 "empty_slots": empty_slots_serialized,
@@ -2156,7 +2157,7 @@ class SimulateView(MobileAwareView):
             context["available"] = False
             context["report_rows"] = []
             context["report_count"] = 0
-            context["simulate_payload"] = json.dumps(
+            context["simulate_payload"] = safe_json_for_script(
                 {"available": False, "reports": []}, ensure_ascii=False,
             )
             return context
@@ -2215,7 +2216,7 @@ class SimulateView(MobileAwareView):
         context["identity_label"] = (
             f"{student_record.department} {student_record.grade} 年級"
         )
-        context["simulate_payload"] = json.dumps(
+        context["simulate_payload"] = safe_json_for_script(
             {"available": True, "reports": report_rows},
             ensure_ascii=False,
         )

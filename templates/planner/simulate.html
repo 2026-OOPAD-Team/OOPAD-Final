@@ -99,6 +99,17 @@
   const reports = payload.reports || [];
   const codes = reports.map((r) => r.course_code);
 
+  // Course names / annotations originate from teacher-controlled input and
+  // are restored verbatim by JSON.parse, so every value interpolated into
+  // innerHTML (text or attribute) below must be HTML-escaped first
+  // (second-order stored XSS).
+  const escapeHtml = (value) => String(value == null ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
   // UC-14 spec step 1: the student inputs the list to simulate. The
   // backend already accepts repeated ?course= overrides; this UI just
   // rebuilds the query string and reloads. An emptied list navigates to
@@ -143,9 +154,9 @@
   } else {
     cand.innerHTML = reports.map((r) => `
       <div class="flex items-center gap-2 p-2 rounded" style="background: var(--bg-subtle)">
-        <span class="text-[10.5px] font-mono" style="color: var(--text-muted); min-width: 80px;">${r.course_code}</span>
-        <span class="text-[12.5px] font-medium flex-1" title="${r.annotation || ''}">${r.course_name}</span>
-        <button type="button" data-remove-code="${r.course_code}" title="自模擬清單移除"
+        <span class="text-[10.5px] font-mono" style="color: var(--text-muted); min-width: 80px;">${escapeHtml(r.course_code)}</span>
+        <span class="text-[12.5px] font-medium flex-1" title="${escapeHtml(r.annotation || '')}">${escapeHtml(r.course_name)}</span>
+        <button type="button" data-remove-code="${escapeHtml(r.course_code)}" title="自模擬清單移除"
           style="border: none; background: none; cursor: pointer; color: var(--text-soft); font-size: 14px; padding: 0 4px;">×</button>
       </div>`).join('');
     cand.addEventListener('click', (e) => {
@@ -168,9 +179,9 @@
       return `
         <div class="row-grid" style="${i % 2 ? 'background: var(--bg-elevated)' : ''}">
           <span style="color: var(--text-soft); font-size: 11px;">${i + 1}</span>
-          <span class="font-mono text-[11.5px]" style="color: var(--text-muted)">${r.course_code}</span>
+          <span class="font-mono text-[11.5px]" style="color: var(--text-muted)">${escapeHtml(r.course_code)}</span>
           <div>
-            <p class="font-medium" title="${r.annotation || ''}">${r.course_name}</p>
+            <p class="font-medium" title="${escapeHtml(r.annotation || '')}">${escapeHtml(r.course_name)}</p>
           </div>
           <span class="text-right" style="font-variant-numeric: tabular-nums">${r.credits != null ? r.credits : '—'}</span>
           <div>

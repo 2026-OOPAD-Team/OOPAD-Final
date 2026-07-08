@@ -404,13 +404,17 @@ candidate_added / candidate_error params, which the view strips
   });
 })();
 </script>
+<script id="enrolled-courses-data" type="application/json">{{ enrolled_courses_json|default:"[]" }}</script>
 <script>
 
-// Initialize TimeSlotGrid with enrolled courses
+// Initialize TimeSlotGrid with enrolled courses. The payload is embedded
+// as an inline application/json block (safe_json_for_script escapes the
+// HTML-significant characters) and read via textContent, so a course name
+// containing markup cannot break out of this script.
 let enrolledCoursesData = [];
 try {
-  const jsonStr = '{{ enrolled_courses_json|default:"[]"|escapejs }}';
-  enrolledCoursesData = JSON.parse(jsonStr);
+  const _ecEl = document.getElementById('enrolled-courses-data');
+  enrolledCoursesData = JSON.parse((_ecEl && _ecEl.textContent) || '[]');
 } catch (e) {
   console.warn('Failed to parse enrolled courses data:', e);
   enrolledCoursesData = [];

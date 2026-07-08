@@ -128,6 +128,16 @@
   const undoBtn = document.getElementById('undo-btn');
   const redoBtn = document.getElementById('redo-btn');
 
+  // Course names / teacher names come from teacher-controlled input and
+  // are restored verbatim by JSON.parse, so every value interpolated into
+  // innerHTML below must be HTML-escaped first (second-order stored XSS).
+  const escapeHtml = (value) => String(value == null ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
   function coursesFor(step) {
     return ((step && step.course_codes) || [])
       .map((code) => coursesByCode[code])
@@ -158,11 +168,11 @@
         const cell = cellMap[`${day}:${periodNum}`];
         if (cell) {
           const teacherSuffix = cell.course.teacher
-            ? `<br><span style="font-weight:400; opacity:.7">${cell.course.teacher}</span>`
+            ? `<br><span style="font-weight:400; opacity:.7">${escapeHtml(cell.course.teacher)}</span>`
             : '';
           html += `
             <div class="gs-cell">
-              <div class="gs-block course-c${cell.ci}">${cell.course.name}${teacherSuffix}</div>
+              <div class="gs-block course-c${cell.ci}">${escapeHtml(cell.course.name)}${teacherSuffix}</div>
             </div>`;
         } else {
           html += '<div class="gs-cell"></div>';
@@ -177,7 +187,7 @@
       <div class="flex items-center gap-2 text-[12.5px] p-2 rounded" style="background: var(--bg-subtle)">
         <span class="course-c${idx % 7}"
           style="display:inline-block; width:10px; height:10px; border-radius:2px;"></span>
-        <span class="font-medium">${c.name}</span>
+        <span class="font-medium">${escapeHtml(c.name)}</span>
         <span style="color: var(--text-muted)">${c.credits} 學分</span>
       </div>`).join('');
     document.getElementById('legend').innerHTML = legend || `
