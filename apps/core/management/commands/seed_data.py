@@ -15,7 +15,9 @@ from django.contrib.auth.models import User
 from django.core.management.base import BaseCommand, CommandParser
 from django.db import transaction
 
+from apps.core import semester as current_semester
 from apps.core.models import (
+    CourseOffering,
     CourseRecord,
     StudentCourseEnrollmentRecord,
     StudentRecord,
@@ -623,6 +625,7 @@ class Command(BaseCommand):
             requirement_lookup = self._seed_graduation_requirements(course_lookup)
             self._seed_student_identities(student_lookup, requirement_lookup)
             self._seed_course_offerings(course_lookup)
+            self._seed_current_offerings(course_lookup)
             self._seed_student_enrollments(student_lookup, course_lookup)
             if demo_stats:
                 # After the graduation requirements exist so 課架-linked
@@ -1099,6 +1102,57 @@ class Command(BaseCommand):
                 )
                 created += int(was_new)
         self.stdout.write(f"  historical offerings: {created} created")
+
+    def _seed_current_offerings(
+        self, course_lookup: dict[str, CourseRecord],
+    ) -> None:
+        """Current-semester ``core.CourseOffering`` rows for the F16 gate.
+
+        The direct-enroll offering gate (``EnrollView._eligibility_gate``)
+        asks ``core.CourseOffering`` whether a course runs THIS term, but
+        the selectable catalog is ``CourseRecord`` and the historical
+        ``COURSE_OFFERINGS`` above populate ``graduation.CourseOfferingRecord``
+        (a different table). Without this pass a seeded DB has zero
+        ``core.CourseOffering`` rows, so the gate 409s every legitimate
+        enroll ("本學期未開課"). We build a current-term offering for each
+        seeded course whose ``COURSE_OFFERINGS`` timeline includes the
+        current semester — so the gate's data source agrees with the
+        catalog, while autumn-only courses (e.g. CSU0013) still correctly
+        get no current-term offering.
+
+        Idempotent: upserts on the (school, year, term, serial_number)
+        unique key. ``serial_number`` uses the course code (the demo has
+        one section per course); real imports use the scraped 開課序號.
+        """
+        current_code = current_semester.CODE
+        created = 0
+        for code, semesters in COURSE_OFFERINGS:
+            if current_code not in semesters:
+                continue
+            course = course_lookup.get(code)
+            if course is None:
+                continue
+            teacher_name = course.teacher.name if course.teacher_id else ""
+            _, was_new = CourseOffering.objects.update_or_create(
+                school=course.school,
+                year=current_semester.YEAR,
+                term=current_semester.TERM,
+                serial_number=course.code,
+                defaults={
+                    "course_code": course.code,
+                    "name": course.name,
+                    "department": course.category,
+                    "credits": course.credits,
+                    "teacher_name": teacher_name,
+                    "category": course.category,
+                    "capacity": course.capacity,
+                    "add_rule": course.add_rule,
+                },
+            )
+            created += int(was_new)
+        self.stdout.write(
+            f"  current offerings ({current_code}): {created} created"
+        )
 
     def _seed_student_enrollments(
         self,

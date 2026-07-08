@@ -15,6 +15,7 @@ from django.urls import reverse
 
 from apps.core import semester as current_semester
 from apps.core.models import (
+    CourseOffering,
     CourseRecord,
     StudentCourseEnrollmentRecord,
     StudentRecord,
@@ -32,11 +33,27 @@ def _teacher() -> TeacherRecord:
     )
 
 
-def _course(teacher, code, name, timeslots) -> CourseRecord:
-    return CourseRecord.objects.create(
+def _course(teacher, code, name, timeslots, *, offered=True) -> CourseRecord:
+    course = CourseRecord.objects.create(
         code=code, name=name, credits=3, teacher=teacher,
         category="elective", timeslots=timeslots, capacity=40,
     )
+    if offered:
+        # F16 offered-this-term gate: a direct 選課 now requires a current
+        # -semester CourseOffering. These tests exercise the other paths
+        # (conflict / idempotency / redirects), so give every course a
+        # current-term offering unless a test opts out.
+        CourseOffering.objects.create(
+            school=course.school,
+            year=current_semester.YEAR,
+            term=current_semester.TERM,
+            serial_number=course.code,
+            course_code=course.code,
+            name=course.name,
+            credits=course.credits,
+            category=course.category,
+        )
+    return course
 
 
 def _student_logged_in(client: Client) -> StudentRecord:
