@@ -87,6 +87,47 @@ def _make_course(
 # ---------------------------------------------------------------------------
 
 
+# ---------------------------------------------------------------------------
+# F27 / F29a — NL result cards get the 加入候選 action like search cards
+# ---------------------------------------------------------------------------
+
+
+def test_nl_result_card_has_candidate_add_button_and_form(
+    teacher: TeacherRecord,
+) -> None:
+    """The NL result card must reuse the search card's 加入候選 wiring:
+    an out-of-line POST form to the shared candidate-add endpoint, and a
+    button targeting it via the HTML5 form="" attribute."""
+    _make_course(
+        teacher, "CSU2001", "計算機概論",
+        timeslots=[{"day": 1, "period": 2}],
+    )
+    content = Client().get("/search/nl/").content.decode()
+    assert 'action="/planner/candidates/add/"' in content
+    assert 'name="course_code" value="CSU2001"' in content
+    assert "加入候選" in content
+    assert 'form="candidate-add-CSU2001"' in content
+    assert 'id="candidate-add-CSU2001"' in content
+    assert 'name="next"' in content
+
+
+def test_nl_page_renders_candidate_banner(teacher: TeacherRecord) -> None:
+    """After the candidate-add redirect lands back with ?candidate_added=,
+    the NL page shows the same success banner the search page shows."""
+    _make_course(
+        teacher, "CSU2001", "計算機概論",
+        timeslots=[{"day": 1, "period": 2}],
+    )
+    content = Client().get(
+        "/search/nl/", {"candidate_added": "CSU2001"},
+    ).content.decode()
+    assert "已將 CSU2001 加入候選池" in content
+    content = Client().get(
+        "/search/nl/", {"candidate_error": "未知課程代碼: NOSUCH"},
+    ).content.decode()
+    assert "未知課程代碼: NOSUCH" in content
+
+
 def test_free_day_excludes_courses_on_that_day(
     teacher: TeacherRecord,
 ) -> None:

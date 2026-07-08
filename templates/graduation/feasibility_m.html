@@ -101,6 +101,11 @@
     {% endif %}
   </div>
 
-  <a href="{% url 'planner:planner' %}" class="btn btn-primary w-full">套用此路徑到課表</a>
+  {% comment %}
+  F29b: use the shared apply_plan_url (slot bootstrap) the desktop page
+  uses, so the risk-course slot params are carried into the planner
+  instead of being dropped by a bare planner link.
+  {% endcomment %}
+  <a href="{{ apply_plan_url }}" class="btn btn-primary w-full">套用此路徑到課表</a>
 </div>
 {% endblock %}

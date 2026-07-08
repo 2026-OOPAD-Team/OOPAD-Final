@@ -2077,6 +2077,23 @@ def _empty_slot_brief(course, missing_bucket_by_code: dict[str, str]) -> dict:
     return brief
 
 
+_CANDIDATE_BANNER_KEYS: tuple[str, ...] = ("candidate_added", "candidate_error")
+
+
+def _candidate_next_path(request: HttpRequest) -> str:
+    """Current path + query string minus the candidate banner params.
+
+    Mirrors ``apps.courses.views._path_without_banner_params`` so the
+    per-card 加入候選 forms on UC-10 round-trip back to this page without
+    re-embedding the previous redirect's one-shot banner param.
+    """
+    params = request.GET.copy()
+    for key in _CANDIDATE_BANNER_KEYS:
+        params.pop(key, None)
+    query = params.urlencode()
+    return f"{request.path}?{query}" if query else request.path
+
+
 class EmptySlotsView(MobileAwareView):
     """UC-10: course recommendations targeted at the student's empty slots."""
 
@@ -2089,6 +2106,8 @@ class EmptySlotsView(MobileAwareView):
         # are consistent regardless of login state.
         context["semester_label"] = CURRENT_PLANNER_TERM
         context["period_labels"] = list(_PERIOD_LABELS)
+        # ``next`` target for the per-card 加入候選 POST forms (F27/F29a).
+        context["candidate_next"] = _candidate_next_path(self.request)
         student_record = _resolve_student_record(self.request)
         if student_record is None:
             context["empty_slots_payload"] = safe_json_for_script({"available": False})

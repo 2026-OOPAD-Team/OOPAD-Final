@@ -157,6 +157,43 @@ def test_template_renders_real_student_name_no_hardcoded_wang(client) -> None:
 
 
 # ---------------------------------------------------------------------------
+# F27 / F29a — home recommendation cards get the 加入候選 action
+# ---------------------------------------------------------------------------
+
+
+def test_home_recommendation_card_has_candidate_add_form(client) -> None:
+    """A recommended course on the home dashboard must carry the same
+    candidate-add form + button the search cards use, targeting the
+    shared /planner/candidates/add/ endpoint."""
+    teacher = TeacherRecord.objects.create(
+        name="王教授", email="wang-rec@ntnu.edu.tw",
+        department="CSIE", title="教授",
+    )
+    CourseRecord.objects.create(
+        code="CSU3300", name="離散數學", credits=3, teacher=teacher,
+        category="required", timeslots=[{"day": 1, "period": 2}], capacity=40,
+    )
+    # Seeded student (no enrollments) → every slot is free, so the
+    # recommender surfaces the one catalog course.
+    StudentRecord.objects.create(
+        student_id="s900", name="推薦同學", department="CSIE", grade=2,
+    )
+    content = client.get("/").content.decode()
+    assert 'action="/planner/candidates/add/"' in content
+    assert 'id="candidate-add-CSU3300"' in content
+    assert 'form="candidate-add-CSU3300"' in content
+    assert 'name="course_code" value="CSU3300"' in content
+    assert "加入候選" in content
+
+
+def test_home_page_renders_candidate_banner(client) -> None:
+    content = client.get(
+        "/", {"candidate_added": "CSU3300"},
+    ).content.decode()
+    assert "已將 CSU3300 加入候選池" in content
+
+
+# ---------------------------------------------------------------------------
 # Key-date sidebar (Bug 1) — 114-2 calendar + all-past empty state
 # ---------------------------------------------------------------------------
 

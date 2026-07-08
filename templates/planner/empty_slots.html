@@ -27,6 +27,22 @@
   </div>
   <p class="text-sm mb-4" style="color: var(--text-muted)">系統會找出你課表中可填入的空堂，並依「畢業急迫度 × 評分」排序推薦課程。</p>
 
+  {% comment %}
+  F27/F29a candidate-add banners: a recommendation card's 加入候選 POST
+  redirects back here with ?candidate_added=<code> on success or
+  ?candidate_error=… on failure, mirroring the search page's feedback.
+  {% endcomment %}
+  {% if request.GET.candidate_added %}
+    <div class="app-card p-3 mb-4" style="background: var(--success-50); border-color: var(--success-500);">
+      <p class="text-[13px]" style="color: var(--success-700)">已將 {{ request.GET.candidate_added }} 加入候選池，可至 <a href="{% url 'planner:planner' %}" style="color: var(--primary-700)">我的課表</a> 查看。</p>
+    </div>
+  {% endif %}
+  {% if request.GET.candidate_error %}
+    <div class="app-card p-3 mb-4" style="background: var(--danger-50, #fef2f2); border-color: var(--danger-500);">
+      <p class="text-[13px]" style="color: var(--danger-700)">{{ request.GET.candidate_error }}</p>
+    </div>
+  {% endif %}
+
   <div class="grid gap-5" style="grid-template-columns: 460px 1fr;">
     <aside>
       <div class="app-card p-4 mb-3">
@@ -72,6 +88,22 @@
       <div id="recs"></div>
     </main>
   </div>
+
+  {% comment %}
+  Out-of-line 加入候選 POST forms (F27/F29a). The recommendation cards are
+  built client-side from the JSON payload, so the forms are server-rendered
+  here (one per recommendation, same list / order) and each JS-built button
+  targets its form via form="candidate-add-<code>". Reuses the shared
+  planner:candidate-add endpoint; next carries the current URL so the
+  redirect lands back on this page.
+  {% endcomment %}
+  {% for c in recommendations %}
+    <form method="post" action="{% url 'planner:candidate-add' %}" id="candidate-add-{{ c.code }}" hidden>
+      {% csrf_token %}
+      <input type="hidden" name="course_code" value="{{ c.code }}">
+      <input type="hidden" name="next" value="{{ candidate_next }}">
+    </form>
+  {% endfor %}
 </div>
 {% endblock %}
 {% block extra_scripts %}
@@ -172,17 +204,26 @@
         ${recommendations.map((c) => {
           const slotText = c.slots.map((s) => s.label).join('、') || '時間未定';
           const reasonText = c.reason ? escapeHtml(c.reason) : '符合空堂時段';
+          // Card is a relative div with a full-bleed overlay link (opens
+          // the course detail) plus a 加入候選 button (F27/F29a) that
+          // targets its server-rendered out-of-line POST form via the
+          // HTML5 form="" attribute. Same pattern as the search cards.
+          const codeAttr = escapeHtml(c.code);
           return `
-          <a href="/reviews/${escapeHtml(c.code)}/" class="app-card app-card-hover p-3.5 block">
+          <div class="app-card app-card-hover p-3.5" style="position: relative;">
+            <a href="/reviews/${codeAttr}/" aria-label="${escapeHtml(c.name)} 課程詳情" style="position: absolute; inset: 0; z-index: 0;"></a>
             <div class="flex items-start justify-between gap-2 mb-1">
-              <span class="text-[10.5px] font-mono" style="color: var(--text-muted)">${escapeHtml(c.code)}</span>
+              <span class="text-[10.5px] font-mono" style="color: var(--text-muted)">${codeAttr}</span>
               <span class="text-[10.5px]" style="color: var(--text-muted)">${escapeHtml(c.category)}</span>
             </div>
             <p class="text-[14px] font-semibold">${escapeHtml(c.name)}</p>
             <p class="text-[11.5px] mt-0.5" style="color: var(--text-muted)">${escapeHtml(c.teacher)} · ${c.credits} 學分</p>
             <p class="text-[11px] mt-2" style="color: var(--text-muted)">可填時段：${escapeHtml(slotText)}</p>
             <p class="text-[11px] mt-1 font-medium" style="color: var(--accent-700)">推薦理由：${reasonText}</p>
-          </a>
+            <div class="mt-2.5 pt-2 flex items-center justify-end" style="border-top: 1px solid var(--border); position: relative; z-index: 1;">
+              <button type="submit" form="candidate-add-${codeAttr}" class="btn btn-secondary btn-sm whitespace-nowrap" title="加入候選池，用於排列組合比較">加入候選</button>
+            </div>
+          </div>
           `;
         }).join('')}
       </div>`;

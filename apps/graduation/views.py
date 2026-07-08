@@ -245,6 +245,10 @@ class FeasibilityView(MobileAwareView):  # UC-7
             context["credit_deficits"] = []
             context["identity_progress"] = []
             context["timeline_terms"] = []
+            # The mobile template always renders the 套用此路徑到課表 button;
+            # give the anonymous branch a bare planner target so the link is
+            # never empty (there are no risk courses to deep-link here).
+            context["apply_plan_url"] = reverse("planner:planner")
             context["target_options"] = _build_target_options(
                 target_semester, default_grade,
             )
