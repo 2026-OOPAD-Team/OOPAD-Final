@@ -8,8 +8,10 @@ import io
 import pytest
 from django.core.management import call_command
 
+from apps.core import semester as current_semester
 from apps.core.management.commands.seed_data import COURSES, REAL_MAJOR_CODE
 from apps.core.models import (
+    CourseOffering,
     CourseRecord,
     StudentCourseEnrollmentRecord,
     StudentRecord,
@@ -174,6 +176,59 @@ def test_current_term_enrollments_are_114_2() -> None:
     )
     assert enrolled.exists()
     assert set(enrolled.values_list("semester", flat=True)) == {"114-2"}
+
+
+def test_seed_creates_core_offering_for_current_term_courses() -> None:
+    """F16 gate consistency: the direct-enroll offering gate reads
+    ``core.CourseOffering`` for the current semester, but the selectable
+    catalog is ``CourseRecord``. seed_data must build current-term
+    ``core.CourseOffering`` rows for every seeded course that runs this
+    term, or the gate 409s every legitimate enroll on a seeded DB.
+    """
+    call_command("seed_data", stdout=io.StringIO())
+    # CSU0018 (演算法) runs 114-2 in COURSE_OFFERINGS — it must have a
+    # current-term core.CourseOffering so the gate lets it through.
+    assert CourseOffering.objects.filter(
+        course_code="CSU0018",
+        year=current_semester.YEAR,
+        term=current_semester.TERM,
+    ).exists()
+    # CSU0013 (資料結構) is an autumn-only course (114-1, never 114-2);
+    # it correctly gets NO current-term offering.
+    assert not CourseOffering.objects.filter(
+        course_code="CSU0013",
+        year=current_semester.YEAR,
+        term=current_semester.TERM,
+    ).exists()
+
+
+def test_seeded_current_term_course_can_be_enrolled(client) -> None:
+    """End-to-end: a demo student directly enrolling a seeded course that
+    runs this term is allowed (not falsely blocked by the offering gate).
+
+    41143205s is not already in 01UG004 (音樂鑑賞, no prereq, unlimited
+    capacity, offered 114-2) and has no timeslot clash with it, so the
+    only thing that could block the enroll is a missing offering row.
+    """
+    import json
+
+    from django.contrib.auth.models import User
+
+    call_command("seed_data", stdout=io.StringIO())
+    user = User.objects.get(username="41143205s")
+    client.force_login(user)
+    response = client.post(
+        "/planner/enroll/",
+        data=json.dumps({"course_code": "01UG004"}),
+        content_type="application/json",
+    )
+    assert response.status_code == 200, response.content
+    assert response.json()["ok"] is True
+    assert StudentCourseEnrollmentRecord.objects.filter(
+        student__student_id="41143205s",
+        course__code="01UG004",
+        status=StudentCourseEnrollmentRecord.Status.ENROLLED,
+    ).exists()
 
 
 def test_seed_data_is_idempotent() -> None:

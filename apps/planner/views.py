@@ -1414,6 +1414,27 @@ class RecordsView(MobileAwareView):
         if course is None:
             return back(error=f"找不到課程代碼 {course_code or '(空白)'}")
 
+        # F16 bypass guard: RecordsView is a manual transcript editor, not a
+        # fourth enrollment entrance. Minting a current-term ENROLLED row
+        # here would skip the offering / prereq / capacity gates that
+        # EnrollView enforces, so a student could "select" an unofferable,
+        # prereq-short or full course. Current-term ENROLLED is created only
+        # through the gated 選課 flow; block it here and log the attempt.
+        if (
+            semester == current_semester.CODE
+            and status == StudentCourseEnrollmentRecord.Status.ENROLLED
+        ):
+            logger.info(
+                "records blocked current-term enrolled bypass "
+                "student=%s course=%s",
+                getattr(student_record, "student_id", "?"),
+                course_code,
+            )
+            return back(
+                error="本學期修課中狀態請至課程搜尋頁使用選課功能，"
+                "修課紀錄不可直接新增當期選課",
+            )
+
         is_completed = (
             status == StudentCourseEnrollmentRecord.Status.COMPLETED
         )
@@ -1555,7 +1576,31 @@ class EnrollView(View):
             if clash:
                 return fail(f"與「{clash}」衝堂，無法直接選課", 409)
 
-        StudentCourseEnrollmentRecord.objects.get_or_create(
+        # F16 eligibility gates. These run only for a genuinely NEW
+        # enrollment — an already-active course short-circuited above as
+        # an idempotent no-op, so a repeat 選課 is never blocked here.
+        # Each blocked attempt is logged server-side (never silently
+        # swallowed). 409 Conflict marks a state that the student must
+        # resolve before enrolling.
+        gate_error = self._eligibility_gate(record, student_record)
+        if gate_error is not None:
+            logger.info(
+                "enroll gate blocked student=%s course=%s: %s",
+                getattr(student_record, "student_id", "?"),
+                record.code,
+                gate_error,
+            )
+            return fail(gate_error, 409)
+
+        # update_or_create, not get_or_create: the (student, course,
+        # semester) unique key means a course previously DROPPED this term
+        # already has a row. get_or_create would find that DROPPED row and
+        # return it unchanged, so the view answered ok:true while the DB
+        # stayed dropped — a silent false success. update_or_create flips the
+        # existing row (DROPPED here, since PLANNED/ENROLLED short-circuited
+        # above as idempotent) to ENROLLED, so the state matches the ok
+        # response.
+        StudentCourseEnrollmentRecord.objects.update_or_create(
             student=student_record,
             course=record,
             semester=current_semester.CODE,
@@ -1572,6 +1617,68 @@ class EnrollView(View):
         return HttpResponseRedirect(self._next_url_with_params(
             request, {"enrolled": record.code},
         ))
+
+    @staticmethod
+    def _eligibility_gate(record: CourseRecord, student_record: StudentRecord) -> str | None:
+        """Return a user-facing 中文 reason to block, or ``None`` to allow.
+
+        Three automatic gates (F16), checked in order:
+
+        1. 當期開課 — a ``CourseOffering`` must exist for this course in the
+           current semester (matched on school + code + year + term).
+        2. 先修 — every ``prereq_codes`` entry must be a COMPLETED course for
+           this student. The completed-set query reuses
+           ``load_student_completed_and_planned_course_codes`` so the
+           definition of "completed" stays consistent with graduation; the
+           membership test mirrors ``feasibility._check_prereqs`` (a prereq
+           counts only once done) rather than re-deriving prereq logic in
+           the domain layer.
+        3. 容量 — when ``capacity`` is positive, the current-term ENROLLED
+           headcount for this course must be below it.
+
+        ``add_rule`` (限修條件, free text) is intentionally NOT enforced
+        here: NTNU mixes machine-parsable prereq clauses with free-form
+        human rules (系所限定、年級限定、需教師同意) in the same field, so an
+        automatic block would produce false positives. It stays displayed
+        for the student to read and judge.
+        """
+        from apps.core.models import CourseOffering, StudentCourseEnrollmentRecord
+        from apps.graduation.services import (
+            load_student_completed_and_planned_course_codes,
+        )
+
+        # 1. Current-semester offering gate.
+        offered = CourseOffering.objects.filter(
+            school=record.school,
+            course_code=record.code,
+            year=current_semester.YEAR,
+            term=current_semester.TERM,
+        ).exists()
+        if not offered:
+            return "本學期未開課，無法選課"
+
+        # 2. Prerequisite gate.
+        prereq_codes = record.prereq_codes or []
+        if prereq_codes:
+            completed_codes, _planned = (
+                load_student_completed_and_planned_course_codes(student_record)
+            )
+            completed = set(completed_codes)
+            missing = [code for code in prereq_codes if code not in completed]
+            if missing:
+                return f"尚未完成先修課：{'、'.join(missing)}"
+
+        # 3. Capacity gate.
+        if record.capacity and record.capacity > 0:
+            enrolled_count = StudentCourseEnrollmentRecord.objects.filter(
+                course=record,
+                semester=current_semester.CODE,
+                status=StudentCourseEnrollmentRecord.Status.ENROLLED,
+            ).count()
+            if enrolled_count >= record.capacity:
+                return "名額已滿，無法選課"
+
+        return None
 
     @staticmethod
     def _next_url(request: HttpRequest) -> str:
