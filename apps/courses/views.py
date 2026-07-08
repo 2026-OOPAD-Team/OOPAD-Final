@@ -12,6 +12,7 @@ from django.db.models import Avg, Count, Q
 from django.http import HttpRequest
 
 from apps.core import semester as current_semester
+from apps.core.json_utils import safe_json_for_script
 from apps.core.models import (
     CourseOffering,
     CourseRecord,
@@ -788,7 +789,7 @@ class HomeView(MobileAwareView):
         student_record = resolve_authenticated_student(self.request)
         payload = _build_home_payload(student_record)
         context["home_payload"] = payload
-        context["home_payload_json"] = json.dumps(
+        context["home_payload_json"] = safe_json_for_script(
             payload, cls=DjangoJSONEncoder, ensure_ascii=False,
         )
         return context
@@ -1527,7 +1528,7 @@ class SearchView(BaseCourseView):
         # Pass enrolled courses to template (both domain objects and JSON)
         enrolled_list = student_domain_obj.enrolled_courses if student_domain_obj else []
         context['enrolled_courses'] = enrolled_list
-        context['enrolled_courses_json'] = json.dumps(
+        context['enrolled_courses_json'] = safe_json_for_script(
             [course_to_dict(c) for c in enrolled_list],
             cls=DjangoJSONEncoder
         )

@@ -19,6 +19,7 @@ from django.views import View
 # this file stay stable. The helper centralises the rule that anonymous
 # production traffic must not be served the first seeded student's data.
 from apps.core import semester as current_semester
+from apps.core.json_utils import safe_json_for_script
 from apps.core.models import CourseRecord, StudentCourseEnrollmentRecord, StudentRecord
 from apps.core.services import course_record_to_domain
 from apps.core.views import MobileAwareView
@@ -548,7 +549,7 @@ class CourseDetailView(MobileAwareView):
         # Hydrate each ORM row into a GradeDistribution value object and
         # delegate chart shape to it so the view stays free of label /
         # rounding logic that belongs in the domain.
-        dist_json = json.dumps({
+        dist_json = safe_json_for_script({
             row["year"]: GradeDistribution.from_row(row).to_chart_dict()
             for row in grade_rows
         })

@@ -24,6 +24,18 @@
 
   function key(d, p) { return d + ':' + p; }
 
+  // Course labels are untrusted (a course name could contain markup),
+  // so escape them before interpolating into innerHTML. Prevents stored
+  // XSS via a crafted course/review title bleeding into the grid.
+  function escapeHtml(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
   function expandSlots(slots) {
     const set = new Set();
     const meta = {};
@@ -130,11 +142,11 @@
           if (existing.set.has(k)) {
             c.dataset.state = 'existing';
             const lbl = existing.meta[k];
-            if (lbl) c.innerHTML = `<span class="tsg-cell-label">${lbl}</span>`;
+            if (lbl) c.innerHTML = `<span class="tsg-cell-label">${escapeHtml(lbl)}</span>`;
           } else if (conflicts.set.has(k)) {
             c.dataset.state = 'conflict';
             const lbl = conflicts.meta[k];
-            if (lbl) c.innerHTML = `<span class="tsg-cell-label" style="color:var(--danger-600)">${lbl}</span>` +
+            if (lbl) c.innerHTML = `<span class="tsg-cell-label" style="color:var(--danger-600)">${escapeHtml(lbl)}</span>` +
               `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="tsg-cell-conflict-x"><path stroke-linecap="round" d="M6 18L18 6M6 6l12 12"/></svg>`;
           } else if (selectedSet.has(k)) {
             c.dataset.state = 'selected';

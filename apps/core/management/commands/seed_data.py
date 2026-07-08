@@ -9,6 +9,8 @@ Usage:
 """
 from __future__ import annotations
 
+import os
+
 from django.contrib.auth.models import User
 from django.core.management.base import BaseCommand, CommandParser
 from django.db import transaction
@@ -551,9 +553,12 @@ COURSE_OFFERINGS: list[tuple[str, list[str]]] = [
 ]
 
 
-# Demo password used for every seeded Django User. This is a school project
-# seed — production deployments must rotate.
-_DEMO_PASSWORD = "demo1234"  # noqa: S105 (intentional demo credential)
+# Demo password for the seeded student/teacher accounts. Overridable via
+# DJANGO_DEMO_PASSWORD so a deployment can rotate the shared demo login
+# without editing source. The admin superuser password is handled
+# separately (DJANGO_ADMIN_PASSWORD, no default) — never reuse this value
+# for the superuser.
+_DEMO_PASSWORD = os.environ.get("DJANGO_DEMO_PASSWORD", "demo1234")  # noqa: S105
 
 
 class Command(BaseCommand):
@@ -783,7 +788,11 @@ class Command(BaseCommand):
 
         # Administrator account — the 系統管理員 actor operates through
         # Django Admin (catalog maintenance, grad-rule editing, review
-        # moderation). Without a superuser the fourth actor has no way in.
+        # moderation). The superuser password is NEVER hardcoded: it is
+        # read from DJANGO_ADMIN_PASSWORD and has no default. Without that
+        # env var the account exists but carries an unusable password, so
+        # the publicly-known demo credential can never log in as superuser.
+        admin_password = os.environ.get("DJANGO_ADMIN_PASSWORD")
         admin_user, admin_new = User.objects.update_or_create(
             username="admin",
             defaults={
@@ -794,16 +803,46 @@ class Command(BaseCommand):
                 "is_superuser": True,
             },
         )
-        if admin_new or not admin_user.check_password(_DEMO_PASSWORD):
-            # Same session-stability guard as the demo students/teachers
-            # above — don't re-hash an unchanged password every deploy.
-            admin_user.set_password(_DEMO_PASSWORD)
-            admin_user.save(update_fields=["password"])
+        # Publicly-known credentials that must never remain the superuser
+        # password: the current demo login and the historical hardcoded
+        # value that older deploys shipped with (admin / demo1234).
+        _known_public_passwords = {_DEMO_PASSWORD, "demo1234"}
+        if admin_password:
+            # Apply the configured password on first creation. On re-seed we
+            # must NOT clobber a password the administrator later rotated by
+            # hand (a genuine rotation matches none of the known-public
+            # values). We MUST, however, overwrite any still-present public
+            # credential or unusable hash, so a site previously seeded with
+            # admin / demo1234 cannot keep it as a superuser backdoor once
+            # DJANGO_ADMIN_PASSWORD is configured.
+            needs_password = (
+                admin_new
+                or not admin_user.has_usable_password()
+                or any(
+                    admin_user.check_password(known)
+                    for known in _known_public_passwords
+                )
+            )
+            if needs_password:
+                admin_user.set_password(admin_password)
+                admin_user.save(update_fields=["password"])
+        else:
+            # No password configured: do not ship a loginable superuser.
+            # Guard the write so re-seeding keeps the hash stable (an
+            # unusable password re-randomizes on every set_unusable_password
+            # call otherwise) and so a password set out of band is left
+            # untouched.
+            if admin_new or admin_user.has_usable_password():
+                admin_user.set_unusable_password()
+                admin_user.save(update_fields=["password"])
+            self.stderr.write(
+                "  warning: DJANGO_ADMIN_PASSWORD not set; skipping superuser "
+                "login setup ('admin' has no usable password)"
+            )
         created += int(admin_new)
 
         self.stdout.write(
-            f"  users: {created} created, {User.objects.count() - created} existing "
-            f"(default password = {_DEMO_PASSWORD!r}; admin superuser = 'admin')"
+            f"  users: {created} created, {User.objects.count() - created} existing"
         )
 
     def _import_real_major(
