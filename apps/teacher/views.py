@@ -22,6 +22,7 @@ from apps.core.models import (
 from apps.core.services import get_period_window
 from apps.core.views import MobileAwareView
 from apps.reviews.models import GradeDistributionRecord, ReviewRecord
+from apps.reviews.services import aggregate_ratings
 from apps.teacher.forms import (
     TimeslotValidationError,
     period_int_to_code,
@@ -286,15 +287,13 @@ class TeacherDashboardView(TeacherOnlyMixin, MobileAwareView):  # UC-20
             if first_grade
             else 0
         )
-        context["overall_rating"] = round(
-            (
-                review_statistics["teaching_quality"]
-                + review_statistics["content_depth"]
-                + review_statistics["grading_sweetness"]
-            )
-            / 3,
-            1,
-        )
+        # Overall headline == the explicit ``ReviewRecord.rating`` average,
+        # the single canonical basis every student surface uses (reviews
+        # feed, course detail, search card). The retired
+        # (teaching+content+grading)/3 composite disagreed with the public
+        # course page by up to ~1.0 for the same course. ``reviews`` is
+        # already the is_hidden=False set, so moderated reviews are excluded.
+        context["overall_rating"] = aggregate_ratings(reviews)["overall"]
         context["overall_rating_int"] = round(context["overall_rating"])
 
         # Real summary: how many courses am I teaching this semester and
@@ -410,16 +409,12 @@ class TeacherProfileView(MobileAwareView):  # supporting (public)
 
         portal = TeacherPortal()
         review_statistics = portal.get_course_review_statistics(reviews)
-        overall_rating = (
-            round(
-                (
-                    review_statistics["teaching_quality"]
-                    + review_statistics["content_depth"]
-                    + review_statistics["grading_sweetness"]
-                ) / 3,
-                1,
-            ) if review_count else 0.0
-        )
+        # Same canonical basis as the dashboard and every student surface:
+        # the explicit ``ReviewRecord.rating`` average (is_hidden excluded).
+        # The per-course rows below already averaged ``rating``, so this
+        # also removes the single-page contradiction where the headline
+        # used the (teaching+content+grading)/3 composite.
+        overall_rating = aggregate_ratings(reviews)["overall"]
         grade_records = list(
             GradeDistributionRecord.objects
             .filter(course__in=owned_courses)

@@ -227,6 +227,12 @@ class NotificationsView(MobileAwareView):
             context["total_count"] = 0
             return context
 
+        # Announcement recipients are the students currently taking the
+        # course (planned or enrolled), matching the count the teacher sees
+        # when publishing ("已通知 N 名選課學生"). A COMPLETED course is in the
+        # past, so a syllabus change there is no longer relevant to that
+        # student, and including it would make the read side disagree with
+        # the publish-side recipient count.
         enrolled_course_ids = list(
             StudentCourseEnrollmentRecord.objects
             .filter(
@@ -234,7 +240,6 @@ class NotificationsView(MobileAwareView):
                 status__in=[
                     StudentCourseEnrollmentRecord.Status.PLANNED,
                     StudentCourseEnrollmentRecord.Status.ENROLLED,
-                    StudentCourseEnrollmentRecord.Status.COMPLETED,
                 ],
             )
             .values_list("course_id", flat=True)
