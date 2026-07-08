@@ -3,6 +3,7 @@
 Owner: 呂益鈞
 """
 import json
+import logging
 import os
 from datetime import date
 
@@ -52,6 +53,8 @@ from domain.search.llm_parser import AnthropicLLMParser
 from domain.search.mlservice import NLQueryDispatcher
 from domain.search.nl_parser import ParsedQuery, RuleBasedNLParser
 from domain.search.search_facade import SearchFacade
+
+logger = logging.getLogger(__name__)
 
 # Default page size for the search result grids. Keeps the rendered HTML
 # under ~200 KB even when the live NTNU catalog of 13k+ rows is loaded.
@@ -2183,6 +2186,10 @@ class NLSearchView(BaseCourseView):
         try:
             parsed: ParsedQuery = dispatcher.parse(query)
         except Exception:  # noqa: BLE001 — keep endpoint alive on any parser glitch
+            # Fall back to an empty parse so the page still renders, but log
+            # the traceback — a silently-failing NL parser is exactly the
+            # kind of prod issue F19 flags as undiagnosable today.
+            logger.warning("NL query parse failed; using empty ParsedQuery", exc_info=True)
             parsed = ParsedQuery()
 
         # Decide which path actually produced the parse.
@@ -2433,6 +2440,9 @@ class NLSearchView(BaseCourseView):
                 query, candidates,
             )
         except Exception:  # noqa: BLE001 — rerank must never 500 the page
+            # Best-effort feature: keep the BM25 order, but do not swallow
+            # the reason — a broken reranker must be diagnosable in prod.
+            logger.warning("LLM rerank failed; keeping BM25 order", exc_info=True)
             return False
         llm_throttle.record(self.request)
         results[: self.RERANK_CAP] = [top[i] for i in order]

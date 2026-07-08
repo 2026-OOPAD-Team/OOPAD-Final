@@ -338,3 +338,30 @@ def csrf_failure(request, reason: str = ""):
 
     logging.getLogger(__name__).warning("CSRF failure: %s (%s)", reason, request.path)
     return render(request, "core/csrf_failure.html", status=403)
+
+
+def healthz(request):
+    """Lightweight liveness/readiness probe (observability, review F19).
+
+    Unlike ``/login/`` (the current railway.json healthcheckPath, which
+    renders the full login template and hits the auth stack), this does a
+    single ``SELECT 1`` to confirm the database is reachable and returns a
+    tiny JSON payload. 200 when the DB answers, 503 when it does not, so an
+    orchestrator can tell "process up but DB down" from a healthy service.
+    """
+    import logging
+
+    from django.db import connection
+    from django.http import JsonResponse
+
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1")
+            cursor.fetchone()
+    except Exception:
+        # Never silent: surface the reason in the logs and fail the probe.
+        logging.getLogger(__name__).exception("healthz database check failed")
+        return JsonResponse(
+            {"status": "error", "database": "unavailable"}, status=503,
+        )
+    return JsonResponse({"status": "ok", "database": "ok"})

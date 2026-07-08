@@ -35,6 +35,7 @@ Env vars (set in Railway dashboard):
 """
 from __future__ import annotations
 
+import logging
 import os
 
 import dj_database_url
@@ -143,3 +144,35 @@ CACHES = {
         "LOCATION": "django_cache",
     },
 }
+
+# --- optional error tracking (Sentry, review F19) ----------------------------
+# Gated entirely on SENTRY_DSN: unset → no import, no init, zero overhead and
+# no new hard dependency. sentry-sdk is intentionally NOT added to
+# pyproject.toml/uv.lock yet, to keep the deploy image and lockfile unchanged
+# (priority: do not risk the current deployment). To turn it on in production:
+#
+#     1. uv add sentry-sdk          # adds the dep + updates uv.lock
+#     2. set SENTRY_DSN in the Railway dashboard
+#
+# The block below then initializes automatically on the next deploy. Until the
+# SDK is present it fails soft: if DSN is set but the package is missing we log
+# a warning (which the F19 LOGGING config now surfaces) instead of crashing.
+SENTRY_DSN = os.environ.get("SENTRY_DSN", "").strip()
+if SENTRY_DSN:
+    try:
+        import sentry_sdk
+        from sentry_sdk.integrations.django import DjangoIntegration
+
+        sentry_sdk.init(
+            dsn=SENTRY_DSN,
+            integrations=[DjangoIntegration()],
+            send_default_pii=False,
+            traces_sample_rate=float(
+                os.environ.get("SENTRY_TRACES_SAMPLE_RATE", "0"),
+            ),
+        )
+    except ImportError:
+        logging.getLogger("apps").warning(
+            "SENTRY_DSN is set but sentry-sdk is not installed; error "
+            "tracking is disabled. Run `uv add sentry-sdk` to enable.",
+        )
