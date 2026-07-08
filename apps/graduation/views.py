@@ -16,6 +16,7 @@ from apps.graduation.services import (
     recommend_programs_for_student,
     requirement_record_to_identity,
     semesters_until,
+    student_credit_totals,
     sync_credit_buckets_from_completions,
 )
 from domain.graduation.feasibility import (
@@ -185,9 +186,18 @@ class DashboardView(MobileAwareView):  # UC-6
             context["program_rec_count"] = 0
             context["program_rec_top"] = None
             context["available_identity_requirements"] = []
+            context["total_completed_credits"] = 0
+            context["total_required_credits"] = 0
             return context
 
         identity_progress, deficit_items = _build_identity_progress(student)
+
+        # F31 canonical 已修/應修總學分 — the same pair the course home, UC-9
+        # planner and UC-7 feasibility show, so the numbers agree across pages.
+        (
+            context["total_completed_credits"],
+            context["total_required_credits"],
+        ) = student_credit_totals(student)
 
         context["identity_progress"] = identity_progress
         context["deficit_items"] = deficit_items

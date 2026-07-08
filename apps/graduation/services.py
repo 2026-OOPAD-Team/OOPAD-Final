@@ -90,33 +90,96 @@ def load_student_taken_credits(student: StudentRecord) -> dict[str, int]:
     }
 
 
-def load_student_bucket_overrides(student: StudentRecord) -> dict[str, str]:
+# F32 identity-priority: a course designated by several identities is
+# ordered 主修 > 雙主修 > 輔系 > 學程 so the classification is stable
+# regardless of DB / dict iteration order.
+_IDENTITY_PRIORITY: dict[str, int] = {
+    GraduationRequirementRecord.IdentityType.MAJOR: 0,
+    GraduationRequirementRecord.IdentityType.DOUBLE_MAJOR: 1,
+    GraduationRequirementRecord.IdentityType.MINOR: 2,
+    GraduationRequirementRecord.IdentityType.PROGRAM: 3,
+}
+
+
+# F30 學程學分桶隔離: the separator can never appear in a real course code
+# nor longest-prefix-match one, so a program bucket keyed with it only ever
+# receives courses explicitly linked to the 學程 rule.
+PROGRAM_BUCKET_SEP = "#"
+
+
+def program_bucket_key(natural_prefix: str, program_code: str) -> str:
+    """Isolation key for a 學程 (PROGRAM) rule's credit bucket.
+
+    A 學程 rule would otherwise key its bucket on a plain letter prefix
+    (e.g. "CSC") shared with the 系選修 rule, so every 系選修 CSC credit
+    would flood the 學程 progress ring even for a student who never took a
+    學程 course. Mirroring the importer's ``#E`` synthetic-key手法 for
+    prefix-colliding 系選修 rules, a ``#``-joined key can never
+    longest-prefix-match a real course code, so ONLY courses explicitly
+    linked to the 學程 rule (via ``RequirementCourseRecord``, routed through
+    ``load_student_bucket_overrides``) accrue into it.
+    """
+    return f"{natural_prefix}{PROGRAM_BUCKET_SEP}{program_code}"
+
+
+def load_student_bucket_overrides(student: StudentRecord) -> dict[str, tuple[str, ...]]:
     """課程 → 學分桶 prefix overrides from the student's identity rules.
 
     Real 課程架構 imports link each course to a specific rule. A linked
     course must accrue into THAT rule's bucket — longest-prefix matching
     alone misfiles CSU-coded electives (e.g. 作業系統 CSU0033, linked to
-    the CSC-prefixed 系選修 rule) into the 系必修 bucket. Required links
-    win when a course is linked to several rules.
+    the CSC-prefixed 系選修 rule) into the 系必修 bucket.
+
+    F32 歸戶政策 — per-identity attribution: a course linked by several
+    identities counts into EACH identity's bucket (e.g. an AI 學程 course
+    that is also a 系選修 elective fills both the 學程 ring and the 系選修
+    bucket). The returned value is therefore a tuple of the distinct bucket
+    prefixes, ordered by identity priority (主修 > 雙主修 > 輔系 > 學程) so
+    the result is deterministic and independent of DB / dict iteration
+    order. Within a single identity a required link beats an elective link,
+    then a lexical tie-break keeps one bucket per identity.
     """
     if not student.pk:
         return {}
     links = (
         RequirementCourseRecord.objects
         .filter(rule__requirement__student_identities__student=student)
-        .select_related("rule", "course")
-        .order_by("course__code")
+        .select_related("rule", "rule__requirement", "course")
     )
-    overrides: dict[str, str] = {}
-    required_codes: set[str] = set()
+    # course_code → {requirement_id: (priority, is_required, prefix)} — the
+    # single winning bucket for that course within each identity.
+    chosen: dict[str, dict[int, tuple[int, bool, str]]] = {}
     for link in links:
         code = link.course.code
-        if link.is_required:
-            overrides[code] = link.rule.code_prefix
-            required_codes.add(code)
-        elif code not in required_codes:
-            overrides[code] = link.rule.code_prefix
+        requirement = link.rule.requirement
+        priority = _IDENTITY_PRIORITY.get(requirement.identity_type, 99)
+        candidate = (priority, link.is_required, link.rule.code_prefix)
+        per_identity = chosen.setdefault(code, {})
+        current = per_identity.get(requirement.id)
+        # Within an identity a required link beats an elective one; a
+        # lexically smaller prefix breaks a same-``is_required`` tie so the
+        # winner is deterministic. ``_bucket_rank`` orders best-first.
+        if current is None or _bucket_rank(candidate) < _bucket_rank(current):
+            per_identity[requirement.id] = candidate
+
+    overrides: dict[str, tuple[str, ...]] = {}
+    for code, per_identity in chosen.items():
+        # Order the identities by priority so the tuple is stable; the prefix
+        # is a secondary tie-break only relevant to same-priority identities.
+        ordered = sorted(per_identity.values(), key=lambda c: (c[0], c[2]))
+        overrides[code] = tuple(dict.fromkeys(c[2] for c in ordered))
     return overrides
+
+
+def _bucket_rank(candidate: tuple[int, bool, str]) -> tuple[int, str]:
+    """Best-first ordering of competing links WITHIN one identity.
+
+    ``candidate`` is ``(priority, is_required, prefix)``. Required links
+    rank ahead of elective ones (``0`` before ``1``); a lexically smaller
+    prefix breaks the remaining tie.
+    """
+    _priority, is_required, prefix = candidate
+    return (0 if is_required else 1, prefix)
 
 
 def required_course_codes_for_student(student: StudentRecord) -> frozenset[str]:
@@ -160,9 +223,15 @@ def load_student_total_completed_credits(student: StudentRecord) -> int:
     course code (keeping the largest per-row credit value) before summing —
     otherwise a re-taken 3-credit course would inflate the total to 6 and
     could clamp the total-credit deficit to 0, flipping 不可畢業 to 可畢業.
-    Falls back to the bucket snapshot when it is larger, so directly-seeded
-    buckets without matching enrollment rows (legacy / fixture data) don't
-    read as a spurious total-credit shortfall.
+
+    Counts from the completed-enrollment rows, never from the bucket
+    snapshot: F32 per-identity attribution writes a course designated by
+    several identities into EVERY one of their buckets (its 學分 fills both
+    the 系選修 and 學程 rings), so ``load_student_taken_credits`` double-lists
+    that course and its sum is not a real per-course total. The bucket
+    snapshot is used ONLY as a fallback for a student with no completed
+    enrollment rows at all — directly-seeded buckets (legacy / fixture data)
+    would otherwise read as a spurious total-credit shortfall.
     """
     if not student.pk:
         return 0
@@ -186,9 +255,14 @@ def load_student_total_completed_credits(student: StudentRecord) -> int:
         # count; collapsing them on ``code`` would drop one.
         key = (enrollment.course.school, enrollment.course.code)
         credits_by_course[key] = max(credits_by_course.get(key, 0), credits)
-    enrollment_total = sum(credits_by_course.values())
-    bucket_total = sum(load_student_taken_credits(student).values())
-    return max(enrollment_total, bucket_total)
+    if credits_by_course:
+        # Real per-course total: each course counted once. The bucket sum is
+        # deliberately NOT taken as a max here — it over-counts multi-identity
+        # courses (see docstring) and would re-inflate the canonical total.
+        return sum(credits_by_course.values())
+    # No completed enrollment rows: fall back to the directly-seeded bucket
+    # snapshot so legacy / fixture data doesn't read as a spurious shortfall.
+    return sum(load_student_taken_credits(student).values())
 
 
 def graduation_credit_threshold(student: StudentRecord) -> int:
@@ -208,6 +282,25 @@ def graduation_credit_threshold(student: StudentRecord) -> int:
         .values_list("requirement__total_required_credits", flat=True)
     )
     return max(values, default=0)
+
+
+def student_credit_totals(student: StudentRecord) -> tuple[int, int]:
+    """The single canonical ``(已修總學分, 應修畢業門檻)`` pair (F31).
+
+    Every page that shows a top-line 已修/應修總學分 — the course home, the
+    UC-9 planner sidebar, the UC-6 dashboard and the UC-7 feasibility summary
+    — reads this one function so the same student never sees four different
+    numbers. 已修 counts every completed credit once
+    (``load_student_total_completed_credits``); 應修 is the binding graduation
+    minimum across the student's identities
+    (``graduation_credit_threshold``), NOT a hardcoded 128. The threshold is
+    0 for a student with no identity, which the caller renders as
+    「尚未設定身分別」 rather than inventing a fake target.
+    """
+    return (
+        load_student_total_completed_credits(student),
+        graduation_credit_threshold(student),
+    )
 
 
 def build_offering_semesters(
@@ -577,11 +670,19 @@ def sync_credit_buckets_from_completions(student: StudentRecord) -> None:
     # permits it) and must accrue into its bucket ONCE — keep the largest
     # per-row credit value — or a re-take would double the bucket and could
     # falsely satisfy it. Same root cause the total-credit gate guards against.
-    credits_by_course: dict[tuple[str, str], tuple[str, int]] = {}
+    #
+    # F32 per-identity attribution: a linked course accrues into EVERY bucket
+    # its identities designate (``overrides[code]`` is a tuple), so a 學程
+    # course that is also a 系選修 elective fills both rings. Unlinked courses
+    # fall back to a single longest-prefix bucket.
+    credits_by_course: dict[tuple[str, str], tuple[tuple[str, ...], int]] = {}
     for enrollment in completed:
         code = enrollment.course.code
-        bucket = overrides.get(code) or _find_bucket_prefix(code, prefixes)
-        if bucket is None:
+        buckets = overrides.get(code)
+        if not buckets:
+            fallback = _find_bucket_prefix(code, prefixes)
+            buckets = (fallback,) if fallback is not None else ()
+        if not buckets:
             continue
         credits = (
             enrollment.credits_earned
@@ -595,11 +696,12 @@ def sync_credit_buckets_from_completions(student: StudentRecord) -> None:
         key = (enrollment.course.school, code)
         prev = credits_by_course.get(key)
         if prev is None or credits > prev[1]:
-            credits_by_course[key] = (bucket, credits)
+            credits_by_course[key] = (buckets, credits)
 
     totals: dict[str, int] = {}
-    for bucket, credits in credits_by_course.values():
-        totals[bucket] = totals.get(bucket, 0) + credits
+    for buckets, credits in credits_by_course.values():
+        for bucket in buckets:
+            totals[bucket] = totals.get(bucket, 0) + credits
 
     StudentCreditBucketRecord.objects.filter(student=student).delete()
     StudentCreditBucketRecord.objects.bulk_create([

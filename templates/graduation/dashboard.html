@@ -17,7 +17,18 @@
   <div class="flex items-baseline justify-between mb-1">
     <h1 class="text-[24px] font-bold tracking-tight">畢業規劃</h1>
   </div>
-  <p class="text-sm mb-5" style="color: var(--text-muted)">主修、雙主修與學程的畢業進度一覽。</p>
+  <p class="text-sm mb-2" style="color: var(--text-muted)">主修、雙主修與學程的畢業進度一覽。</p>
+  {% if identity_progress %}
+    <p class="text-sm mb-5" style="color: var(--text-muted)">
+      已修總學分
+      <strong style="color: var(--text); font-variant-numeric: tabular-nums">{{ total_completed_credits }}</strong>
+      {% if total_required_credits %}
+        / 應修畢業門檻 <strong style="color: var(--text); font-variant-numeric: tabular-nums">{{ total_required_credits }}</strong> 學分
+      {% else %}
+        （尚未設定身分別畢業門檻）
+      {% endif %}
+    </p>
+  {% endif %}
 
   {% if joined_name %}
     <div class="app-card p-3 mb-4" style="background: var(--success-50); border-color: var(--success-500);">

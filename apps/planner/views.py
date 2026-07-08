@@ -727,6 +727,7 @@ def _credit_summary_for_student(student_record: StudentRecord) -> dict:
         StudentCreditBucketRecord,
         StudentIdentityRecord,
     )
+    from apps.graduation.services import student_credit_totals
 
     buckets = (
         {
@@ -736,7 +737,11 @@ def _credit_summary_for_student(student_record: StudentRecord) -> dict:
         if student_record.pk
         else {}
     )
-    total_earned = sum(buckets.values())
+    # F31 canonical totals — the same 已修/應修 pair the home, dashboard and
+    # feasibility pages show. The per-category bars below still come from the
+    # Major's rule buckets, but the top-line numbers are shared so the student
+    # never sees the sidebar disagree with the dashboard.
+    total_earned, total_required = student_credit_totals(student_record)
 
     major_record = None
     if student_record.pk:
@@ -757,7 +762,7 @@ def _credit_summary_for_student(student_record: StudentRecord) -> dict:
     if major_record is None:
         return {
             "total_earned": total_earned,
-            "total_required": 0,
+            "total_required": total_required,
             "categories": [],
         }
 
@@ -775,7 +780,7 @@ def _credit_summary_for_student(student_record: StudentRecord) -> dict:
 
     return {
         "total_earned": total_earned,
-        "total_required": major_record.total_required_credits,
+        "total_required": total_required,
         "categories": categories,
     }
 

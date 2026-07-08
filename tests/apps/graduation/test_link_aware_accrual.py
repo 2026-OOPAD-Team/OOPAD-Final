@@ -69,8 +69,10 @@ def _structure_with_linked_elective() -> tuple[StudentRecord, CourseRecord]:
 def test_overrides_map_linked_courses_to_their_rule_prefix():
     student, _ = _structure_with_linked_elective()
     overrides = load_student_bucket_overrides(student)
-    assert overrides["CSU0001"] == "CSU"   # required link
-    assert overrides["CSU0033"] == "CSC"   # elective link beats CSU prefix
+    # F32: the value is a per-identity tuple of buckets. Here each course is
+    # linked by a single identity, so each maps to a length-1 tuple.
+    assert overrides["CSU0001"] == ("CSU",)   # required link
+    assert overrides["CSU0033"] == ("CSC",)   # elective link beats CSU prefix
 
 
 def test_bucket_sync_classifies_linked_elective_into_elective_bucket():
