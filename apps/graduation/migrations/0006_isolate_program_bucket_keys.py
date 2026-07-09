@@ -9,7 +9,7 @@ This data migration rewrites the already-stored PROGRAM rule prefixes so
 the fix takes effect without a forced re-seed. Idempotent: a prefix that
 already contains the separator is left untouched.
 """
-from django.db import migrations
+from django.db import migrations, models
 
 _SEP = "#"
 
@@ -41,6 +41,21 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        # Widen the prefix columns BEFORE writing the ``prefix#code``
+        # isolation keys — a key can reach 3+1+32 chars, over the old
+        # max_length=16. Postgres enforces the length (SQLite does not), so
+        # without this the data step below fails with "value too long" and
+        # the whole preDeploy migrate aborts.
+        migrations.AlterField(
+            model_name="requirementrulerecord",
+            name="code_prefix",
+            field=models.CharField(max_length=64),
+        ),
+        migrations.AlterField(
+            model_name="studentcreditbucketrecord",
+            name="code_prefix",
+            field=models.CharField(max_length=64),
+        ),
         migrations.RunPython(
             isolate_program_bucket_keys, revert_program_bucket_keys,
         ),

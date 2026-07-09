@@ -32,7 +32,7 @@ class RequirementRuleRecord(models.Model):
         related_name="rules",
     )
     name = models.CharField(max_length=64)
-    code_prefix = models.CharField(max_length=16)
+    code_prefix = models.CharField(max_length=64)
     min_credits = models.PositiveSmallIntegerField()
     max_credits = models.PositiveSmallIntegerField(null=True, blank=True)
 
@@ -120,7 +120,7 @@ class StudentCreditBucketRecord(models.Model):
         on_delete=models.CASCADE,
         related_name="graduation_credit_buckets",
     )
-    code_prefix = models.CharField(max_length=16)
+    code_prefix = models.CharField(max_length=64)
     earned_credits = models.PositiveSmallIntegerField()
 
     class Meta:
