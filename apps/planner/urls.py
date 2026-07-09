@@ -8,6 +8,11 @@ urlpatterns = [
     path("", views.PlannerView.as_view(), name="planner"),
     path("compare/", views.CompareView.as_view(), name="compare"),
     path("<str:version_id>/edit/", views.EditView.as_view(), name="edit"),
+    path(
+        "<str:version_id>/apply/",
+        views.ApplyVersionView.as_view(),
+        name="apply",
+    ),
     path("future/", views.FuturePlannerView.as_view(), name="future"),
     path(
         "future/save/",

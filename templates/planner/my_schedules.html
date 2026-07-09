@@ -26,6 +26,40 @@
       </p>
     </div>
   {% else %}
+
+  {% if apply_result %}
+    {% if apply_result.error %}
+      <div class="app-card p-3 mb-4" style="background: var(--danger-50, #fef2f2); border-color: var(--danger-500);">
+        <p class="text-[13px]" style="color: var(--danger-700)">{{ apply_result.error }}</p>
+      </div>
+    {% else %}
+      <div class="app-card p-4 mb-4" style="background: var(--bg-subtle); border-color: var(--border);">
+        <p class="text-sm font-semibold mb-2">方案套用結果</p>
+        {% if apply_result.applied %}
+          <p class="text-[13px] mb-1" style="color: var(--success-700)">
+            已套用 {{ apply_result.applied|length }} 門課至本學期已選課程：{% for c in apply_result.applied %}{{ c.name }}{% if not forloop.last %}、{% endif %}{% endfor %}
+          </p>
+        {% endif %}
+        {% if apply_result.already %}
+          <p class="text-[13px] mb-1" style="color: var(--text-muted)">
+            已在課表中，略過 {{ apply_result.already|length }} 門：{% for c in apply_result.already %}{{ c.name }}{% if not forloop.last %}、{% endif %}{% endfor %}
+          </p>
+        {% endif %}
+        {% if apply_result.rejected %}
+          <p class="text-[13px] mb-1" style="color: var(--danger-700)">未套用 {{ apply_result.rejected|length }} 門：</p>
+          <ul class="text-[13px] ml-4 list-disc" style="color: var(--danger-700)">
+            {% for r in apply_result.rejected %}
+              <li>{{ r.name }}（{{ r.reason }}）</li>
+            {% endfor %}
+          </ul>
+        {% endif %}
+        {% if not apply_result.applied and not apply_result.already and not apply_result.rejected %}
+          <p class="text-[13px]" style="color: var(--text-muted)">此方案沒有可套用的課程。</p>
+        {% endif %}
+      </div>
+    {% endif %}
+  {% endif %}
+
   <div class="grid gap-5" style="grid-template-columns: 1fr 380px;">
     <!-- LEFT main -->
     <main class="space-y-5 min-w-0">
@@ -138,7 +172,11 @@
                     <span>{{ v.course_count }} 門</span>
                   </div>
                 </a>
-                <div class="mt-1 text-right">
+                <div class="mt-1.5 flex items-center justify-between gap-2">
+                  <form method="post" action="{% url 'planner:apply' version_id=v.version_id %}" class="inline m-0">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-primary btn-sm">套用到課表</button>
+                  </form>
                   <a href="{% url 'planner:email' version_id=v.version_id %}" class="text-[11px]" style="color: var(--primary-700)">產生加簽信 →</a>
                 </div>
               </li>

@@ -1491,6 +1491,51 @@ def _merge_query_params(url: str, params: dict[str, str]) -> str:
     return urlunsplit(parts._replace(query=_urlencode(query)))
 
 
+def _occupied_slot_map(active_rows, exclude_code: str | None = None) -> dict[tuple, str]:
+    """Map ``(day, period) -> course name`` for PLANNED/ENROLLED rows.
+
+    ``exclude_code`` drops every slot contributed by that course so a
+    PLANNED row being upgraded to ENROLLED can never be reported as
+    clashing with itself. Shared by the 直接選課 (EnrollView) and 套用方案
+    (ApplyVersionView) conflict checks so the UC-2 timeslot gate lives in
+    exactly one place.
+    """
+    occupied: dict[tuple, str] = {}
+    for e in active_rows:
+        if exclude_code is not None and e.course.code == exclude_code:
+            continue
+        for slot in (e.course.timeslots or []):
+            occupied[(slot.get("day"), slot.get("period"))] = e.course.name
+    return occupied
+
+
+def _first_conflict(record: CourseRecord, occupied: dict[tuple, str]) -> str | None:
+    """Return the name of the first course ``record`` clashes with, or None."""
+    for slot in (record.timeslots or []):
+        clash = occupied.get((slot.get("day"), slot.get("period")))
+        if clash:
+            return clash
+    return None
+
+
+def _write_enrolled(student_record: StudentRecord, record: CourseRecord) -> None:
+    """Upsert a current-term ENROLLED row for ``record``.
+
+    ``update_or_create`` on the (student, course, semester) unique key so a
+    previously DROPPED or PLANNED row for this course this term flips to
+    ENROLLED instead of spawning a duplicate. Shared by the 直接選課 and
+    套用方案 write paths so the enrolment write stays identical.
+    """
+    from apps.core.models import StudentCourseEnrollmentRecord
+
+    StudentCourseEnrollmentRecord.objects.update_or_create(
+        student=student_record,
+        course=record,
+        semester=current_semester.CODE,
+        defaults={"status": StudentCourseEnrollmentRecord.Status.ENROLLED},
+    )
+
+
 class EnrollView(View):
     """POST /planner/enroll/ — 直接選課.
 
@@ -1590,19 +1635,13 @@ class EnrollView(View):
 
         # UC-2 conflict gate: a course that overlaps the current schedule
         # can't be enrolled directly — the candidate-pool compare flow is
-        # the place to resolve that.
-        occupied: dict[tuple, str] = {}
-        for e in active:
-            # Skip the same course when upgrading a PLANNED row (F07-3), so
-            # the course can never be reported as clashing with itself.
-            if e.course.code == record.code:
-                continue
-            for slot in (e.course.timeslots or []):
-                occupied[(slot.get("day"), slot.get("period"))] = e.course.name
-        for slot in (record.timeslots or []):
-            clash = occupied.get((slot.get("day"), slot.get("period")))
-            if clash:
-                return fail(f"與「{clash}」衝堂，無法直接選課", 409)
+        # the place to resolve that. ``exclude_code`` skips the same course
+        # when upgrading a PLANNED row (F07-3), so it can never be reported
+        # as clashing with itself.
+        occupied = _occupied_slot_map(active, exclude_code=record.code)
+        clash = _first_conflict(record, occupied)
+        if clash:
+            return fail(f"與「{clash}」衝堂，無法直接選課", 409)
 
         # F16 eligibility gates. These run only for a genuinely NEW
         # enrollment — an already-active course short-circuited above as
@@ -1628,14 +1667,7 @@ class EnrollView(View):
         # existing row (DROPPED here, since PLANNED/ENROLLED short-circuited
         # above as idempotent) to ENROLLED, so the state matches the ok
         # response.
-        StudentCourseEnrollmentRecord.objects.update_or_create(
-            student=student_record,
-            course=record,
-            semester=current_semester.CODE,
-            defaults={
-                "status": StudentCourseEnrollmentRecord.Status.ENROLLED,
-            },
-        )
+        _write_enrolled(student_record, record)
         if wants_json:
             return JsonResponse({
                 "ok": True,
@@ -1717,6 +1749,156 @@ class EnrollView(View):
     def _next_url_with_params(cls, request: HttpRequest, params: dict[str, str]) -> str:
         """Merge banner params into the ``next`` URL, query-aware."""
         return _merge_query_params(cls._next_url(request), params)
+
+
+# ---------------------------------------------------------------------------
+# F05 — apply a saved version onto the real schedule
+# ---------------------------------------------------------------------------
+
+APPLY_RESULT_SESSION_KEY = "planner_apply_result"
+
+
+class ApplyVersionView(View):
+    """POST /planner/<version_id>/apply/ — 一鍵套用方案為實際課表.
+
+    Turns a saved ``TimetableVersionRecord`` into this term's real 已選課程
+    by ENROLLING each of its courses. 套用 = 直接選課: every course must
+    clear the SAME gates a manual 選課 does, reusing
+    ``EnrollView._eligibility_gate`` (當期開課 / 先修 / 容量) and the shared
+    ``_occupied_slot_map`` / ``_first_conflict`` timeslot check — nothing
+    is re-derived here.
+
+    Merge semantics (never clears the existing schedule):
+      - eligible, conflict-free courses are ENROLLED (a matching PLANNED
+        candidate this term is upgraded in place);
+      - a course already ENROLLED this term is an idempotent skip;
+      - a course that clashes with the existing schedule OR an
+        earlier-applied course in the same plan, or that fails a gate, is
+        NOT written and is collected into 未套用 with a per-course reason.
+
+    The outcome is stashed one-shot in the session and surfaced as a
+    banner on the my-schedules page (never silently swallowed). Anonymous
+    users are redirected to login, writing nothing.
+    """
+
+    http_method_names = ["post"]
+
+    def post(self, request, version_id, *args, **kwargs):
+        from apps.core.models import StudentCourseEnrollmentRecord
+        from apps.planner.models import TimetableVersionRecord
+
+        student_record = _resolve_student_record(request)
+        if student_record is None or not student_record.pk:
+            login_next = reverse("planner:my-schedules")
+            return HttpResponseRedirect(
+                f"{reverse('core:login')}?next={login_next}"
+            )
+
+        my_schedules_url = reverse("planner:my-schedules")
+        version = (
+            TimetableVersionRecord.objects
+            .filter(student=student_record, version_id=version_id)
+            .first()
+        )
+        if version is None:
+            self._stash(request, {
+                "error": f"找不到方案 {version_id}",
+                "applied": [], "already": [], "rejected": [],
+            })
+            return HttpResponseRedirect(my_schedules_url)
+
+        codes = [c for c in (version.course_codes or []) if c]
+        records_by_code = {
+            r.code: r
+            for r in CourseRecord.objects.select_related("teacher").filter(
+                code__in=codes,
+            )
+        }
+
+        active = list(
+            StudentCourseEnrollmentRecord.objects
+            .filter(
+                student=student_record,
+                status__in=[
+                    StudentCourseEnrollmentRecord.Status.PLANNED,
+                    StudentCourseEnrollmentRecord.Status.ENROLLED,
+                ],
+            )
+            .select_related("course")
+        )
+        enrolled_this_term = {
+            e.course.code for e in active
+            if e.semester == current_semester.CODE
+            and e.status == StudentCourseEnrollmentRecord.Status.ENROLLED
+        }
+        # Slots claimed by courses applied earlier in THIS batch, so the
+        # plan's courses are checked against each other as well as the
+        # existing schedule.
+        applied_slots: dict[tuple, str] = {}
+
+        applied: list[str] = []
+        already: list[str] = []
+        rejected: list[dict[str, str]] = []
+
+        for code in codes:
+            record = records_by_code.get(code)
+            if record is None:
+                rejected.append({
+                    "code": code, "name": code, "reason": "查無此課程",
+                })
+                continue
+            if code in enrolled_this_term:
+                already.append(code)
+                continue
+
+            # Conflict gate — existing PLANNED/ENROLLED (minus this same
+            # course) plus courses already applied in this batch.
+            occupied = _occupied_slot_map(active, exclude_code=code)
+            occupied.update(applied_slots)
+            clash = _first_conflict(record, occupied)
+            if clash:
+                rejected.append({
+                    "code": code, "name": record.name,
+                    "reason": f"與「{clash}」衝堂",
+                })
+                continue
+
+            # F16 eligibility gates — reuse EnrollView's gate verbatim.
+            gate_error = EnrollView._eligibility_gate(record, student_record)
+            if gate_error is not None:
+                logger.info(
+                    "apply gate blocked student=%s version=%s course=%s: %s",
+                    getattr(student_record, "student_id", "?"),
+                    version_id, record.code, gate_error,
+                )
+                rejected.append({
+                    "code": code, "name": record.name, "reason": gate_error,
+                })
+                continue
+
+            _write_enrolled(student_record, record)
+            applied.append(code)
+            enrolled_this_term.add(code)
+            for slot in (record.timeslots or []):
+                applied_slots[(slot.get("day"), slot.get("period"))] = record.name
+
+        self._stash(request, {
+            "version_id": version_id,
+            "applied": applied,
+            "already": already,
+            "rejected": rejected,
+        })
+        logger.info(
+            "apply version student=%s version=%s applied=%d already=%d rejected=%d",
+            getattr(student_record, "student_id", "?"),
+            version_id, len(applied), len(already), len(rejected),
+        )
+        return HttpResponseRedirect(my_schedules_url)
+
+    @staticmethod
+    def _stash(request, payload: dict) -> None:
+        """One-shot flash: MySchedulesView pops it on the next render."""
+        request.session[APPLY_RESULT_SESSION_KEY] = payload
 
 
 # ---------------------------------------------------------------------------
@@ -2692,6 +2874,34 @@ class MySchedulesView(MobileAwareView):  # supporting
 
         # Grid cells.
         grid_cells = _grid_cells_from_courses(domain_courses)
+
+        # F05 one-shot apply-result flash (set by ApplyVersionView). Popped
+        # so it shows exactly once, then enriched with course names for the
+        # banner.
+        apply_flash = self.request.session.pop(APPLY_RESULT_SESSION_KEY, None)
+        apply_result = None
+        if apply_flash:
+            flash_codes = [
+                *apply_flash.get("applied", []),
+                *apply_flash.get("already", []),
+            ]
+            names = {
+                c.code: c.name
+                for c in CourseRecord.objects.filter(code__in=flash_codes)
+            }
+            apply_result = {
+                "error": apply_flash.get("error"),
+                "applied": [
+                    {"code": c, "name": names.get(c, c)}
+                    for c in apply_flash.get("applied", [])
+                ],
+                "already": [
+                    {"code": c, "name": names.get(c, c)}
+                    for c in apply_flash.get("already", [])
+                ],
+                "rejected": apply_flash.get("rejected", []),
+            }
+        context["apply_result"] = apply_result
 
         context["available"] = True
         context["enrolled_courses"] = enrolled_rows
