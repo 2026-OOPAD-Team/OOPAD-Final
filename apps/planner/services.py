@@ -29,7 +29,6 @@ from apps.planner.models import TimetableVersionRecord
 from domain.core.student import Student
 from domain.core.timeslot import TimeSlot
 from domain.graduation.tracker import SimpleGraduationTracker
-from domain.planner.future_planner import FuturePlanner
 from domain.planner.timetable_planner import TimetablePlanner
 from domain.planner.timetable_version import TimetableVersion
 from domain.tools.enrollment_simulator import EnrollmentSimulator
@@ -113,12 +112,6 @@ def candidate_pool_count(student_record: StudentRecord) -> int:
         if code:
             codes.add(code)
     return len(codes)
-
-
-def build_future_planner_for_student(student_record: StudentRecord) -> FuturePlanner:
-    """Initialize a FuturePlanner for UC-9 four-year planning."""
-    student = _student_with_enrollments(student_record)
-    return FuturePlanner(student=student)
 
 
 def build_planner_for_student(student_record: StudentRecord) -> TimetablePlanner:

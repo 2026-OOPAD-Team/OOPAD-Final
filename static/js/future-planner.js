@@ -53,12 +53,20 @@
     })),
     saveUrl: payload.save_url || '/planner/future/save/',
     searchUrl: payload.search_url || '/planner/future/search/',
+    candidateBatchAddUrl: payload.candidate_batch_add_url || '/planner/candidates/batch-add/',
     available: payload.available !== false,
   };
 
   // Catalog search results (raw rows from /planner/future/search/).
   // Kept outside `state` because they are transient UI, not plan data.
   let searchResults = [];
+
+  // Semester indices (as strings) with an in-flight "加入候選池" request.
+  // Kept outside `state` for the same reason as `searchResults` above —
+  // it is transient request bookkeeping, not persisted plan data. Read
+  // by renderColumns() to disable the button and show "加入中…" for the
+  // duration of the fetch.
+  const pendingPoolAdd = new Set();
 
   // Seed plan from server snapshot. Server emits { "0": [{code,...}], ... }
   // already including past/current real enrollment + any saved future
@@ -118,6 +126,17 @@
       const credits = courses.reduce((acc, c) => acc + (c.credits || 0), 0);
       const editable = isEditableSemester(i);
       const status = termStatus(i);
+      const poolPending = pendingPoolAdd.has(idxStr);
+      const poolLabel = poolPending
+        ? '加入中…'
+        : (courses.length ? `＋ 加入候選池 (${courses.length})` : '＋ 加入候選池');
+      const poolDisabled = poolPending || courses.length === 0;
+      const poolTitle = courses.length
+        ? '把本學期規劃的課批次加入候選池'
+        : '本學期尚未排課，無法加入候選池';
+      const poolBtn = editable
+        ? `<button type="button" class="btn btn-secondary btn-sm" data-act="add-to-pool" data-idx="${i}" ${poolDisabled ? 'disabled' : ''} title="${escapeHtml(poolTitle)}" style="width: 100%; margin-top: 4px; font-size: 11px; padding: 3px 6px;">${escapeHtml(poolLabel)}</button>`
+        : '';
       const badge = status === 'done'
         ? '<span class="badge" style="background:var(--success-500); color:#fff">已修</span>'
         : status === 'current'
@@ -156,6 +175,7 @@
             ${badge}
           </div>
           <p class="text-[10.5px] mt-0.5" style="color: var(--text-muted); font-family: var(--font-mono);">${courses.length} 門 · ${credits} 學分</p>
+          ${poolBtn}
         </div>
         <div class="${bodyClasses.join(' ')}" ${dropAttrs}>
           ${chipsHtml}
@@ -639,6 +659,70 @@
     doSave();
   };
 
+  // ------- F26-2: future plan -> candidate pool ------------------------
+  // Each editable semester column gets a "加入候選池" button (rendered in
+  // renderColumns()) that batch-posts that semester's planned course
+  // codes to the shared /planner/candidates/batch-add/ endpoint (the
+  // same one the F23 batch-select page uses). This does not touch
+  // state.plan or trigger a plan autosave — it only reads the current
+  // plan to build the request body.
+
+  function addSemesterToPool(idx) {
+    const idxStr = String(idx);
+    if (pendingPoolAdd.has(idxStr)) return; // already in flight
+    const courses = state.plan[idxStr] || [];
+    const codes = courses.map(c => c.code);
+    if (!codes.length) {
+      showToast('本學期尚未排課，無法加入候選池', 'info');
+      return;
+    }
+    pendingPoolAdd.add(idxStr);
+    rerender(); // shows "加入中…" + disables the button for this column
+
+    fetch(state.candidateBatchAddUrl, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRFToken': getCsrfToken(),
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify({ course_codes: codes }),
+    }).then(resp => resp.json().then(data => ({ status: resp.status, data })))
+      .then(({ status, data }) => {
+        pendingPoolAdd.delete(idxStr);
+        rerender();
+        if (status === 200 && data && data.ok) {
+          const addedN = (data.added || []).length;
+          const existsN = (data.skipped_exists || []).length;
+          const fullN = (data.skipped_full || []).length;
+          const unknownN = (data.unknown || []).length;
+          const skippedN = existsN + fullN + unknownN;
+          if (skippedN === 0) {
+            showToast(`已將本學期 ${addedN} 門課加入候選池`, 'ok');
+            return;
+          }
+          const reasons = [];
+          if (existsN) reasons.push(`已在池 ${existsN}`);
+          if (fullN) reasons.push(`已滿 ${fullN}`);
+          if (unknownN) reasons.push(`查無 ${unknownN}`);
+          showToast(
+            `加入 ${addedN} 門，${skippedN} 門未加（${reasons.join('、')}）`,
+            addedN ? 'ok' : 'err',
+          );
+        } else {
+          const msg = (data && data.error) || `HTTP ${status}`;
+          showToast(`加入候選池失敗：${msg}`, 'err');
+        }
+      })
+      .catch(err => {
+        pendingPoolAdd.delete(idxStr);
+        rerender();
+        showToast(`加入候選池失敗：${err && err.message ? err.message : err}`, 'err');
+      });
+  }
+
   // ------- prereq check ------------------------------------------------
 
   function allPlacedCodesUpTo(idx) {
@@ -800,6 +884,11 @@
     }
     const kind = act.dataset.act;
     const code = act.dataset.code;
+    if (kind === 'add-to-pool') {
+      e.stopPropagation();
+      addSemesterToPool(Number(act.dataset.idx));
+      return;
+    }
     if (kind === 'search-add' && code) {
       e.stopPropagation();
       addSearchResultToTray(code);

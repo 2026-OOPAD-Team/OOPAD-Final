@@ -10,6 +10,7 @@ from __future__ import annotations
 from urllib.parse import parse_qsl, urlsplit
 
 import pytest
+from bs4 import BeautifulSoup
 from django.urls import reverse
 
 from apps.core.models import (
@@ -220,3 +221,127 @@ def test_batch_add_renders_candidate_banners(client) -> None:
         _batch_add_url(), {"candidate_error": "未知課程代碼: NOSUCH"},
     )
     assert "未知課程代碼: NOSUCH" in response.content.decode("utf-8")
+
+
+# ---------------------------------------------------------------------------
+# Multi-select batch UI: a checkbox per row plus a single "批次加入候選"
+# action that posts every checked code to the shared batch-add endpoint.
+# The checkboxes must not be nested inside the existing per-row 直接選課 /
+# 加入候選 forms (HTML forbids nested <form>), so this pins the markup
+# shape rather than the (untestable without a JS runtime) fetch behaviour.
+# ---------------------------------------------------------------------------
+
+
+def test_page_renders_a_checkbox_per_row(client) -> None:
+    _seed_catalog()
+    response = client.get(_batch_add_url())
+    content = response.content.decode("utf-8")
+    assert content.count('class="batch-course-checkbox" data-code="TST0001"') == 1
+    assert content.count('class="batch-course-checkbox" data-code="TST0002"') == 1
+    # 30 rows on page 1. Anchored on the class attribute (not the bare
+    # class name) so the inline JS's own references to the class don't
+    # inflate the count.
+    assert content.count('class="batch-course-checkbox"') == 30
+
+
+def test_page_renders_batch_select_bar_targeting_shared_endpoint(client) -> None:
+    """The batch-select bar's submit button must point (via the bar's data
+    attribute) at the shared candidate-batch-add endpoint, not a bespoke
+    one — this is the same JSON endpoint CandidateBatchAddView backs."""
+    _seed_catalog()
+    response = client.get(_batch_add_url())
+    content = response.content.decode("utf-8")
+    assert 'id="batch-select-bar"' in content
+    assert f'data-batch-add-url="{reverse("planner:candidate-batch-add")}"' in content
+    assert 'id="batch-select-submit"' in content
+    assert "批次加入候選" in content
+    # Disabled until something is checked (empty-selection state).
+    assert '<button\n      type="button"\n      id="batch-select-submit"' in content
+    assert "disabled" in content
+
+
+def test_checkboxes_are_not_nested_inside_per_row_forms(client) -> None:
+    """The checkbox column must sit outside the two per-row <form> blocks:
+    nesting a <form> (or form-like control meant to be posted as a batch)
+    inside another <form> is invalid HTML and would confuse browsers about
+    which submit fires. Parse the actual DOM (not a substring/index check,
+    which can't tell "before this form opens" apart from "inside a form
+    that opened earlier") and assert the checkbox has no <form> ancestor
+    at all.
+    """
+    _seed_catalog()
+    response = client.get(_batch_add_url())
+    content = response.content.decode("utf-8")
+    soup = BeautifulSoup(content, "html.parser")
+    checkbox = soup.find("input", attrs={"data-code": "TST0002"})
+    assert checkbox is not None
+    assert checkbox.find_parent("form") is None
+
+
+def test_page_explains_relationship_to_course_search(client) -> None:
+    """F23 honesty fix: the batch page must not read as a silent reskin of
+    course search — it should say what's different (multi-select) and
+    link to search for the single-course flow."""
+    _seed_catalog()
+    response = client.get(_batch_add_url())
+    content = response.content.decode("utf-8")
+    assert reverse("courses:search") in content
+    assert "勾選多門課" in content
+
+
+# ---------------------------------------------------------------------------
+# already_codes must match EnrollView's active_statuses (PLANNED/ENROLLED
+# only), not every StudentCourseEnrollmentRecord regardless of status. A
+# course the student DROPPED is fair game again on the search page and via
+# 直接選課 — the batch page hid it entirely, which is the F23 status bug.
+# ---------------------------------------------------------------------------
+
+
+def test_dropped_course_reappears_in_addable_list(client) -> None:
+    """A previously-DROPPED course must still show up as addable — dropping
+    a course is not a permanent exclusion, and the search page / EnrollView
+    both let the student re-add it directly."""
+    student = _seed_catalog()
+    course = CourseRecord.objects.get(code="TST0002")
+    StudentCourseEnrollmentRecord.objects.create(
+        student=student, course=course, semester="114-2",
+        status=StudentCourseEnrollmentRecord.Status.DROPPED,
+    )
+    response = client.get(_batch_add_url())
+    codes = [row["code"] for row in response.context["rows"]]
+    assert "TST0002" in codes
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        StudentCourseEnrollmentRecord.Status.PLANNED,
+        StudentCourseEnrollmentRecord.Status.ENROLLED,
+    ],
+)
+def test_planned_or_enrolled_course_stays_excluded(client, status) -> None:
+    """PLANNED/ENROLLED rows must still exclude the course — this pins the
+    behaviour EnrollView's ``active_statuses`` already enforces, so the two
+    views keep agreeing on what counts as "already on the schedule"."""
+    student = _seed_catalog()
+    course = CourseRecord.objects.get(code="TST0003")
+    StudentCourseEnrollmentRecord.objects.create(
+        student=student, course=course, semester="114-2", status=status,
+    )
+    response = client.get(_batch_add_url())
+    codes = [row["code"] for row in response.context["rows"]]
+    assert "TST0003" not in codes
+
+
+def test_completed_course_reappears_in_addable_list(client) -> None:
+    """A COMPLETED (past-semester) course is also not an active pick and
+    must be addable again, same as DROPPED."""
+    student = _seed_catalog()
+    course = CourseRecord.objects.get(code="TST0004")
+    StudentCourseEnrollmentRecord.objects.create(
+        student=student, course=course, semester="113-2",
+        status=StudentCourseEnrollmentRecord.Status.COMPLETED,
+    )
+    response = client.get(_batch_add_url())
+    codes = [row["code"] for row in response.context["rows"]]
+    assert "TST0004" in codes

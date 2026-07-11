@@ -41,6 +41,11 @@ urlpatterns = [
         name="candidate-add",
     ),
     path(
+        "candidates/batch-add/",
+        views.CandidateBatchAddView.as_view(),
+        name="candidate-batch-add",
+    ),
+    path(
         "candidates/remove/",
         views.CandidateRemoveView.as_view(),
         name="candidate-remove",

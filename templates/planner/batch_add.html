@@ -3,11 +3,12 @@
 {% block title %}批次加入候選池 · NTNU CourseHub{% endblock %}
 {% block extra_head %}
 <style>
-  .batch-head { display: grid; grid-template-columns: 100px 1fr 200px 70px 90px 80px 184px; gap: 12px; padding: 10px 12px; background: var(--bg-subtle); font-size: 11px; color: var(--text-muted); letter-spacing: .04em; font-weight: 600; }
-  .course-row { display: grid; grid-template-columns: 100px 1fr 200px 70px 90px 80px 184px; gap: 12px; align-items: center; padding: 12px; border-top: 1px solid var(--border); font-size: 13.5px; }
+  .batch-head { display: grid; grid-template-columns: 28px 100px 1fr 200px 70px 90px 80px 184px; gap: 12px; padding: 10px 12px; background: var(--bg-subtle); font-size: 11px; color: var(--text-muted); letter-spacing: .04em; font-weight: 600; }
+  .course-row { display: grid; grid-template-columns: 28px 100px 1fr 200px 70px 90px 80px 184px; gap: 12px; align-items: center; padding: 12px; border-top: 1px solid var(--border); font-size: 13.5px; }
   .course-row:hover { background: var(--bg-hover); }
   .course-row[data-conflict="true"] { background: var(--danger-50); }
   [data-theme="dark"] .course-row[data-conflict="true"] { background: rgba(194,65,12,.12); }
+  .batch-select-bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
   @media (max-width: 767px) {
     /* Card-ish two-row layout on phones: the 7-column grid needs
        1000px+ of width and forced horizontal panning. Line 1 = name +
@@ -19,7 +20,8 @@
        horizontal panning; same specificity, but this sheet loads later. */
     .course-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 12px 14px; min-width: 0; }
     .course-row .course-code { display: none; }
-    .course-row .course-main { flex: 1 1 100%; }
+    .course-row .course-select { flex: 0 0 auto; order: -1; }
+    .course-row .course-main { flex: 1 1 auto; }
     .course-row .course-slot,
     .course-row .course-credits,
     .course-row .course-cat,
@@ -40,7 +42,10 @@
   <div class="flex items-baseline justify-between mb-1">
     <h1 class="text-[24px] font-bold tracking-tight">批次加入候選池</h1>
   </div>
-  <p class="text-sm mb-5" style="color: var(--text-muted)">瀏覽未加入的課程，與目前課表衝堂的會被標示。</p>
+  <p class="text-sm mb-1" style="color: var(--text-muted)">瀏覽未加入的課程，與目前課表衝堂的會被標示。</p>
+  <p class="text-xs mb-5" style="color: var(--text-muted)">
+    篩選條件與 <a href="{% url 'courses:search' %}" style="color: var(--primary-700)">課程搜尋</a> 相同，這裡的差異是可以勾選多門課後一次加入候選池；只想找課或選單一門課請用課程搜尋。
+  </p>
 
   {% if not available %}
     <div class="app-card p-6 text-center">
@@ -82,8 +87,36 @@
     </span>
   </div>
 
+  {% comment %}批次加入候選工具列。checkbox 不在任何 form 內，避免與下面
+  每列各自獨立的「直接選課／加入候選」form 巢狀；勾選狀態由 inline JS 收集後
+  以 fetch POST 到 candidate-batch-add 端點（JSON body），不使用 form
+  submit，所以不會有巢狀 form 的問題。{% endcomment %}
+  {% comment %}全選控制只放在這個 always-visible 的 sticky bar，不放在
+  .batch-head。.batch-head 在手機版（@media max-width:767px）整個
+  display:none，若全選只存在表頭，手機上就完全無法全選（靜默退化）。
+  bar 在桌機與手機都可見，所以全選在兩種尺寸都可用。{% endcomment %}
+  <div
+    id="batch-select-bar"
+    class="batch-select-bar app-card p-3 mb-3"
+    data-batch-add-url="{% url 'planner:candidate-batch-add' %}"
+  >
+    <label class="text-xs font-medium inline-flex items-center gap-1.5" style="cursor: pointer;">
+      <input type="checkbox" id="batch-select-all" aria-label="全選本頁可加入課程">
+      全選本頁
+    </label>
+    <span id="batch-select-count" class="text-xs font-medium" style="color: var(--text-muted)">已選 0 門</span>
+    <button
+      type="button"
+      id="batch-select-submit"
+      class="btn btn-primary btn-sm batch-select-submit"
+      disabled
+    >批次加入候選</button>
+    <span id="batch-select-feedback" class="text-xs" role="status" aria-live="polite"></span>
+  </div>
+
   <div class="app-card overflow-hidden" style="padding: 0;">
     <div class="batch-head">
+      <div aria-hidden="true"></div>
       <div>課號</div>
       <div>課名 · 教師</div>
       <div>時段</div>
@@ -94,6 +127,7 @@
     </div>
     {% for row in page_obj %}
       <div class="course-row" data-conflict="{{ row.is_conflict|yesno:'true,false' }}">
+        <span class="course-select"><input type="checkbox" class="batch-course-checkbox" data-code="{{ row.code }}" aria-label="勾選 {{ row.name }}，加入候選池"></span>
 <span class="course-code text-xs font-mono" style="color: var(--text-muted)">{{ row.code }}</span>
         <div class="course-main">
           <a href="{% url 'reviews:detail' course_code=row.code %}" class="u-clamp-2 font-medium hover:underline" title="{% if row.annotation %}{{ row.annotation }}{% else %}{{ row.name }}{% endif %}">{{ row.name }}</a>
@@ -153,4 +187,147 @@
 
   {% endif %}
 </div>
+{% endblock %}
+{% block extra_scripts %}
+<script>
+// 批次加入候選：checkbox 不放在任何 form 內（每列既有的「直接選課／加入
+// 候選」各自是獨立 form，一個大 form 包住 checkbox 會與它們巢狀），改用
+// inline JS 收集勾選的課號，fetch POST 到 candidate-batch-add 端點
+// （JSON body），四態（loading / error / empty / success）都在
+// #batch-select-feedback 呈現，不靜默吞錯。
+(function () {
+  var bar = document.getElementById('batch-select-bar');
+  if (!bar) return;
+  var batchAddUrl = bar.dataset.batchAddUrl;
+  var countEl = document.getElementById('batch-select-count');
+  var submitBtn = document.getElementById('batch-select-submit');
+  var feedbackEl = document.getElementById('batch-select-feedback');
+  var selectAllEl = document.getElementById('batch-select-all');
+  var submitBtnDefaultText = submitBtn ? submitBtn.textContent : '批次加入候選';
+
+  function getCookie(name) {
+    var match = document.cookie.match(new RegExp('(^|; )' + name + '=([^;]+)'));
+    return match ? decodeURIComponent(match[2]) : '';
+  }
+
+  function courseCheckboxes() {
+    return Array.prototype.slice.call(document.querySelectorAll('.batch-course-checkbox'));
+  }
+
+  function checkedCheckboxes() {
+    return courseCheckboxes().filter(function (cb) { return cb.checked; });
+  }
+
+  function setFeedback(text, isError) {
+    if (!feedbackEl) return;
+    feedbackEl.textContent = text || '';
+    feedbackEl.style.color = isError ? 'var(--danger-600)' : 'var(--success-700)';
+  }
+
+  function setControlsDisabled(disabled) {
+    courseCheckboxes().forEach(function (cb) { cb.disabled = disabled; });
+    if (selectAllEl) selectAllEl.disabled = disabled;
+  }
+
+  // Recomputed after every checkbox change and after every batch submit:
+  // the count label, the submit button's enabled state (empty selection ->
+  // disabled, matching the four-state UI contract), and the select-all
+  // checkbox's checked/indeterminate reflection of the page. The select-all
+  // checkbox lives in #batch-select-bar (always visible, incl. mobile), not
+  // in .batch-head (display:none below 768px); see the template comment
+  // above the bar markup.
+  function updateCount() {
+    var boxes = courseCheckboxes();
+    var checked = checkedCheckboxes();
+    if (countEl) countEl.textContent = '已選 ' + checked.length + ' 門';
+    if (submitBtn) submitBtn.disabled = checked.length === 0;
+    if (selectAllEl) {
+      selectAllEl.checked = boxes.length > 0 && checked.length === boxes.length;
+      selectAllEl.indeterminate = checked.length > 0 && checked.length < boxes.length;
+    }
+  }
+
+  document.addEventListener('change', function (e) {
+    if (e.target.classList && e.target.classList.contains('batch-course-checkbox')) {
+      updateCount();
+    }
+  });
+
+  if (selectAllEl) {
+    selectAllEl.addEventListener('change', function () {
+      courseCheckboxes().forEach(function (cb) { cb.checked = selectAllEl.checked; });
+      updateCount();
+    });
+  }
+
+  if (submitBtn) {
+    submitBtn.addEventListener('click', function () {
+      var codes = checkedCheckboxes().map(function (cb) { return cb.dataset.code; });
+      if (codes.length === 0) {
+        setFeedback('請先勾選課程', true);
+        return;
+      }
+      if (!batchAddUrl) {
+        setFeedback('批次加入端點設定錯誤，請重新整理頁面', true);
+        return;
+      }
+      submitBtn.disabled = true;
+      setControlsDisabled(true);
+      submitBtn.textContent = '加入中…';
+      setFeedback('', false);
+
+      fetch(batchAddUrl, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': getCookie('csrftoken'),
+        },
+        body: JSON.stringify({ course_codes: codes }),
+      })
+        .then(function (r) {
+          return r.json().then(function (data) { return { status: r.status, data: data }; });
+        })
+        .then(function (res) {
+          submitBtn.textContent = submitBtnDefaultText;
+          setControlsDisabled(false);
+          if (res.data && res.data.ok) {
+            var added = res.data.added || [];
+            var skippedExists = res.data.skipped_exists || [];
+            var skippedFull = res.data.skipped_full || [];
+            var unknown = res.data.unknown || [];
+            var skippedTotal = skippedExists.length + skippedFull.length + unknown.length;
+            var msg = '已加入 ' + added.length + ' 門';
+            if (skippedTotal > 0) {
+              var reasons = [];
+              if (skippedExists.length) reasons.push('已在候選池 ' + skippedExists.length + ' 門');
+              if (skippedFull.length) reasons.push('候選池已滿 ' + skippedFull.length + ' 門');
+              if (unknown.length) reasons.push('查無此課 ' + unknown.length + ' 門');
+              msg += '，' + skippedTotal + ' 門未加入（' + reasons.join('、') + '）';
+            }
+            setFeedback(msg, skippedTotal > 0 && added.length === 0);
+            // Batch action clears the page's selection regardless of
+            // outcome — matching statuses live in the pool page, not here.
+            courseCheckboxes().forEach(function (cb) { cb.checked = false; });
+            updateCount();
+          } else {
+            var errorText = res.status === 403
+              ? '請先登入後再加入候選池'
+              : (res.data && res.data.error) || '加入候選池失敗，請再試一次';
+            setFeedback(errorText, true);
+            updateCount();
+          }
+        })
+        .catch(function () {
+          submitBtn.textContent = submitBtnDefaultText;
+          setControlsDisabled(false);
+          setFeedback('連線失敗，請再試一次', true);
+          updateCount();
+        });
+    });
+  }
+
+  updateCount();
+})();
+</script>
 {% endblock %}
