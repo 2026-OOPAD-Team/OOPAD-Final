@@ -45,6 +45,26 @@ urlpatterns = [
         views.CandidateRemoveView.as_view(),
         name="candidate-remove",
     ),
+    path(
+        "candidates/group/create/",
+        views.CandidateGroupCreateView.as_view(),
+        name="candidate-group-create",
+    ),
+    path(
+        "candidates/group/rename/",
+        views.CandidateGroupRenameView.as_view(),
+        name="candidate-group-rename",
+    ),
+    path(
+        "candidates/group/delete/",
+        views.CandidateGroupDeleteView.as_view(),
+        name="candidate-group-delete",
+    ),
+    path(
+        "candidates/group/move/",
+        views.CandidateGroupMoveView.as_view(),
+        name="candidate-group-move",
+    ),
     path("records/", views.RecordsView.as_view(), name="records"),
     path("conflict/", views.ConflictResolverView.as_view(), name="conflict"),
 ]

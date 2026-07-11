@@ -31,11 +31,18 @@ from apps.core.views import MobileAwareView
 from apps.core.views import (
     resolve_authenticated_student as _resolve_student_record,
 )
+from apps.planner.candidate_groups import (
+    MAX_GROUPS,
+    MAX_POOL_COURSES,
+    generate_group_id,
+    normalize_groups,
+)
 from apps.planner.services import (
     build_planner_for_student,
     empty_slots_for_student,
     enrollment_simulator,
 )
+from domain.planner.timetable_planner import MAX_CANDIDATES_PER_SLOT
 
 logger = logging.getLogger(__name__)
 
@@ -218,68 +225,115 @@ class PlannerView(MobileAwareView):
             if student_record.pk
             else None
         )
-        persisted_pairs: list[tuple[str, str]] = [
-            (entry["bucket"], entry["code"])
-            for entry in _normalized_pool_entries(
-                pool_record.entries if pool_record else [],
-            )
-        ]
-        slot_request_pairs: list[tuple[str, str]] = []
+        persisted_entries = _normalized_pool_entries(
+            pool_record.entries if pool_record else [],
+        )
+        persisted_groups = normalize_groups(
+            pool_record.groups if pool_record else [],
+        )
+        pooled_codes = {entry["code"] for entry in persisted_entries}
+
+        # Parse ``?slot=<label>:<code>`` deep links (graduation / feasibility
+        # 套用建議排課). Each NEW code — one not already in the persisted pool
+        # — is folded in as a REAL named group so it renders as a manageable
+        # isGroup rather than a groupless orphan bucket: a fresh opaque id
+        # (never the label, which could be an overlong course name and wedge
+        # the JSON key), the deep-link label as the group name, and the next
+        # ``order`` appended after the existing groups. Idempotent by code:
+        # every GET re-parses ?slot=, so a code already pooled — or repeated
+        # within one URL — is skipped, and the same deep link never grows the
+        # pool or spawns a duplicate group twice. Junk deep links (no ":" or
+        # a blank code) are ignored here and never reach storage.
+        deep_link_entries: list[dict] = []
+        deep_link_groups: list[dict] = []
+        next_order = max(
+            (g["order"] for g in persisted_groups), default=-1,
+        ) + 1
+        seen_deep_codes: set[str] = set()
+        # Problem A: the deep-link merge shares the pool's distinct-code cap.
+        # ``pooled_codes`` are the codes already persisted; each NEW deep-link
+        # code consumes one more slot. Once the pool is full we stop folding
+        # in the remaining suggestions and raise a payload flag so the UI can
+        # say some were dropped rather than silently discarding them. A pool
+        # this large would otherwise make generate_combinations blow past the
+        # NFR-3 2 s SLA (product ~2^N over one axis per candidate group).
+        candidate_pool_full = False
         for raw in self.request.GET.getlist("slot"):
             if ":" not in raw:
                 continue
-            bucket, code = raw.split(":", 1)
-            slot_request_pairs.append((bucket, code))
-        merged_pairs: list[tuple[str, str]] = []
-        for pair in (*persisted_pairs, *slot_request_pairs):
-            if pair not in merged_pairs:
-                merged_pairs.append(pair)
+            label, code = raw.split(":", 1)
+            code = code.strip()
+            if not code or code in pooled_codes or code in seen_deep_codes:
+                continue
+            if len(pooled_codes) + len(seen_deep_codes) >= MAX_POOL_COURSES:
+                candidate_pool_full = True
+                break
+            seen_deep_codes.add(code)
+            group_id = _fresh_group_id(persisted_groups + deep_link_groups)
+            deep_link_groups.append(
+                {"id": group_id, "name": label.strip(), "order": next_order},
+            )
+            deep_link_entries.append({"bucket": group_id, "code": code})
+            next_order += 1
+
+        # Persisted entries FIRST, then deep-link extras.
+        merged_entries = [*persisted_entries, *deep_link_entries]
 
         # Resolve the merged candidate codes against the catalog so we
         # can register them on the planner. Scoped lookup keeps this from
         # materializing the full 13K-row catalog.
-        slot_request_codes = [code for _bucket, code in merged_pairs]
+        slot_request_codes = [entry["code"] for entry in merged_entries]
         slot_course_lookup = {
             r.code: course_record_to_domain(r)
             for r in CourseRecord.objects
             .select_related("teacher")
             .filter(code__in=slot_request_codes)
         } if slot_request_codes else {}
-        valid_pairs: list[tuple[str, str]] = []
-        for bucket, code in merged_pairs:
-            course = slot_course_lookup.get(code)
+        valid_codes: set[str] = set()
+        for entry in merged_entries:
+            course = slot_course_lookup.get(entry["code"])
             if course is None:
                 continue
-            valid_pairs.append((bucket, code))
+            valid_codes.add(entry["code"])
             with contextlib.suppress(ValueError):
-                planner.add_candidate(bucket, course)
+                planner.add_candidate(entry["bucket"], course)
+
+        # Effective pool = persisted entries/groups (kept verbatim, even when
+        # a code currently fails to resolve) plus the deep-link additions
+        # whose code resolved. Built once and reused for both persistence and
+        # the render-time group list so candidate_groups reflects the exact
+        # set that was saved.
+        effective_entries = list(persisted_entries)
+        effective_groups = list(persisted_groups)
+        for entry, group in zip(deep_link_entries, deep_link_groups, strict=True):
+            if entry["code"] in valid_codes:
+                effective_entries.append(entry)
+                effective_groups.append(group)
+        effective_groups = normalize_groups(effective_groups)
 
         # Persist the merged pool back. INTENTIONAL GET side effect:
-        # visiting a shared ?slot= deep link folds those pairs into the
-        # viewer's own saved pool, so the combination keeps surviving
-        # navigation afterwards. Already-persisted entries are kept even
-        # when their code currently fails to resolve in the catalog — a
-        # temporarily-shrunk catalog (e.g. mid re-import) must not erase
-        # the pool. Such entries are only skipped at render time above
-        # and reappear once the course exists again. NEW ?slot= pairs
-        # are persisted only when they resolve, so junk deep links still
-        # never enter storage. A plain GET whose merge equals the stored
-        # list (the overwhelmingly common case) skips the write entirely.
+        # visiting a shared ?slot= deep link folds those courses into the
+        # viewer's own saved pool as named groups, so the combination keeps
+        # surviving navigation afterwards. Already-persisted entries are kept
+        # even when their code currently fails to resolve in the catalog — a
+        # temporarily-shrunk catalog (e.g. mid re-import) must not erase the
+        # pool. Such entries are only skipped at render time above and
+        # reappear once the course exists again. NEW deep-link entries + their
+        # groups are persisted only when the code resolves, so junk deep links
+        # still never enter storage. A plain GET whose merge equals the stored
+        # value (the overwhelmingly common case) skips the write entirely.
         if student_record.pk:
-            valid_pair_set = set(valid_pairs)
-            storage_pairs: list[tuple[str, str]] = list(persisted_pairs)
-            for pair in merged_pairs:
-                if pair not in storage_pairs and pair in valid_pair_set:
-                    storage_pairs.append(pair)
             new_entries = [
-                {"bucket": bucket, "code": code}
-                for bucket, code in storage_pairs
+                {"bucket": e["bucket"], "code": e["code"]}
+                for e in effective_entries
             ]
+            new_groups = effective_groups
             stored_entries = list(pool_record.entries or []) if pool_record else []
+            stored_groups = list(pool_record.groups or []) if pool_record else []
             should_write = (
-                new_entries != stored_entries
+                (new_entries != stored_entries or new_groups != stored_groups)
                 if pool_record is not None
-                else bool(new_entries)
+                else bool(new_entries or new_groups)
             )
             if should_write:
                 with transaction.atomic():
@@ -288,12 +342,21 @@ class PlannerView(MobileAwareView):
                         .select_for_update()
                         .get_or_create(
                             student=student_record,
-                            defaults={"entries": new_entries},
+                            defaults={
+                                "entries": new_entries,
+                                "groups": new_groups,
+                            },
                         )
                     )
-                    if record.entries != new_entries:
+                    if (
+                        record.entries != new_entries
+                        or record.groups != new_groups
+                    ):
                         record.entries = new_entries
-                        record.save(update_fields=["entries", "updated_at"])
+                        record.groups = new_groups
+                        record.save(
+                            update_fields=["entries", "groups", "updated_at"],
+                        )
 
         # The candidate pool only holds what the user explicitly added
         # (批次加入 / 可行性頁 deep links via ?slot=). No auto-filled
@@ -301,15 +364,32 @@ class PlannerView(MobileAwareView):
         # page, and the previous default seeding surfaced whatever
         # sorted first by course code (華語 sections on the real
         # catalog), which read as a broken recommender.
-        candidate_buckets = [
-            {
-                "id": slot,
-                "label": slot,
-                "candidates": [c.code for c in courses],
-                "picked": None,
-            }
-            for slot, courses in sorted(planner._candidates.items())
-        ]
+        # Order and label the buckets by the record's group metadata:
+        # ``planner._candidates`` is keyed by opaque group id (persisted
+        # entries) or a raw deep-link bucket string (?slot= extras), so we
+        # map each key back through ``groups`` for its name/order and let
+        # ``_grouped_candidate_buckets`` append any orphan bucket after the
+        # named groups — a course never vanishes and a missing group never
+        # raises. ``pool_record.groups`` is the source of truth here; the
+        # optional deep-link write above only touches ``entries``.
+        codes_by_bucket = {
+            slot: [c.code for c in courses]
+            for slot, courses in planner._candidates.items()
+        }
+        # ``candidate_groups`` is the full ordered group list (id / name /
+        # order) INCLUDING empty groups, which ``candidate_buckets`` omits
+        # (a codeless group contributes no bucket). The React planner needs
+        # the empty ones to render an empty column and offer it as a move
+        # target on first load; the group-CRUD endpoints return the same
+        # shape so a session stays in sync without a reload. Sourced from the
+        # already-computed ``effective_groups`` (persisted groups plus the
+        # resolved deep-link groups just written), so a freshly deep-linked
+        # 建議 renders as a named, manageable group on this very request
+        # rather than only after a reload.
+        candidate_groups = effective_groups
+        candidate_buckets = _grouped_candidate_buckets(
+            codes_by_bucket, candidate_groups,
+        )
 
         versions = planner.generate_combinations()
         version_dicts = [
@@ -357,6 +437,14 @@ class PlannerView(MobileAwareView):
                 "all_courses": all_courses,
                 "enrolled_codes": enrolled_codes,
                 "candidate_buckets": candidate_buckets,
+                # Full group list incl. empty groups — see the comment where
+                # ``candidate_groups`` is built. Lets the React pool render an
+                # empty group column, rename it, and target it with a move.
+                "candidate_groups": candidate_groups,
+                # Problem A: True when ?slot= suggestions were dropped because
+                # the pool hit MAX_POOL_COURSES. The React pool surfaces a
+                # visible notice so the merge isn't silently truncated.
+                "candidate_pool_full": candidate_pool_full,
                 "versions": version_dicts,
                 # UC-3 step 4 — the React combo cards POST here to persist
                 # a combination as a TimetableVersionRecord.
@@ -1905,8 +1993,6 @@ class ApplyVersionView(View):
 # UC-3 — persisted candidate pool endpoints
 # ---------------------------------------------------------------------------
 
-DEFAULT_CANDIDATE_BUCKET = "g1"
-
 
 def _candidate_wants_json(request: HttpRequest) -> bool:
     """JSON contract trigger: fetch posts send ``Accept: application/json``."""
@@ -1932,6 +2018,37 @@ def _candidate_request_fields(request: HttpRequest) -> tuple[str, str]:
     return course_code, bucket
 
 
+def _candidate_body_fields(
+    request: HttpRequest, *fields: str,
+) -> dict[str, str]:
+    """Extract named string fields from a form- or JSON-encoded POST.
+
+    Generalizes ``_candidate_request_fields`` for the group-CRUD endpoints,
+    which each read a different small set of fields (``group_id``, ``name``,
+    ``code``, ``target_group_id``). Missing fields come back as ``""`` so a
+    handler can validate presence itself, and every value is stripped the
+    same way the add / remove path strips ``course_code``.
+    """
+    if "application/json" in (request.content_type or ""):
+        try:
+            body = json.loads(request.body.decode("utf-8") or "{}")
+        except (ValueError, UnicodeDecodeError):
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        return {f: str(body.get(f) or "").strip() for f in fields}
+    return {f: (request.POST.get(f) or "").strip() for f in fields}
+
+
+def _fresh_group_id(groups: list[dict]) -> str:
+    """A generated group id guaranteed not to collide with existing ones."""
+    existing = {g["id"] for g in groups}
+    group_id = generate_group_id()
+    while group_id in existing:
+        group_id = generate_group_id()
+    return group_id
+
+
 def _normalized_pool_entries(raw: object) -> list[dict]:
     """Sanitize a stored ``CandidatePoolRecord.entries`` list.
 
@@ -1953,15 +2070,71 @@ def _normalized_pool_entries(raw: object) -> list[dict]:
     return entries
 
 
-def _pool_buckets_payload(entries: list[dict]) -> list[dict]:
-    """Pool entries → the ``planner_payload.candidate_buckets`` shape."""
-    by_bucket: dict[str, list[str]] = {}
+def _bucket_label(name: str, codes: list[str], position: int) -> str:
+    """Display label for a candidate group.
+
+    Prefers the user-given ``name``; when blank, falls back to the single
+    course code (the default one-course-per-group case) or a 1-based
+    positional label, so a group heading is never rendered empty.
+    """
+    name = (name or "").strip()
+    if name:
+        return name
+    if len(codes) == 1:
+        return codes[0]
+    return f"候選組 {position}"
+
+
+def _grouped_candidate_buckets(
+    codes_by_bucket: dict[str, list[str]], groups: list[dict],
+) -> list[dict]:
+    """Assemble the ``candidate_buckets`` payload from a bucket→codes map
+    plus the record's group metadata.
+
+    Named groups render first in their stored ``order`` (``groups`` is
+    expected already order-sorted by ``normalize_groups``). A bucket that
+    carries codes but has no matching group — unmigrated ``g1`` rows or a
+    graduation deep-link ``建議N`` bucket — is appended after as a synthetic
+    group keyed by its raw bucket string, so a candidate never disappears
+    and a missing group never raises. Groups whose courses all failed to
+    resolve against the catalog (empty ``codes``) contribute nothing.
+    """
+    payload: list[dict] = []
+    emitted: set[str] = set()
+    for group in groups:
+        gid = group["id"]
+        codes = codes_by_bucket.get(gid)
+        if not codes:
+            continue
+        emitted.add(gid)
+        payload.append({
+            "id": gid,
+            "label": _bucket_label(
+                group.get("name", ""), codes, len(payload) + 1,
+            ),
+            "candidates": codes,
+            "picked": None,
+        })
+    for bucket, codes in codes_by_bucket.items():
+        if bucket in emitted or not codes:
+            continue
+        payload.append({
+            "id": bucket,
+            "label": _bucket_label("", codes, len(payload) + 1),
+            "candidates": codes,
+            "picked": None,
+        })
+    return payload
+
+
+def _pool_buckets_payload(
+    entries: list[dict], groups: list[dict],
+) -> list[dict]:
+    """Pool entries + group metadata → the ``candidate_buckets`` shape."""
+    codes_by_bucket: dict[str, list[str]] = {}
     for entry in entries:
-        by_bucket.setdefault(entry["bucket"], []).append(entry["code"])
-    return [
-        {"id": bucket, "label": bucket, "candidates": codes, "picked": None}
-        for bucket, codes in sorted(by_bucket.items())
-    ]
+        codes_by_bucket.setdefault(entry["bucket"], []).append(entry["code"])
+    return _grouped_candidate_buckets(codes_by_bucket, groups)
 
 
 class _CandidatePoolEndpointBase(View):
@@ -1983,19 +2156,9 @@ class _CandidatePoolEndpointBase(View):
 
     def post(self, request, *args, **kwargs):
         wants_json = _candidate_wants_json(request)
-        student_record = _resolve_student_record(request)
-        if student_record is None or not student_record.pk:
-            if wants_json:
-                return JsonResponse(
-                    {"ok": False, "reason": "anonymous"}, status=403,
-                )
-            # Send the user back to the page they clicked 加入候選 on
-            # after logging in, not to a hardcoded planner page — the
-            # POSTed "next" is same-origin-validated before reuse.
-            origin = _validated_next_url(request, reverse("planner:planner"))
-            return HttpResponseRedirect(
-                f"{reverse('core:login')}?{urlencode({'next': origin})}"
-            )
+        student_record = self._require_student(request, wants_json)
+        if isinstance(student_record, HttpResponse):
+            return student_record
 
         course_code, bucket = _candidate_request_fields(request)
         if not course_code:
@@ -2006,6 +2169,33 @@ class _CandidatePoolEndpointBase(View):
             student_record=student_record,
             course_code=course_code,
             bucket=bucket,
+        )
+
+    @staticmethod
+    def _require_student(
+        request: HttpRequest, wants_json: bool,
+    ) -> StudentRecord | HttpResponse:
+        """Shared IDOR / anonymous guard for every candidate-pool endpoint.
+
+        The pool is always bound to ``request.user``'s own student record,
+        never a caller-supplied id. Returns the resolved record, or an
+        ``HttpResponse`` to short-circuit an anonymous caller: 403 JSON for
+        fetch posts, a login redirect (carrying a same-origin ``next``) for
+        form posts.
+        """
+        student_record = _resolve_student_record(request)
+        if student_record is not None and student_record.pk:
+            return student_record
+        if wants_json:
+            return JsonResponse(
+                {"ok": False, "reason": "anonymous"}, status=403,
+            )
+        # Send the user back to the page they acted on after logging in,
+        # not a hardcoded planner page — the POSTed "next" is
+        # same-origin-validated before reuse.
+        origin = _validated_next_url(request, reverse("planner:planner"))
+        return HttpResponseRedirect(
+            f"{reverse('core:login')}?{urlencode({'next': origin})}"
         )
 
     def handle(self, request: HttpRequest, **kwargs) -> HttpResponse:  # pragma: no cover — abstract
@@ -2027,12 +2217,41 @@ class _CandidatePoolEndpointBase(View):
     @staticmethod
     def _succeed(
         request: HttpRequest, wants_json: bool, entries: list[dict],
-        banner: dict[str, str],
+        groups: list[dict], banner: dict[str, str],
     ) -> HttpResponse:
         if wants_json:
             return JsonResponse(
-                {"ok": True, "buckets": _pool_buckets_payload(entries)},
+                {"ok": True, "buckets": _pool_buckets_payload(entries, groups)},
             )
+        return HttpResponseRedirect(_merge_query_params(
+            _validated_next_url(request, reverse("planner:planner")),
+            banner,
+        ))
+
+    @staticmethod
+    def _succeed_group(
+        request: HttpRequest, wants_json: bool, entries: list[dict],
+        groups: list[dict], banner: dict[str, str],
+        extra: dict | None = None,
+    ) -> HttpResponse:
+        """Success response for the group-CRUD endpoints.
+
+        Unlike ``_succeed`` (add / remove), the JSON body also carries the
+        full ``groups`` list — id / name / order for every group including
+        empty ones, which ``buckets`` alone omits because a codeless group
+        contributes no bucket. The front-end needs those empty groups to
+        render an empty column. ``extra`` folds in endpoint-specific keys
+        (e.g. the freshly created ``group``).
+        """
+        if wants_json:
+            body = {
+                "ok": True,
+                "groups": groups,
+                "buckets": _pool_buckets_payload(entries, groups),
+            }
+            if extra:
+                body.update(extra)
+            return JsonResponse(body)
         return HttpResponseRedirect(_merge_query_params(
             _validated_next_url(request, reverse("planner:planner")),
             banner,
@@ -2042,18 +2261,23 @@ class _CandidatePoolEndpointBase(View):
 class CandidateAddView(_CandidatePoolEndpointBase):
     """POST /planner/candidates/add/ — persist a course into the pool.
 
-    Fields: ``course_code`` (required), ``bucket`` (optional, default
-    ``g1``), ``next`` (optional same-origin redirect). Unknown course
-    codes bounce back with ``?candidate_error=…`` (form) or a 400 JSON
-    body — never a 500. (bucket, code) pairs are deduplicated, so the
-    add is idempotent.
+    Fields: ``course_code`` (required), ``next`` (optional same-origin
+    redirect). Unknown course codes bounce back with ``?candidate_error=…``
+    (form) or a 400 JSON body — never a 500.
+
+    Each newly added course lands in its own fresh candidate group (the
+    graduation deep-link "one bucket per course" default): a group with a
+    generated id, a blank name, and the next ``order``. ``entries[].bucket``
+    stores that group id. Re-adding a course already anywhere in the pool
+    is idempotent — no second entry, no second group — so the posted
+    ``bucket`` field is intentionally ignored (users merge groups later via
+    the group-CRUD flow, not by re-adding).
     """
 
     def handle(self, request, *, wants_json, student_record, course_code,
                bucket):
         from apps.planner.models import CandidatePoolRecord
 
-        bucket = bucket or DEFAULT_CANDIDATE_BUCKET
         if not CourseRecord.objects.filter(code=course_code).exists():
             return self._fail(
                 request, wants_json, f"未知課程代碼: {course_code}", 400,
@@ -2062,6 +2286,7 @@ class CandidateAddView(_CandidatePoolEndpointBase):
         # Serialize concurrent pool edits (two tabs adding at once) the
         # same way FuturePlanSaveView does: lock the row inside the
         # transaction so the JSON list update isn't last-write-wins.
+        pool_full = False
         with transaction.atomic():
             record, _created = (
                 CandidatePoolRecord.objects.select_for_update().get_or_create(
@@ -2069,15 +2294,43 @@ class CandidateAddView(_CandidatePoolEndpointBase):
                 )
             )
             entries = _normalized_pool_entries(record.entries)
-            if not any(
-                e["bucket"] == bucket and e["code"] == course_code
-                for e in entries
-            ):
-                entries.append({"bucket": bucket, "code": course_code})
-            record.entries = entries
-            record.save(update_fields=["entries", "updated_at"])
+            groups = normalize_groups(record.groups)
+            distinct_codes = {e["code"] for e in entries}
+            if course_code not in distinct_codes:
+                # Problem A: a NEW distinct code is refused once the pool is
+                # already at MAX_POOL_COURSES, keeping generate_combinations
+                # under the NFR-3 2 s SLA. Re-adding a code already in the
+                # pool stays idempotent (below) and is never blocked.
+                if len(distinct_codes) >= MAX_POOL_COURSES:
+                    pool_full = True
+                else:
+                    # A newly added course always lands in a brand-new
+                    # single-course group, so it structurally cannot exceed
+                    # the F25 per-group cap (MAX_CANDIDATES_PER_SLOT); that
+                    # cap is enforced on the write endpoints that can GROW a
+                    # group (CandidateGroupMoveView).
+                    group_id = _fresh_group_id(groups)
+                    next_order = (
+                        max((g["order"] for g in groups), default=-1) + 1
+                    )
+                    groups.append(
+                        {"id": group_id, "name": "", "order": next_order},
+                    )
+                    entries.append({"bucket": group_id, "code": course_code})
+            if not pool_full:
+                record.entries = entries
+                record.groups = groups
+                record.save(
+                    update_fields=["entries", "groups", "updated_at"],
+                )
+        if pool_full:
+            return self._fail(
+                request, wants_json,
+                f"候選池已達 {MAX_POOL_COURSES} 門課上限", 409,
+            )
         return self._succeed(
-            request, wants_json, entries, {"candidate_added": course_code},
+            request, wants_json, entries, groups,
+            {"candidate_added": course_code},
         )
 
 
@@ -2102,17 +2355,308 @@ class CandidateRemoveView(_CandidatePoolEndpointBase):
                     student=student_record, defaults={"entries": []},
                 )
             )
+            all_entries = _normalized_pool_entries(record.entries)
             entries = [
-                e for e in _normalized_pool_entries(record.entries)
+                e for e in all_entries
                 if not (
                     e["code"] == course_code
                     and (not bucket or e["bucket"] == bucket)
                 )
             ]
+            # Empty-group reclaim, scoped to THIS removal: only the source
+            # group(s) drained to empty by removing ``course_code`` are
+            # reclaimed, so a removed course leaves no ghost heading. Groups
+            # the user deliberately created empty (or emptied earlier) are
+            # left untouched — otherwise 「新增組」 would be silently wiped by
+            # the next unrelated remove. A group is reclaimed only when it
+            # both lost an entry to this removal AND has no surviving entry.
+            removed_buckets = {
+                e["bucket"] for e in all_entries
+                if e["code"] == course_code
+                and (not bucket or e["bucket"] == bucket)
+            }
+            live_buckets = {e["bucket"] for e in entries}
+            groups = [
+                g for g in normalize_groups(record.groups)
+                if g["id"] in live_buckets or g["id"] not in removed_buckets
+            ]
             record.entries = entries
-            record.save(update_fields=["entries", "updated_at"])
-        return self._succeed(
-            request, wants_json, entries, {"candidate_removed": course_code},
+            record.groups = groups
+            record.save(update_fields=["entries", "groups", "updated_at"])
+        # Problem B: remove returns the full ``groups`` list (like the
+        # group-CRUD endpoints), not just ``buckets``. A user-created empty
+        # group that this removal did NOT drain is kept server-side, but
+        # ``buckets`` omits codeless groups — so the client rebuilding only
+        # from ``buckets`` would drop that empty column until a reload. With
+        # ``groups`` present the front-end merges via ``_mergePoolGroups`` and
+        # the empty group survives.
+        return self._succeed_group(
+            request, wants_json, entries, groups,
+            {"candidate_removed": course_code},
+        )
+
+
+class CandidateGroupCreateView(_CandidatePoolEndpointBase):
+    """POST /planner/candidates/group/create/ — add an empty candidate group.
+
+    Fields: ``name`` (optional, may be blank), ``next`` (optional
+    same-origin redirect). Appends one group with a fresh opaque id, the
+    posted name, and the next ``order``. Empty groups are allowed — a user
+    builds a requirement bucket first, then moves courses into it.
+
+    Success (JSON) → ``{"ok": true, "group": {id, name, order},
+    "groups": [...all groups...], "buckets": [...]}``. Success (form) →
+    302 with ``?group_created=<name-or-id>``.
+    """
+
+    def post(self, request, *args, **kwargs):
+        from apps.planner.models import CandidatePoolRecord
+
+        wants_json = _candidate_wants_json(request)
+        student_record = self._require_student(request, wants_json)
+        if isinstance(student_record, HttpResponse):
+            return student_record
+
+        name = _candidate_body_fields(request, "name")["name"]
+        error: str | None = None
+        new_group: dict | None = None
+        with transaction.atomic():
+            record, _created = (
+                CandidatePoolRecord.objects.select_for_update().get_or_create(
+                    student=student_record, defaults={"entries": []},
+                )
+            )
+            entries = _normalized_pool_entries(record.entries)
+            groups = normalize_groups(record.groups)
+            # Problem C: cap the total group count (empty groups included) so
+            # the JSON column and the rendered column list can't grow without
+            # bound. The overlong-name guard lives in ``normalize_groups``.
+            if len(groups) >= MAX_GROUPS:
+                error = f"候選組已達 {MAX_GROUPS} 組上限，無法再新增"
+            else:
+                new_group = {
+                    "id": _fresh_group_id(groups),
+                    "name": name,
+                    "order": max((g["order"] for g in groups), default=-1) + 1,
+                }
+                groups.append(new_group)
+                groups = normalize_groups(groups)
+                record.entries = entries
+                record.groups = groups
+                record.save(update_fields=["entries", "groups", "updated_at"])
+        if error is not None:
+            return self._fail(request, wants_json, error, 409)
+        return self._succeed_group(
+            request, wants_json, entries, groups,
+            {"group_created": name or new_group["id"]},
+            extra={"group": new_group},
+        )
+
+
+class CandidateGroupRenameView(_CandidatePoolEndpointBase):
+    """POST /planner/candidates/group/rename/ — rename a candidate group.
+
+    Fields: ``group_id`` (required), ``name`` (optional — a blank clears
+    the name), ``next`` (optional same-origin redirect). An unknown
+    ``group_id`` returns a user-visible error, never a 500: 404 JSON
+    ``{"ok": false, "error": ...}`` / form 302 with ``?candidate_error=…``.
+
+    Success (JSON) → ``{"ok": true, "groups": [...], "buckets": [...]}``;
+    (form) → 302 with ``?group_renamed=<name-or-id>``.
+    """
+
+    def post(self, request, *args, **kwargs):
+        from apps.planner.models import CandidatePoolRecord
+
+        wants_json = _candidate_wants_json(request)
+        student_record = self._require_student(request, wants_json)
+        if isinstance(student_record, HttpResponse):
+            return student_record
+
+        fields = _candidate_body_fields(request, "group_id", "name")
+        group_id, name = fields["group_id"], fields["name"]
+        if not group_id:
+            return self._fail(request, wants_json, "缺少組別代碼", 400)
+
+        error: str | None = None
+        with transaction.atomic():
+            record, _created = (
+                CandidatePoolRecord.objects.select_for_update().get_or_create(
+                    student=student_record, defaults={"entries": []},
+                )
+            )
+            entries = _normalized_pool_entries(record.entries)
+            groups = normalize_groups(record.groups)
+            target = next((g for g in groups if g["id"] == group_id), None)
+            if target is None:
+                error = f"找不到候選組: {group_id}"
+            else:
+                target["name"] = name
+                groups = normalize_groups(groups)
+                record.entries = entries
+                record.groups = groups
+                record.save(update_fields=["entries", "groups", "updated_at"])
+        if error is not None:
+            return self._fail(request, wants_json, error, 404)
+        return self._succeed_group(
+            request, wants_json, entries, groups,
+            {"group_renamed": name or group_id},
+        )
+
+
+class CandidateGroupDeleteView(_CandidatePoolEndpointBase):
+    """POST /planner/candidates/group/delete/ — remove a group, keep courses.
+
+    Fields: ``group_id`` (required), ``next`` (optional). The group is
+    removed; every course it held is re-homed into its own fresh
+    single-course group (the same one-group-per-course default the add
+    endpoint uses) so no candidate is dropped. Deleting an empty group
+    just removes it. An unknown ``group_id`` returns a user-visible error,
+    never a 500.
+
+    Success (JSON) → ``{"ok": true, "groups": [...], "buckets": [...]}``;
+    (form) → 302 with ``?group_deleted=<group_id>``.
+    """
+
+    def post(self, request, *args, **kwargs):
+        from apps.planner.models import CandidatePoolRecord
+
+        wants_json = _candidate_wants_json(request)
+        student_record = self._require_student(request, wants_json)
+        if isinstance(student_record, HttpResponse):
+            return student_record
+
+        group_id = _candidate_body_fields(request, "group_id")["group_id"]
+        if not group_id:
+            return self._fail(request, wants_json, "缺少組別代碼", 400)
+
+        error: str | None = None
+        with transaction.atomic():
+            record, _created = (
+                CandidatePoolRecord.objects.select_for_update().get_or_create(
+                    student=student_record, defaults={"entries": []},
+                )
+            )
+            entries = _normalized_pool_entries(record.entries)
+            groups = normalize_groups(record.groups)
+            if not any(g["id"] == group_id for g in groups):
+                error = f"找不到候選組: {group_id}"
+            else:
+                groups = [g for g in groups if g["id"] != group_id]
+                next_order = max(
+                    (g["order"] for g in groups), default=-1,
+                ) + 1
+                # Re-home each orphaned course into its own new group.
+                rehomed: dict[str, str] = {}
+                for entry in entries:
+                    if entry["bucket"] != group_id:
+                        continue
+                    new_id = _fresh_group_id(groups)
+                    groups.append(
+                        {"id": new_id, "name": "", "order": next_order},
+                    )
+                    next_order += 1
+                    rehomed[entry["code"]] = new_id
+                entries = [
+                    {
+                        "bucket": rehomed.get(e["code"], e["bucket"])
+                        if e["bucket"] == group_id else e["bucket"],
+                        "code": e["code"],
+                    }
+                    for e in entries
+                ]
+                entries = _normalized_pool_entries(entries)
+                groups = normalize_groups(groups)
+                record.entries = entries
+                record.groups = groups
+                record.save(update_fields=["entries", "groups", "updated_at"])
+        if error is not None:
+            return self._fail(request, wants_json, error, 404)
+        return self._succeed_group(
+            request, wants_json, entries, groups,
+            {"group_deleted": group_id},
+        )
+
+
+class CandidateGroupMoveView(_CandidatePoolEndpointBase):
+    """POST /planner/candidates/group/move/ — move a course to another group.
+
+    Fields: ``code`` (required), ``target_group_id`` (required — must be an
+    existing group of THIS student), ``next`` (optional). The course's
+    ``entry.bucket`` is repointed at the target; if its source group is
+    left empty it is reclaimed. Moving a course into the group it already
+    sits in is an idempotent success.
+
+    F25 write-side cap: the target may hold at most
+    ``MAX_CANDIDATES_PER_SLOT`` (5) courses. A move that would push it over
+    is rejected with user-visible feedback — 409 JSON
+    ``{"ok": false, "error": ...}`` / form 302 with ``?candidate_error=…``
+    — never silently dropped. Unknown ``code`` or ``target_group_id``
+    returns 404 (JSON) / a form error banner, never a 500.
+
+    Success (JSON) → ``{"ok": true, "groups": [...], "buckets": [...]}``;
+    (form) → 302 with ``?candidate_moved=<code>``.
+    """
+
+    def post(self, request, *args, **kwargs):
+        from apps.planner.models import CandidatePoolRecord
+
+        wants_json = _candidate_wants_json(request)
+        student_record = self._require_student(request, wants_json)
+        if isinstance(student_record, HttpResponse):
+            return student_record
+
+        fields = _candidate_body_fields(request, "code", "target_group_id")
+        code, target_group_id = fields["code"], fields["target_group_id"]
+        if not code:
+            return self._fail(request, wants_json, "缺少課程代碼", 400)
+        if not target_group_id:
+            return self._fail(request, wants_json, "缺少目標組別", 400)
+
+        error: str | None = None
+        status = 400
+        with transaction.atomic():
+            record, _created = (
+                CandidatePoolRecord.objects.select_for_update().get_or_create(
+                    student=student_record, defaults={"entries": []},
+                )
+            )
+            entries = _normalized_pool_entries(record.entries)
+            groups = normalize_groups(record.groups)
+            group_ids = {g["id"] for g in groups}
+            entry = next((e for e in entries if e["code"] == code), None)
+            if entry is None:
+                error, status = f"候選池沒有課程: {code}", 404
+            elif target_group_id not in group_ids:
+                error, status = f"找不到目標候選組: {target_group_id}", 404
+            elif entry["bucket"] != target_group_id:
+                target_count = sum(
+                    1 for e in entries if e["bucket"] == target_group_id
+                )
+                if target_count >= MAX_CANDIDATES_PER_SLOT:
+                    error, status = (
+                        f"目標組已達 {MAX_CANDIDATES_PER_SLOT} 門課上限，"
+                        "無法再加入", 409,
+                    )
+                else:
+                    source_bucket = entry["bucket"]
+                    entry["bucket"] = target_group_id
+                    live = {e["bucket"] for e in entries}
+                    if source_bucket not in live:
+                        groups = [
+                            g for g in groups if g["id"] != source_bucket
+                        ]
+            if error is None:
+                entries = _normalized_pool_entries(entries)
+                groups = normalize_groups(groups)
+                record.entries = entries
+                record.groups = groups
+                record.save(update_fields=["entries", "groups", "updated_at"])
+        if error is not None:
+            return self._fail(request, wants_json, error, status)
+        return self._succeed_group(
+            request, wants_json, entries, groups,
+            {"candidate_moved": code},
         )
 
 

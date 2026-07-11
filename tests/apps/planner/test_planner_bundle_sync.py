@@ -26,10 +26,12 @@ BUNDLE_PATHS = (
 )
 
 # Markers covering the mobile work (fbb1758), the admission-cohort
-# annotation titles (#108), the CompareApp RWD stacking work, and the
+# annotation titles (#108), the CompareApp RWD stacking work, the
 # candidate-pool chip removal (removeCandidate posts to
-# planner:candidate-remove). A marker missing from either file means
-# one side of the hand-maintained pair has drifted.
+# planner:candidate-remove), and the named-group management UI (create /
+# rename / delete / move against the group-CRUD endpoints). A marker
+# missing from either file means one side of the hand-maintained pair
+# has drifted.
 SYNC_MARKERS: list[str] = [
     "useIsNarrow",
     "IS_COARSE_POINTER",
@@ -43,6 +45,18 @@ SYNC_MARKERS: list[str] = [
     # Stale-response guard: out-of-order candidate-remove responses must
     # not resurrect a removed chip (request sequence ticket).
     "removeRequestSeq",
+    # Named-group management UI (candidate pool bucket -> named group).
+    # New handlers + the four group-CRUD endpoint paths must be present
+    # in BOTH bundles.
+    "_mergePoolGroups",
+    "createGroup",
+    "renameGroup",
+    "splitGroup",
+    "moveCourseToGroup",
+    "/planner/candidates/group/create/",
+    "/planner/candidates/group/rename/",
+    "/planner/candidates/group/delete/",
+    "/planner/candidates/group/move/",
 ]
 
 

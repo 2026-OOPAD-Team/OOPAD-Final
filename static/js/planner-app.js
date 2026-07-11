@@ -75,6 +75,58 @@ function _getCookie(name) {
   const match = document.cookie.match(new RegExp("(^|; )" + name + "=([^;]+)"));
   return match ? decodeURIComponent(match[2]) : null;
 }
+// Candidate-pool group model. Merge the server's full group list
+// (candidate_groups: id/name/order, INCLUDING empty groups) with the
+// buckets payload (candidate_buckets: id/label/candidates, non-empty
+// only) into the flat shape the pool renders:
+//   {id, label, name, candidates, picked, isGroup}
+// isGroup marks a real named group (rename/delete/move-target eligible)
+// vs. an orphan deep-link bucket. `prev` carries the previous poolGroups
+// so a still-valid `picked` selection survives a re-sync.
+function _mergePoolGroups(groups, buckets, prev = []) {
+  const bucketById = {};
+  (buckets || []).forEach((b) => {
+    bucketById[b.id] = b;
+  });
+  const prevById = {};
+  (prev || []).forEach((g) => {
+    prevById[g.id] = g;
+  });
+  const keepPicked = (id, candidates) => {
+    const p = prevById[id] && prevById[id].picked;
+    return p && candidates.includes(p) ? p : null;
+  };
+  const out = [];
+  const groupIds = /* @__PURE__ */ new Set();
+  (groups || []).forEach((grp, i) => {
+    groupIds.add(grp.id);
+    const b = bucketById[grp.id];
+    const candidates = b ? b.candidates || [] : [];
+    const name = (grp.name || "").trim();
+    const label = b ? b.label : name || `\u5019\u9078\u7D44 ${i + 1}`;
+    out.push({
+      id: grp.id,
+      label,
+      name,
+      candidates,
+      picked: keepPicked(grp.id, candidates),
+      isGroup: true
+    });
+  });
+  (buckets || []).forEach((b) => {
+    if (groupIds.has(b.id)) return;
+    const candidates = b.candidates || [];
+    out.push({
+      id: b.id,
+      label: b.label,
+      name: "",
+      candidates,
+      picked: keepPicked(b.id, candidates),
+      isGroup: false
+    });
+  });
+  return out;
+}
 function ScheduleGrid({
   courses,
   compact = false,
@@ -268,13 +320,26 @@ function ScheduleGrid({
     "\u79FB\u9664"
   ));
 }
-function CandidateChip({ course, status, onToggle, onEnroll, enrollState, onRemove, removeState }) {
+function CandidateChip({
+  course,
+  status,
+  onToggle,
+  onEnroll,
+  enrollState,
+  onRemove,
+  removeState,
+  moveTargets,
+  onMove,
+  moveState
+}) {
   const conflict = status === "conflict";
   const selected = status === "selected";
   const enrolling = enrollState === "saving";
   const enrollError = enrollState && enrollState.startsWith("error:") ? enrollState.slice(6) : "";
   const removing = removeState === "saving";
   const removeError = removeState && removeState.startsWith("error:") ? removeState.slice(6) : "";
+  const moving = moveState === "saving";
+  const moveError = moveState && moveState.startsWith("error:") ? moveState.slice(6) : "";
   // ~28px square suits mouse pointers; coarse (touch) pointers get a
   // >= 40px effective target so the X is comfortably tappable.
   const removeSize = IS_COARSE_POINTER ? 40 : 28;
@@ -306,7 +371,36 @@ function CandidateChip({ course, status, onToggle, onEnroll, enrollState, onRemo
         transition: "all .12s"
       }
     },
-    /* @__PURE__ */ React.createElement("div", { className: "flex-1 min-w-0" }, /* @__PURE__ */ React.createElement("p", { style: { fontWeight: 600, fontSize: 13 }, title: course.annotation || void 0 }, course.name), /* @__PURE__ */ React.createElement("p", { style: { fontSize: 11, opacity: 0.75, fontFamily: "var(--font-mono)" } }, course.teacher, " \xB7 ", course.credits, " \u5B78\u5206 \xB7 ", course.code), enrollError && /* @__PURE__ */ React.createElement("p", { style: { fontSize: 10.5, color: selected ? "#fff" : "var(--danger-600)" } }, enrollError), removeError && /* @__PURE__ */ React.createElement("p", { style: { fontSize: 10.5, color: selected ? "#fff" : "var(--danger-600)" } }, removeError)),
+    /* @__PURE__ */ React.createElement("div", { className: "flex-1 min-w-0" }, /* @__PURE__ */ React.createElement("p", { style: { fontWeight: 600, fontSize: 13 }, title: course.annotation || void 0 }, course.name), /* @__PURE__ */ React.createElement("p", { style: { fontSize: 11, opacity: 0.75, fontFamily: "var(--font-mono)" } }, course.teacher, " \xB7 ", course.credits, " \u5B78\u5206 \xB7 ", course.code), enrollError && /* @__PURE__ */ React.createElement("p", { style: { fontSize: 10.5, color: selected ? "#fff" : "var(--danger-600)" } }, enrollError), removeError && /* @__PURE__ */ React.createElement("p", { style: { fontSize: 10.5, color: selected ? "#fff" : "var(--danger-600)" } }, removeError), moveError && /* @__PURE__ */ React.createElement("p", { style: { fontSize: 10.5, color: selected ? "#fff" : "var(--danger-600)" } }, moveError)),
+    onMove && moveTargets && moveTargets.length > 0 && /* @__PURE__ */ React.createElement(
+      "select",
+      {
+        "aria-label": "\u79FB\u5230\u5176\u4ED6\u7D44",
+        title: "\u79FB\u5230\u53E6\u4E00\u7D44\uFF08\u8868\u9054\u4E8C\u9078\u4E00\u66FF\u4EE3\uFF09",
+        value: "",
+        disabled: moving,
+        onClick: (e) => e.stopPropagation(),
+        onKeyDown: (e) => e.stopPropagation(),
+        onChange: (e) => {
+          const t = e.target.value;
+          if (t) onMove(course, t);
+        },
+        style: {
+          flexShrink: 0,
+          maxWidth: 96,
+          fontSize: 11,
+          padding: "4px 6px",
+          borderRadius: "var(--radius)",
+          border: "1px solid currentColor",
+          background: "transparent",
+          color: "inherit",
+          cursor: moving ? "wait" : "pointer",
+          opacity: moving ? 0.5 : 0.85
+        }
+      },
+      /* @__PURE__ */ React.createElement("option", { value: "" }, moving ? "\u79FB\u52D5\u4E2D\u2026" : "\u79FB\u5230\u2026"),
+      moveTargets.map((t) => /* @__PURE__ */ React.createElement("option", { key: t.id, value: t.id }, t.label))
+    ),
     conflict && /* @__PURE__ */ React.createElement("span", { className: "badge badge-conflict", style: { flexShrink: 0 } }, "\u885D\u5802"),
     !conflict && onEnroll && /* @__PURE__ */ React.createElement(
       "button",
@@ -440,17 +534,120 @@ function DayScheduleList({ courses, onRemove }) {
 // chip the later request already removed. Module-level is fine because
 // PlannerApp mounts once per page.
 let removeRequestSeq = 0;
+// Shared POST for the candidate-group CRUD endpoints. Form-encoded body
+// (the server reads request.POST) + X-CSRFToken + Accept: application/json
+// so the view takes its JSON branch. Resolves to {ok, status, data}.
+function _postCandidateGroup(url, params) {
+  return fetch(url, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      "X-CSRFToken": _getCookie("csrftoken") || "",
+      Accept: "application/json"
+    },
+    body: new URLSearchParams(params).toString()
+  }).then((r) => r.json().then((data) => ({ ok: r.ok, status: r.status, data })));
+}
+// Inline-renamable group heading. Click the label to edit; Enter or blur
+// commits a rename (skipped when unchanged), Escape cancels. Only real
+// groups (isGroup) are editable; an orphan bucket renders a static label.
+function GroupHeader({ group, state, onRename }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(group.name || "");
+  const doneRef = useRef(false);
+  const saving = state === "saving";
+  const error = state && state.startsWith("error:") ? state.slice(6) : "";
+  const begin = () => {
+    if (!group.isGroup || saving) return;
+    doneRef.current = false;
+    setDraft(group.name || "");
+    setEditing(true);
+  };
+  const commit = () => {
+    if (doneRef.current) return;
+    doneRef.current = true;
+    setEditing(false);
+    const next = draft.trim();
+    if (next !== (group.name || "")) onRename(group.id, next);
+  };
+  const cancel = () => {
+    doneRef.current = true;
+    setEditing(false);
+  };
+  return /* @__PURE__ */ React.createElement(
+    "div",
+    { className: "min-w-0 flex-1" },
+    editing ? /* @__PURE__ */ React.createElement("input", {
+      autoFocus: true,
+      value: draft,
+      placeholder: "\u7D44\u5225\u540D\u7A31",
+      onClick: (e) => e.stopPropagation(),
+      onChange: (e) => setDraft(e.target.value),
+      onBlur: commit,
+      onKeyDown: (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          commit();
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          cancel();
+        }
+      },
+      style: {
+        width: "100%",
+        fontSize: 12,
+        fontWeight: 600,
+        padding: "2px 6px",
+        color: "var(--text)",
+        border: "1px solid var(--primary-700)",
+        borderRadius: "var(--radius)",
+        background: "var(--bg-elevated)"
+      }
+    }) : /* @__PURE__ */ React.createElement(
+      "button",
+      {
+        type: "button",
+        onClick: begin,
+        title: group.isGroup ? "\u9EDE\u4E00\u4E0B\u6539\u540D" : void 0,
+        disabled: saving || !group.isGroup,
+        className: "truncate",
+        style: {
+          display: "block",
+          maxWidth: "100%",
+          textAlign: "left",
+          fontSize: 12,
+          fontWeight: 600,
+          color: "var(--text-muted)",
+          background: "transparent",
+          border: "none",
+          padding: 0,
+          cursor: group.isGroup ? "text" : "default",
+          opacity: saving ? 0.6 : 1
+        }
+      },
+      saving ? "\u5132\u5B58\u4E2D\u2026" : group.label
+    ),
+    error && /* @__PURE__ */ React.createElement("p", { style: { fontSize: 10.5, color: "var(--danger-600)", marginTop: 2 } }, error)
+  );
+}
 function PlannerApp() {
   const payload = useMemo(() => _readPayload("planner-payload") || {}, []);
   const lookup = useMemo(() => _buildLookup(payload.all_courses), [payload]);
   const isNarrow = useIsNarrow();
   const [addedCodes, setAddedCodes] = useState(payload.enrolled_codes || []);
-  const [poolGroups, setPoolGroups] = useState(payload.candidate_buckets || []);
+  const [poolGroups, setPoolGroups] = useState(
+    () => _mergePoolGroups(payload.candidate_groups, payload.candidate_buckets, [])
+  );
   const [saveStates, setSaveStates] = useState({});
   const [enrollStates, setEnrollStates] = useState({});
   // Candidate-pool removal per-chip state, keyed by `${bucketId}:${code}`.
   // Values: 'saving' | 'error:<message>'.
   const [removeStates, setRemoveStates] = useState({});
+  const [createState, setCreateState] = useState("");
+  const [renameStates, setRenameStates] = useState({});
+  const [deleteStates, setDeleteStates] = useState({});
+  const [moveStates, setMoveStates] = useState({});
   function enrollCourse(course) {
     if (!payload.enroll_url) return;
     setEnrollStates((s) => ({ ...s, [course.code]: "saving" }));
@@ -507,11 +704,11 @@ function PlannerApp() {
         // response reflects an older server pool state and would
         // resurrect chips a newer removal already dropped.
         if (requestSeq !== removeRequestSeq) return;
-        setPoolGroups((gs) => (data.buckets || []).map((b) => {
-          const prev = gs.find((g) => g.id === b.id);
-          const keepPick = prev && prev.picked && (b.candidates || []).includes(prev.picked);
-          return { ...b, picked: keepPick ? prev.picked : null };
-        }));
+        // Remove now returns the full {groups, buckets} (problem B): rebuild
+        // via _mergePoolGroups like the group-CRUD path so a user-created
+        // empty group that this removal didn't drain survives as an empty
+        // column instead of vanishing until reload. Live picks carry forward.
+        setPoolGroups((prev) => _mergePoolGroups(data.groups, data.buckets, prev));
       } else {
         setRemoveStates((s) => ({
           ...s,
@@ -521,6 +718,75 @@ function PlannerApp() {
     }).catch(() => {
       setRemoveStates((s) => ({ ...s, [stateKey]: "error:\u9023\u7DDA\u5931\u6557\uFF0C\u8ACB\u518D\u8A66\u4E00\u6B21" }));
     });
+  }
+  function syncPoolFromGroupResponse(data) {
+    setPoolGroups((prev) => _mergePoolGroups(data.groups, data.buckets, prev));
+  }
+  function createGroup() {
+    setCreateState("saving");
+    _postCandidateGroup("/planner/candidates/group/create/", { name: "" }).then(({ ok, data }) => {
+      if (ok && data.ok) {
+        setCreateState("");
+        syncPoolFromGroupResponse(data);
+      } else {
+        setCreateState("error:" + (data.reason === "anonymous" ? "\u8ACB\u5148\u767B\u5165" : data.error || "\u65B0\u589E\u7D44\u5931\u6557"));
+      }
+    }).catch(() => setCreateState("error:\u9023\u7DDA\u5931\u6557\uFF0C\u8ACB\u518D\u8A66\u4E00\u6B21"));
+  }
+  function renameGroup(groupId, name) {
+    setRenameStates((s) => ({ ...s, [groupId]: "saving" }));
+    _postCandidateGroup("/planner/candidates/group/rename/", { group_id: groupId, name }).then(({ ok, data }) => {
+      if (ok && data.ok) {
+        setRenameStates((s) => {
+          const next = { ...s };
+          delete next[groupId];
+          return next;
+        });
+        syncPoolFromGroupResponse(data);
+      } else {
+        setRenameStates((s) => ({
+          ...s,
+          [groupId]: "error:" + (data.reason === "anonymous" ? "\u8ACB\u5148\u767B\u5165" : data.error || "\u6539\u540D\u5931\u6557\uFF0C\u8ACB\u91CD\u8A66")
+        }));
+      }
+    }).catch(() => setRenameStates((s) => ({ ...s, [groupId]: "error:\u9023\u7DDA\u5931\u6557\uFF0C\u8ACB\u518D\u8A66\u4E00\u6B21" })));
+  }
+  function splitGroup(groupId) {
+    setDeleteStates((s) => ({ ...s, [groupId]: "saving" }));
+    _postCandidateGroup("/planner/candidates/group/delete/", { group_id: groupId }).then(({ ok, data }) => {
+      if (ok && data.ok) {
+        setDeleteStates((s) => {
+          const next = { ...s };
+          delete next[groupId];
+          return next;
+        });
+        syncPoolFromGroupResponse(data);
+      } else {
+        setDeleteStates((s) => ({
+          ...s,
+          [groupId]: "error:" + (data.reason === "anonymous" ? "\u8ACB\u5148\u767B\u5165" : data.error || "\u62C6\u7D44\u5931\u6557\uFF0C\u8ACB\u91CD\u8A66")
+        }));
+      }
+    }).catch(() => setDeleteStates((s) => ({ ...s, [groupId]: "error:\u9023\u7DDA\u5931\u6557\uFF0C\u8ACB\u518D\u8A66\u4E00\u6B21" })));
+  }
+  function moveCourseToGroup(code, targetGroupId) {
+    setMoveStates((s) => ({ ...s, [code]: "saving" }));
+    _postCandidateGroup("/planner/candidates/group/move/", {
+      code,
+      target_group_id: targetGroupId
+    }).then(({ ok, status, data }) => {
+      if (ok && data.ok) {
+        setMoveStates((s) => {
+          const next = { ...s };
+          delete next[code];
+          return next;
+        });
+        syncPoolFromGroupResponse(data);
+      } else {
+        const msg = status === 409 ? data.error || "\u76EE\u6A19\u7D44\u5DF2\u6EFF\uFF0C\u7121\u6CD5\u518D\u52A0\u5165" : data.reason === "anonymous" ? "\u8ACB\u5148\u767B\u5165" : data.error || "\u79FB\u52D5\u5931\u6557\uFF0C\u8ACB\u91CD\u8A66";
+        setMoveStates((s) => ({ ...s, [code]: "error:" + msg }));
+      }
+    }).catch(() => setMoveStates((s) => ({ ...s, [code]: "error:\u9023\u7DDA\u5931\u6557\uFF0C\u8ACB\u518D\u8A66\u4E00\u6B21" })));
   }
   function saveCombo(comboKey, courses, name) {
     if (!payload.save_version_url) return;
@@ -579,25 +845,79 @@ function PlannerApp() {
     return valid.slice(0, 6);
   }, [poolGroups, addedCodes, lookup, added]);
   const totalCredits = added.reduce((s, c) => s + (c.credits || 0), 0);
-  return /* @__PURE__ */ React.createElement("div", { style: { minHeight: "100%", background: "var(--bg)" } }, /* @__PURE__ */ React.createElement("div", { style: { maxWidth: 1280, margin: "0 auto", padding: isNarrow ? "16px" : "24px" } }, /* @__PURE__ */ React.createElement("div", { className: "flex items-baseline justify-between mb-1" }, /* @__PURE__ */ React.createElement("h1", { className: "text-[24px] font-bold tracking-tight" }, "\u8AB2\u8868\u7DE8\u8F2F"), payload.student?.name && /* @__PURE__ */ React.createElement("span", { className: "text-xs", style: { color: "var(--text-muted)" } }, payload.student.name)), /* @__PURE__ */ React.createElement("p", { className: "text-sm mb-5", style: { color: "var(--text-muted)" } }, "\u5DE6\u5074\u662F\u5DF2\u52A0\u5165\u7684\u8AB2\u7A0B\uFF0C\u53F3\u5074\u662F\u5019\u9078\u6C60\u3002\u6BCF\u500B\u6642\u6BB5\u6311\u4E00\u9580\u5019\u9078\uFF0C\u81EA\u52D5\u6392\u5217\u7D44\u5408\u4E0D\u885D\u5802\u65B9\u6848\u3002"), !payload.available && /* @__PURE__ */ React.createElement("div", { className: "app-card p-5 text-[13.5px]", style: { color: "var(--text-muted)" } }, "\u5C1A\u672A\u767B\u5165\u5B78\u751F\u5E33\u865F \u2014 \u8ACB\u5F9E ", /* @__PURE__ */ React.createElement("a", { className: "underline", href: "/login/", style: { color: "var(--primary-700)" } }, "\u767B\u5165\u9801"), "\u767B\u5165\u5F8C\u518D\u56DE\u5230\u9019\u500B\u9801\u9762\u3002"), payload.available && /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gap: 20, gridTemplateColumns: isNarrow ? "1fr" : "1.2fr 1fr" } }, /* @__PURE__ */ React.createElement("div", { className: "space-y-3" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("p", { className: "text-sm font-semibold" }, "\u6211\u7684\u8AB2\u8868"), /* @__PURE__ */ React.createElement("p", { className: "text-xs", style: { color: "var(--text-muted)" } }, "\u5DF2\u52A0\u5165 ", added.length, " \u9580 \xB7 ", totalCredits, " \u5B78\u5206"))), isNarrow ? /* @__PURE__ */ React.createElement(DayScheduleList, { courses: added, onRemove: removeFromAdded }) : /* @__PURE__ */ React.createElement(ScheduleGrid, { courses: added, onRemove: removeFromAdded }), /* @__PURE__ */ React.createElement("p", { className: "text-[11px]", style: { color: "var(--text-soft)" } }, isNarrow ? "\u6309\u5404\u5217\u53F3\u5074\u7684\u300C\u79FB\u9664\u300D\u5373\u53EF\u5F9E\u8AB2\u8868\u79FB\u9664\u8AB2\u7A0B" : IS_COARSE_POINTER ? "\u9EDE\u9078\u8AB2\u7A0B\u5F8C\u6309\u300C\u79FB\u9664\u300D\u5373\u53EF\u5F9E\u8AB2\u8868\u79FB\u9664" : "\u53F3\u9375\uFF08\u6216\u9078\u53D6\u5F8C\u6309 Delete\uFF09\u53EF\u79FB\u9664\u8AB2\u7A0B\u65B9\u584A")), /* @__PURE__ */ React.createElement("div", { className: "space-y-3" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between" }, /* @__PURE__ */ React.createElement("p", { className: "text-sm font-semibold" }, "\u5019\u9078\u6C60")), poolGroups.length === 0 ? /* @__PURE__ */ React.createElement("div", { className: "app-card p-4 text-[12.5px]", style: { color: "var(--text-muted)" } }, "\u5019\u9078\u6C60\u662F\u7A7A\u7684 \u2014 \u7528\u4E0A\u65B9\u6392\u8AB2\u5DE5\u5177\u7684 \u300C", /* @__PURE__ */ React.createElement("a", { className: "underline", href: "/planner/batch-add/", style: { color: "var(--primary-700)" } }, "\u6279\u6B21\u52A0\u5165"), "\u300D\u6311\u8AB2\u52A0\u5165\uFF0C \u6216\u5230\u300C", /* @__PURE__ */ React.createElement("a", { className: "underline", href: "/planner/empty-slots/", style: { color: "var(--primary-700)" } }, "\u7A7A\u5802\u63A8\u85A6"), "\u300D\u770B\u54EA\u4E9B\u8AB2\u585E\u5F97\u9032\u4F60\u7684\u7A7A\u5802\u3002") : /* @__PURE__ */ React.createElement("div", { className: "space-y-3" }, poolGroups.map((g) => /* @__PURE__ */ React.createElement("div", { key: g.id, className: "app-card p-3" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between mb-2" }, /* @__PURE__ */ React.createElement("p", { className: "text-xs font-semibold", style: { color: "var(--text-muted)" } }, g.label), /* @__PURE__ */ React.createElement("span", { className: "text-[11px]", style: { color: "var(--text-soft)" } }, "\u9078 1 / ", (g.candidates || []).length)), /* @__PURE__ */ React.createElement("div", { className: "space-y-2" }, (g.candidates || []).map((cid) => {
-    const c = lookup[cid];
-    if (!c || addedCodes.includes(cid)) return null;
-    const conflict = added.some((a) => _isConflict(a, c));
-    const status = g.picked === cid ? "selected" : conflict ? "conflict" : "default";
-    return /* @__PURE__ */ React.createElement(
-      CandidateChip,
-      {
-        key: cid,
-        course: c,
-        status,
-        onToggle: () => !conflict && toggleCandidate(g.id, cid),
-        onEnroll: enrollCourse,
-        enrollState: enrollStates[cid] || "",
-        onRemove: (course) => removeCandidate(g.id, course),
-        removeState: removeStates[`${g.id}:${cid}`] || ""
-      }
-    );
-  }))))))), payload.available && combos.length > 0 && /* @__PURE__ */ React.createElement("div", { className: "mt-8" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-baseline justify-between mb-3" }, /* @__PURE__ */ React.createElement("h2", { className: "text-[18px] font-semibold" }, "\u53EF\u884C\u65B9\u6848\u7D44\u5408 \xB7 ", combos.length, " \u500B"), /* @__PURE__ */ React.createElement("a", { href: "/planner/compare/", className: "btn btn-secondary btn-sm" }, "\u4E26\u6392\u6BD4\u8F03 \u2192")), /* @__PURE__ */ React.createElement("div", { className: "grid gap-3", style: { gridTemplateColumns: isNarrow ? "1fr" : "repeat(3, 1fr)" } }, combos.map((combo, i) => {
+  return /* @__PURE__ */ React.createElement("div", { style: { minHeight: "100%", background: "var(--bg)" } }, /* @__PURE__ */ React.createElement("div", { style: { maxWidth: 1280, margin: "0 auto", padding: isNarrow ? "16px" : "24px" } }, /* @__PURE__ */ React.createElement("div", { className: "flex items-baseline justify-between mb-1" }, /* @__PURE__ */ React.createElement("h1", { className: "text-[24px] font-bold tracking-tight" }, "\u8AB2\u8868\u7DE8\u8F2F"), payload.student?.name && /* @__PURE__ */ React.createElement("span", { className: "text-xs", style: { color: "var(--text-muted)" } }, payload.student.name)), /* @__PURE__ */ React.createElement("p", { className: "text-sm mb-5", style: { color: "var(--text-muted)" } }, "\u5DE6\u5074\u662F\u5DF2\u52A0\u5165\u7684\u8AB2\u7A0B\uFF0C\u53F3\u5074\u662F\u5019\u9078\u6C60\u3002\u6BCF\u500B\u6642\u6BB5\u6311\u4E00\u9580\u5019\u9078\uFF0C\u81EA\u52D5\u6392\u5217\u7D44\u5408\u4E0D\u885D\u5802\u65B9\u6848\u3002"), !payload.available && /* @__PURE__ */ React.createElement("div", { className: "app-card p-5 text-[13.5px]", style: { color: "var(--text-muted)" } }, "\u5C1A\u672A\u767B\u5165\u5B78\u751F\u5E33\u865F \u2014 \u8ACB\u5F9E ", /* @__PURE__ */ React.createElement("a", { className: "underline", href: "/login/", style: { color: "var(--primary-700)" } }, "\u767B\u5165\u9801"), "\u767B\u5165\u5F8C\u518D\u56DE\u5230\u9019\u500B\u9801\u9762\u3002"), payload.available && /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gap: 20, gridTemplateColumns: isNarrow ? "1fr" : "1.2fr 1fr" } }, /* @__PURE__ */ React.createElement("div", { className: "space-y-3" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("p", { className: "text-sm font-semibold" }, "\u6211\u7684\u8AB2\u8868"), /* @__PURE__ */ React.createElement("p", { className: "text-xs", style: { color: "var(--text-muted)" } }, "\u5DF2\u52A0\u5165 ", added.length, " \u9580 \xB7 ", totalCredits, " \u5B78\u5206"))), isNarrow ? /* @__PURE__ */ React.createElement(DayScheduleList, { courses: added, onRemove: removeFromAdded }) : /* @__PURE__ */ React.createElement(ScheduleGrid, { courses: added, onRemove: removeFromAdded }), /* @__PURE__ */ React.createElement("p", { className: "text-[11px]", style: { color: "var(--text-soft)" } }, isNarrow ? "\u6309\u5404\u5217\u53F3\u5074\u7684\u300C\u79FB\u9664\u300D\u5373\u53EF\u5F9E\u8AB2\u8868\u79FB\u9664\u8AB2\u7A0B" : IS_COARSE_POINTER ? "\u9EDE\u9078\u8AB2\u7A0B\u5F8C\u6309\u300C\u79FB\u9664\u300D\u5373\u53EF\u5F9E\u8AB2\u8868\u79FB\u9664" : "\u53F3\u9375\uFF08\u6216\u9078\u53D6\u5F8C\u6309 Delete\uFF09\u53EF\u79FB\u9664\u8AB2\u7A0B\u65B9\u584A")), /* @__PURE__ */ React.createElement(
+      "div",
+      { className: "space-y-3" },
+      /* @__PURE__ */ React.createElement(
+        "div",
+        { className: "flex items-center justify-between gap-2" },
+        /* @__PURE__ */ React.createElement("p", { className: "text-sm font-semibold" }, "\u5019\u9078\u6C60"),
+        /* @__PURE__ */ React.createElement(
+          "button",
+          {
+            type: "button",
+            className: "btn btn-secondary btn-sm",
+            disabled: createState === "saving",
+            onClick: createGroup,
+            title: "\u65B0\u589E\u4E00\u500B\u7A7A\u7684\u5019\u9078\u7D44\uFF0C\u7A0D\u5F8C\u628A\u8AB2\u79FB\u9032\u4F86",
+            style: { fontSize: 12, flexShrink: 0 }
+          },
+          createState === "saving" ? "\u65B0\u589E\u4E2D\u2026" : "\uFF0B \u65B0\u589E\u7D44"
+        )
+      ),
+      createState.startsWith("error:") && /* @__PURE__ */ React.createElement("p", { className: "text-[11px]", style: { color: "var(--danger-600)" } }, createState.slice(6)),
+      payload.candidate_pool_full && /* @__PURE__ */ React.createElement("p", { className: "text-[11px]", style: { color: "var(--danger-600)" } }, "\u5019\u9078\u6C60\u5DF2\u9054\u4E0A\u9650\uFF0C\u90E8\u5206\u5EFA\u8B70\u672A\u52A0\u5165"),
+      poolGroups.length === 0 ? /* @__PURE__ */ React.createElement("div", { className: "app-card p-4 text-[12.5px]", style: { color: "var(--text-muted)" } }, "\u5019\u9078\u6C60\u662F\u7A7A\u7684 \u2014 \u7528\u4E0A\u65B9\u6392\u8AB2\u5DE5\u5177\u7684 \u300C", /* @__PURE__ */ React.createElement("a", { className: "underline", href: "/planner/batch-add/", style: { color: "var(--primary-700)" } }, "\u6279\u6B21\u52A0\u5165"), "\u300D\u6311\u8AB2\u52A0\u5165\uFF0C \u6216\u5230\u300C", /* @__PURE__ */ React.createElement("a", { className: "underline", href: "/planner/empty-slots/", style: { color: "var(--primary-700)" } }, "\u7A7A\u5802\u63A8\u85A6"), "\u300D\u770B\u54EA\u4E9B\u8AB2\u585E\u5F97\u9032\u4F60\u7684\u7A7A\u5802\u3002") : /* @__PURE__ */ React.createElement("div", { className: "space-y-3" }, poolGroups.map((g) => {
+        const candidates = g.candidates || [];
+        const moveTargets = poolGroups.filter((x) => x.isGroup && x.id !== g.id).map((x) => ({ id: x.id, label: x.label }));
+        return /* @__PURE__ */ React.createElement(
+          "div",
+          { key: g.id, className: "app-card p-3" },
+          /* @__PURE__ */ React.createElement(
+            "div",
+            { className: "flex items-center justify-between gap-2 mb-2" },
+            /* @__PURE__ */ React.createElement(GroupHeader, { group: g, state: renameStates[g.id] || "", onRename: renameGroup }),
+            /* @__PURE__ */ React.createElement("span", { className: "text-[11px]", style: { color: "var(--text-soft)", flexShrink: 0 } }, "\u9078 1 / ", candidates.length)
+          ),
+          candidates.length === 0 ? /* @__PURE__ */ React.createElement("p", { style: { fontSize: 11.5, color: "var(--text-muted)" } }, "\u7A7A\u7D44\uFF0C\u7528\u5176\u4ED6\u8AB2\u5361\u7684\u300C\u79FB\u5230\u300D\u628A\u8AB2\u79FB\u9032\u4F86") : /* @__PURE__ */ React.createElement("div", { className: "space-y-2" }, candidates.map((cid) => {
+            const c = lookup[cid];
+            if (!c || addedCodes.includes(cid)) return null;
+            const conflict = added.some((a) => _isConflict(a, c));
+            const status = g.picked === cid ? "selected" : conflict ? "conflict" : "default";
+            return /* @__PURE__ */ React.createElement(CandidateChip, {
+              key: cid,
+              course: c,
+              status,
+              onToggle: () => !conflict && toggleCandidate(g.id, cid),
+              onEnroll: enrollCourse,
+              enrollState: enrollStates[cid] || "",
+              onRemove: (course) => removeCandidate(g.id, course),
+              removeState: removeStates[`${g.id}:${cid}`] || "",
+              moveTargets,
+              onMove: (course, targetId) => moveCourseToGroup(course.code, targetId),
+              moveState: moveStates[cid] || ""
+            });
+          })),
+          g.isGroup && candidates.length > 1 && /* @__PURE__ */ React.createElement(
+            "div",
+            { style: { marginTop: 8 } },
+            /* @__PURE__ */ React.createElement(
+              "button",
+              {
+                type: "button",
+                className: "btn btn-secondary btn-sm",
+                disabled: deleteStates[g.id] === "saving",
+                onClick: () => splitGroup(g.id),
+                title: "\u628A\u9019\u7D44\u6BCF\u9580\u8AB2\u62C6\u6210\u5404\u81EA\u7368\u7ACB\u7684\u4E00\u7D44",
+                style: { fontSize: 11 }
+              },
+              deleteStates[g.id] === "saving" ? "\u8655\u7406\u4E2D\u2026" : "\u62C6\u6210\u7368\u7ACB\u7D44"
+            ),
+            deleteStates[g.id] && deleteStates[g.id].startsWith("error:") && /* @__PURE__ */ React.createElement("p", { style: { fontSize: 10.5, color: "var(--danger-600)", marginTop: 4 } }, deleteStates[g.id].slice(6))
+          )
+        );
+      }))
+    )), payload.available && combos.length > 0 && /* @__PURE__ */ React.createElement("div", { className: "mt-8" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-baseline justify-between mb-3" }, /* @__PURE__ */ React.createElement("h2", { className: "text-[18px] font-semibold" }, "\u53EF\u884C\u65B9\u6848\u7D44\u5408 \xB7 ", combos.length, " \u500B"), /* @__PURE__ */ React.createElement("a", { href: "/planner/compare/", className: "btn btn-secondary btn-sm" }, "\u4E26\u6392\u6BD4\u8F03 \u2192")), /* @__PURE__ */ React.createElement("div", { className: "grid gap-3", style: { gridTemplateColumns: isNarrow ? "1fr" : "repeat(3, 1fr)" } }, combos.map((combo, i) => {
     const all = [...added, ...combo];
     const total = all.reduce((s, c) => s + (c.credits || 0), 0);
     const occupiedSlots = /* @__PURE__ */ new Set();

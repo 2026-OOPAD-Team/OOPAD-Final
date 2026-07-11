@@ -133,12 +133,45 @@ def test_planner_view_seeds_candidates_from_query_string(client) -> None:
     response = client.get("/planner/?slot=wed5:GEAI1001")
     assert response.status_code == 200
     payload = json.loads(response.context["planner_payload"])
-    # Bucket shape: {id, label, candidates: [course_code, ...], picked}.
-    matching = [b for b in payload["candidate_buckets"] if b["id"] == "wed5"]
-    assert matching, "expected query-string bucket to land in candidate_buckets"
+    # Bucket shape: {id, label, candidates: [course_code, ...], picked}. The
+    # deep link now lands as a real named group (label "wed5"), keyed by an
+    # opaque group id rather than the raw "wed5" bucket string.
+    matching = [b for b in payload["candidate_buckets"] if b["label"] == "wed5"]
+    assert matching, "expected deep-link course to land in a named group"
     assert "GEAI1001" in matching[0]["candidates"]
+    assert matching[0]["id"] != "wed5"
+    # The group is exposed in candidate_groups too, so the React pool can
+    # rename it / target it with a move.
+    assert any(
+        g["name"] == "wed5" for g in payload["candidate_groups"]
+    )
     # 2 versions: one with the candidate, one without.
     assert response.context["version_count"] == 2
+
+
+def test_planner_payload_exposes_empty_groups_via_candidate_groups(client) -> None:
+    """An empty candidate group (no courses) is absent from
+    candidate_buckets — a codeless group contributes no bucket — but must
+    still appear in candidate_groups, so the React pool can render it as
+    an empty, renamable, move-target column on first load."""
+    from apps.planner.models import CandidatePoolRecord
+
+    student = _seed_student_with_courses()
+    CandidatePoolRecord.objects.create(
+        student=student,
+        entries=[],
+        groups=[
+            {"id": "g1", "name": "替代方案", "order": 0},
+            {"id": "g2", "name": "", "order": 1},
+        ],
+    )
+    response = client.get("/planner/")
+    assert response.status_code == 200
+    payload = json.loads(response.context["planner_payload"])
+    # Full group list carries BOTH groups, in order, including the empty one.
+    assert [g["id"] for g in payload["candidate_groups"]] == ["g1", "g2"]
+    # Neither group holds a course, so no buckets are emitted.
+    assert {b["id"] for b in payload["candidate_buckets"]} == set()
 
 
 # ---------------------------------------------------------------------------

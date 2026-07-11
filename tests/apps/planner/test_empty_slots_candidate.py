@@ -73,4 +73,6 @@ def test_candidate_add_from_empty_slots_next_creates_record() -> None:
     query = dict(parse_qsl(urlsplit(location).query))
     assert query["candidate_added"] == "GE1001"
     record = CandidatePoolRecord.objects.get()
-    assert {"bucket": "g1", "code": "GE1001"} in record.entries
+    # New semantics: one generated group per added course (no shared "g1").
+    assert "GE1001" in [e["code"] for e in record.entries]
+    assert len(record.groups) == 1

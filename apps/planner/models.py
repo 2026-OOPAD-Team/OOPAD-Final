@@ -96,6 +96,15 @@ class CandidatePoolRecord(models.Model):
     # entries shape: [{"bucket": "g1", "code": "CSU0018"}, ...] — an
     # ordered, (bucket, code)-deduplicated list matching the
     # ``candidate_buckets`` payload the React planner consumes.
+    groups = models.JSONField(default=list, blank=True)
+    # groups shape: [{"id": "a1b2c3d4", "name": "必修任選", "order": 0}, ...]
+    # — user-named, user-ordered requirement groups. ``entries[].bucket``
+    # currently stores an ad-hoc string label (e.g. "g1"); once callers
+    # migrate onto named groups, ``bucket`` will store a ``groups[].id``
+    # instead and this field becomes the source of truth for that
+    # group's display name and ordering. See
+    # ``apps.planner.candidate_groups`` for the id-generation and
+    # sanitization helpers; nothing writes into this field yet.
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self) -> str:
