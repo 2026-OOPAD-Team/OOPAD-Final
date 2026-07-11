@@ -101,6 +101,53 @@ function _getCookie(name) {
   return match ? decodeURIComponent(match[2]) : null;
 }
 
+// ─── Candidate-pool group model ───────────────────────────────────────
+// Merge the server's full group list (`candidate_groups`: id/name/order,
+// INCLUDING empty groups) with the buckets payload (`candidate_buckets`:
+// id/label/candidates, non-empty only) into the flat shape the pool
+// renders: {id, label, name, candidates:[code], picked, isGroup}.
+//   `isGroup`  — a real named group (rename / delete / move-target
+//                eligible) vs. an orphan deep-link bucket (e.g. a
+//                graduation 建議N bucket) that has codes but no group row.
+//   `prev`     — the previous poolGroups, so a still-valid `picked`
+//                selection survives a re-sync from a server response.
+function _mergePoolGroups(groups, buckets, prev = []) {
+  const bucketById = {};
+  (buckets || []).forEach((b) => { bucketById[b.id] = b; });
+  const prevById = {};
+  (prev || []).forEach((g) => { prevById[g.id] = g; });
+  const keepPicked = (id, candidates) => {
+    const p = prevById[id] && prevById[id].picked;
+    return p && candidates.includes(p) ? p : null;
+  };
+  const out = [];
+  const groupIds = new Set();
+  (groups || []).forEach((grp, i) => {
+    groupIds.add(grp.id);
+    const b = bucketById[grp.id];
+    const candidates = b ? (b.candidates || []) : [];
+    const name = (grp.name || '').trim();
+    // Empty groups carry no bucket, so synthesize the same label the
+    // server's _bucket_label would produce for a blank-named group.
+    const label = b ? b.label : (name || `候選組 ${i + 1}`);
+    out.push({
+      id: grp.id, label, name, candidates,
+      picked: keepPicked(grp.id, candidates), isGroup: true,
+    });
+  });
+  // Orphan buckets: codes with no matching group row. Rendered so a
+  // course never vanishes, but not rename/delete/move-target eligible.
+  (buckets || []).forEach((b) => {
+    if (groupIds.has(b.id)) return;
+    const candidates = b.candidates || [];
+    out.push({
+      id: b.id, label: b.label, name: '', candidates,
+      picked: keepPicked(b.id, candidates), isGroup: false,
+    });
+  });
+  return out;
+}
+
 // ─── Schedule Grid (renders ``slots: [{d, p:[...]}]`` shape) ────────
 function ScheduleGrid({
   courses,
@@ -317,7 +364,12 @@ function ScheduleGrid({
 }
 
 // ─── Candidate chip in the pool ───────────────────────────────────────
-function CandidateChip({ course, status, onToggle, onEnroll, enrollState, onRemove, removeState }) {
+function CandidateChip({
+  course, status, onToggle, onEnroll, enrollState, onRemove, removeState,
+  // Move-to-group control: `moveTargets` is the other groups this course
+  // can move into ([{id, label}]); when empty the dropdown is hidden.
+  moveTargets, onMove, moveState,
+}) {
   const conflict = status === 'conflict';
   const selected = status === 'selected';
   const enrolling = enrollState === 'saving';
@@ -326,6 +378,9 @@ function CandidateChip({ course, status, onToggle, onEnroll, enrollState, onRemo
   const removing = removeState === 'saving';
   const removeError = removeState && removeState.startsWith('error:')
     ? removeState.slice(6) : '';
+  const moving = moveState === 'saving';
+  const moveError = moveState && moveState.startsWith('error:')
+    ? moveState.slice(6) : '';
   // ~28px square suits mouse pointers; coarse (touch) pointers get a
   // >= 40px effective target so the X is comfortably tappable.
   const removeSize = IS_COARSE_POINTER ? 40 : 28;
@@ -361,7 +416,33 @@ function CandidateChip({ course, status, onToggle, onEnroll, enrollState, onRemo
         {removeError && (
           <p style={{ fontSize: 10.5, color: selected ? '#fff' : 'var(--danger-600)' }}>{removeError}</p>
         )}
+        {moveError && (
+          <p style={{ fontSize: 10.5, color: selected ? '#fff' : 'var(--danger-600)' }}>{moveError}</p>
+        )}
       </div>
+      {onMove && moveTargets && moveTargets.length > 0 && (
+        <select
+          aria-label="移到其他組"
+          title="移到另一組（表達二選一替代）"
+          value=""
+          disabled={moving}
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
+          onChange={(e) => { const t = e.target.value; if (t) onMove(course, t); }}
+          style={{
+            flexShrink: 0, maxWidth: 96, fontSize: 11,
+            padding: '4px 6px', borderRadius: 'var(--radius)',
+            border: '1px solid currentColor', background: 'transparent',
+            color: 'inherit', cursor: moving ? 'wait' : 'pointer',
+            opacity: moving ? 0.5 : 0.85,
+          }}
+        >
+          <option value="">{moving ? '移動中…' : '移到…'}</option>
+          {moveTargets.map((t) => (
+            <option key={t.id} value={t.id}>{t.label}</option>
+          ))}
+        </select>
+      )}
       {conflict && <span className="badge badge-conflict" style={{ flexShrink: 0 }}>衝堂</span>}
       {!conflict && onEnroll && (
         <button
@@ -496,13 +577,106 @@ function DayScheduleList({ courses, onRemove }) {
 // PlannerApp mounts once per page.
 let removeRequestSeq = 0;
 
+// Shared POST for the candidate-group CRUD endpoints. Form-encoded body
+// (the server reads request.POST), plus X-CSRFToken and
+// Accept: application/json so the view takes its JSON branch — the same
+// transport removeCandidate uses. Resolves to {ok, status, data}.
+function _postCandidateGroup(url, params) {
+  return fetch(url, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'X-CSRFToken': _getCookie('csrftoken') || '',
+      Accept: 'application/json',
+    },
+    body: new URLSearchParams(params).toString(),
+  }).then((r) => r.json().then((data) => ({ ok: r.ok, status: r.status, data })));
+}
+
+// ─── Inline-renamable group heading ──────────────────────────────────
+// Click the label to edit it; Enter or blur commits a rename (skipped
+// when unchanged), Escape cancels. Only real groups (isGroup) are
+// editable — an orphan bucket renders a static label. `state` is the
+// per-group rename state ('saving' | 'error:<message>' | '').
+function GroupHeader({ group, state, onRename }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(group.name || '');
+  // Guards against Enter-then-blur (or unmount-blur) firing rename twice.
+  const doneRef = useRef(false);
+  const saving = state === 'saving';
+  const error = state && state.startsWith('error:') ? state.slice(6) : '';
+  const begin = () => {
+    if (!group.isGroup || saving) return;
+    doneRef.current = false;
+    setDraft(group.name || '');
+    setEditing(true);
+  };
+  const commit = () => {
+    if (doneRef.current) return;
+    doneRef.current = true;
+    setEditing(false);
+    const next = draft.trim();
+    if (next !== (group.name || '')) onRename(group.id, next);
+  };
+  const cancel = () => { doneRef.current = true; setEditing(false); };
+  return (
+    <div className="min-w-0 flex-1">
+      {editing ? (
+        <input
+          autoFocus
+          value={draft}
+          placeholder="組別名稱"
+          onClick={(e) => e.stopPropagation()}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') { e.preventDefault(); commit(); }
+            else if (e.key === 'Escape') { e.preventDefault(); cancel(); }
+          }}
+          style={{
+            width: '100%', fontSize: 12, fontWeight: 600,
+            padding: '2px 6px', color: 'var(--text)',
+            border: '1px solid var(--primary-700)',
+            borderRadius: 'var(--radius)', background: 'var(--bg-elevated)',
+          }}
+        />
+      ) : (
+        <button
+          type="button"
+          onClick={begin}
+          title={group.isGroup ? '點一下改名' : undefined}
+          disabled={saving || !group.isGroup}
+          className="truncate"
+          style={{
+            display: 'block', maxWidth: '100%', textAlign: 'left',
+            fontSize: 12, fontWeight: 600, color: 'var(--text-muted)',
+            background: 'transparent', border: 'none', padding: 0,
+            cursor: group.isGroup ? 'text' : 'default',
+            opacity: saving ? 0.6 : 1,
+          }}
+        >
+          {saving ? '儲存中…' : group.label}
+        </button>
+      )}
+      {error && (
+        <p style={{ fontSize: 10.5, color: 'var(--danger-600)', marginTop: 2 }}>{error}</p>
+      )}
+    </div>
+  );
+}
+
 function PlannerApp() {
   const payload = useMemo(() => _readPayload('planner-payload') || {}, []);
   const lookup = useMemo(() => _buildLookup(payload.all_courses), [payload]);
   const isNarrow = useIsNarrow();
 
   const [addedCodes, setAddedCodes] = useState(payload.enrolled_codes || []);
-  const [poolGroups, setPoolGroups] = useState(payload.candidate_buckets || []);
+  // poolGroups merges the full group list (incl. empty groups) with the
+  // per-group candidate buckets — see _mergePoolGroups.
+  const [poolGroups, setPoolGroups] = useState(
+    () => _mergePoolGroups(payload.candidate_groups, payload.candidate_buckets, []),
+  );
   // UC-3 step 4 — combo save state, keyed by the combo's code list.
   // Values: 'saving' | 'saved:<version_id>' | 'error:<message>'.
   const [saveStates, setSaveStates] = useState({});
@@ -513,6 +687,13 @@ function PlannerApp() {
   // Candidate-pool removal per-chip state, keyed by `${bucketId}:${code}`.
   // Values: 'saving' | 'error:<message>'.
   const [removeStates, setRemoveStates] = useState({});
+  // Group-management states. createState is a single value; the rest are
+  // keyed by group id (rename / delete) or course code (move).
+  // Values: 'saving' | 'error:<message>' | ''.
+  const [createState, setCreateState] = useState('');
+  const [renameStates, setRenameStates] = useState({});
+  const [deleteStates, setDeleteStates] = useState({});
+  const [moveStates, setMoveStates] = useState({});
 
   function enrollCourse(course) {
     if (!payload.enroll_url) return;
@@ -576,11 +757,12 @@ function PlannerApp() {
           // response reflects an older server pool state and would
           // resurrect chips a newer removal already dropped.
           if (requestSeq !== removeRequestSeq) return;
-          setPoolGroups((gs) => (data.buckets || []).map((b) => {
-            const prev = gs.find((g) => g.id === b.id);
-            const keepPick = prev && prev.picked && (b.candidates || []).includes(prev.picked);
-            return { ...b, picked: keepPick ? prev.picked : null };
-          }));
+          // Remove now returns the full {groups, buckets} (problem B), so we
+          // rebuild via _mergePoolGroups exactly like the group-CRUD path: a
+          // user-created empty group this removal did NOT drain survives as
+          // an empty column instead of vanishing until reload. Live picks
+          // carry forward through `prev`.
+          setPoolGroups((prev) => _mergePoolGroups(data.groups, data.buckets, prev));
         } else {
           setRemoveStates((s) => ({
             ...s,
@@ -593,6 +775,106 @@ function PlannerApp() {
       .catch(() => {
         setRemoveStates((s) => ({ ...s, [stateKey]: 'error:連線失敗，請再試一次' }));
       });
+  }
+
+  // Every group-CRUD success returns the full {groups, buckets}, so we
+  // rebuild poolGroups from both (preserving live picks via prev).
+  function syncPoolFromGroupResponse(data) {
+    setPoolGroups((prev) => _mergePoolGroups(data.groups, data.buckets, prev));
+  }
+
+  // Create an empty group. The user then moves courses into it to express
+  // "these are alternatives — pick one".
+  function createGroup() {
+    setCreateState('saving');
+    _postCandidateGroup('/planner/candidates/group/create/', { name: '' })
+      .then(({ ok, data }) => {
+        if (ok && data.ok) {
+          setCreateState('');
+          syncPoolFromGroupResponse(data);
+        } else {
+          setCreateState('error:' + (
+            data.reason === 'anonymous' ? '請先登入' : (data.error || '新增組失敗')
+          ));
+        }
+      })
+      .catch(() => setCreateState('error:連線失敗，請再試一次'));
+  }
+
+  function renameGroup(groupId, name) {
+    setRenameStates((s) => ({ ...s, [groupId]: 'saving' }));
+    _postCandidateGroup('/planner/candidates/group/rename/', { group_id: groupId, name })
+      .then(({ ok, data }) => {
+        if (ok && data.ok) {
+          setRenameStates((s) => {
+            const next = { ...s };
+            delete next[groupId];
+            return next;
+          });
+          syncPoolFromGroupResponse(data);
+        } else {
+          setRenameStates((s) => ({
+            ...s,
+            [groupId]: 'error:' + (
+              data.reason === 'anonymous' ? '請先登入' : (data.error || '改名失敗，請重試')
+            ),
+          }));
+        }
+      })
+      .catch(() => setRenameStates((s) => ({ ...s, [groupId]: 'error:連線失敗，請再試一次' })));
+  }
+
+  // "拆成獨立組": delete the group, re-homing each course into its own
+  // single-course group (the server's delete endpoint does the re-home).
+  function splitGroup(groupId) {
+    setDeleteStates((s) => ({ ...s, [groupId]: 'saving' }));
+    _postCandidateGroup('/planner/candidates/group/delete/', { group_id: groupId })
+      .then(({ ok, data }) => {
+        if (ok && data.ok) {
+          setDeleteStates((s) => {
+            const next = { ...s };
+            delete next[groupId];
+            return next;
+          });
+          syncPoolFromGroupResponse(data);
+        } else {
+          setDeleteStates((s) => ({
+            ...s,
+            [groupId]: 'error:' + (
+              data.reason === 'anonymous' ? '請先登入' : (data.error || '拆組失敗，請重試')
+            ),
+          }));
+        }
+      })
+      .catch(() => setDeleteStates((s) => ({ ...s, [groupId]: 'error:連線失敗，請再試一次' })));
+  }
+
+  // Move a course into an existing group (merging two courses into one
+  // group is how a student expresses "these two are alternatives"). A
+  // full target (5 courses) comes back 409 with a user-visible message.
+  function moveCourseToGroup(code, targetGroupId) {
+    setMoveStates((s) => ({ ...s, [code]: 'saving' }));
+    _postCandidateGroup('/planner/candidates/group/move/', {
+      code, target_group_id: targetGroupId,
+    })
+      .then(({ ok, status, data }) => {
+        if (ok && data.ok) {
+          setMoveStates((s) => {
+            const next = { ...s };
+            delete next[code];
+            return next;
+          });
+          syncPoolFromGroupResponse(data);
+        } else {
+          const msg = status === 409
+            ? (data.error || '目標組已滿，無法再加入')
+            : data.reason === 'anonymous'
+              ? '請先登入'
+              : (data.error || '移動失敗，請重試');
+          setMoveStates((s) => ({ ...s, [code]: 'error:' + msg }));
+        }
+      })
+      .catch(() => setMoveStates((s) => ({ ...s, [code]: 'error:連線失敗，請再試一次' })));
   }
 
   function saveCombo(comboKey, courses, name) {
@@ -712,9 +994,28 @@ function PlannerApp() {
 
             {/* RIGHT — candidate pool */}
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <p className="text-sm font-semibold">候選池</p>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={createState === 'saving'}
+                  onClick={createGroup}
+                  title="新增一個空的候選組，稍後把課移進來"
+                  style={{ fontSize: 12, flexShrink: 0 }}
+                >
+                  {createState === 'saving' ? '新增中…' : '＋ 新增組'}
+                </button>
               </div>
+              {createState.startsWith('error:') && (
+                <p className="text-[11px]" style={{ color: 'var(--danger-600)' }}>{createState.slice(6)}</p>
+              )}
+              {/* Problem A: ?slot= suggestions were dropped because the pool
+                  hit MAX_POOL_COURSES — surface it rather than silently
+                  truncating the merge. */}
+              {payload.candidate_pool_full && (
+                <p className="text-[11px]" style={{ color: 'var(--danger-600)' }}>候選池已達上限，部分建議未加入</p>
+              )}
               {poolGroups.length === 0 ? (
                 <div className="app-card p-4 text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
                   候選池是空的 — 用上方排課工具的
@@ -723,40 +1024,75 @@ function PlannerApp() {
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {poolGroups.map((g) => (
-                    <div key={g.id} className="app-card p-3">
-                      <div className="flex items-center justify-between mb-2">
-                        <p className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>{g.label}</p>
-                        <span className="text-[11px]" style={{ color: 'var(--text-soft)' }}>
-                          選 1 / {(g.candidates || []).length}
-                        </span>
+                  {poolGroups.map((g) => {
+                    const candidates = g.candidates || [];
+                    // Other real groups this group's courses can move into.
+                    const moveTargets = poolGroups
+                      .filter((x) => x.isGroup && x.id !== g.id)
+                      .map((x) => ({ id: x.id, label: x.label }));
+                    return (
+                      <div key={g.id} className="app-card p-3">
+                        <div className="flex items-center justify-between gap-2 mb-2">
+                          <GroupHeader group={g} state={renameStates[g.id] || ''} onRename={renameGroup} />
+                          <span className="text-[11px]" style={{ color: 'var(--text-soft)', flexShrink: 0 }}>
+                            選 1 / {candidates.length}
+                          </span>
+                        </div>
+                        {candidates.length === 0 ? (
+                          <p style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                            空組，用其他課卡的「移到」把課移進來
+                          </p>
+                        ) : (
+                          <div className="space-y-2">
+                            {candidates.map((cid) => {
+                              const c = lookup[cid];
+                              // A candidate already on the schedule (e.g.
+                              // just direct-enrolled) is no longer a
+                              // candidate — it lives on the left grid now.
+                              if (!c || addedCodes.includes(cid)) return null;
+                              const conflict = added.some((a) => _isConflict(a, c));
+                              const status = g.picked === cid
+                                ? 'selected' : conflict ? 'conflict' : 'default';
+                              return (
+                                <CandidateChip
+                                  key={cid}
+                                  course={c}
+                                  status={status}
+                                  onToggle={() => !conflict && toggleCandidate(g.id, cid)}
+                                  onEnroll={enrollCourse}
+                                  enrollState={enrollStates[cid] || ''}
+                                  onRemove={(course) => removeCandidate(g.id, course)}
+                                  removeState={removeStates[`${g.id}:${cid}`] || ''}
+                                  moveTargets={moveTargets}
+                                  onMove={(course, targetId) => moveCourseToGroup(course.code, targetId)}
+                                  moveState={moveStates[cid] || ''}
+                                />
+                              );
+                            })}
+                          </div>
+                        )}
+                        {g.isGroup && candidates.length > 1 && (
+                          <div style={{ marginTop: 8 }}>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              disabled={deleteStates[g.id] === 'saving'}
+                              onClick={() => splitGroup(g.id)}
+                              title="把這組每門課拆成各自獨立的一組"
+                              style={{ fontSize: 11 }}
+                            >
+                              {deleteStates[g.id] === 'saving' ? '處理中…' : '拆成獨立組'}
+                            </button>
+                            {deleteStates[g.id] && deleteStates[g.id].startsWith('error:') && (
+                              <p style={{ fontSize: 10.5, color: 'var(--danger-600)', marginTop: 4 }}>
+                                {deleteStates[g.id].slice(6)}
+                              </p>
+                            )}
+                          </div>
+                        )}
                       </div>
-                      <div className="space-y-2">
-                        {(g.candidates || []).map((cid) => {
-                          const c = lookup[cid];
-                          // A candidate already on the schedule (e.g.
-                          // just direct-enrolled) is no longer a
-                          // candidate — it lives on the left grid now.
-                          if (!c || addedCodes.includes(cid)) return null;
-                          const conflict = added.some((a) => _isConflict(a, c));
-                          const status = g.picked === cid
-                            ? 'selected' : conflict ? 'conflict' : 'default';
-                          return (
-                            <CandidateChip
-                              key={cid}
-                              course={c}
-                              status={status}
-                              onToggle={() => !conflict && toggleCandidate(g.id, cid)}
-                              onEnroll={enrollCourse}
-                              enrollState={enrollStates[cid] || ''}
-                              onRemove={(course) => removeCandidate(g.id, course)}
-                              removeState={removeStates[`${g.id}:${cid}`] || ''}
-                            />
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

@@ -80,7 +80,11 @@ def test_candidate_form_post_redirects_back_with_filters() -> None:
     assert query["page"] == "2"
     assert query["candidate_added"] == "CSU0018"
     record = CandidatePoolRecord.objects.get()
-    assert {"bucket": "g1", "code": "CSU0018"} in record.entries
+    # New semantics: the added course lands in its own generated group, so
+    # assert on the code plus the one-group-per-course invariant rather than
+    # the retired shared "g1" bucket.
+    assert "CSU0018" in [e["code"] for e in record.entries]
+    assert len(record.groups) == 1
 
 
 def test_candidate_next_strips_banner_params() -> None:

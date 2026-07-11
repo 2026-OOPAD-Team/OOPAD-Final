@@ -209,8 +209,12 @@ def test_home_candidate_pool_counts_real_pool_not_planned_rows(client) -> None:
     CandidatePoolRecord.objects.create(
         student=student,
         entries=[
-            {"bucket": "g1", "code": "CSIE2110"},
-            {"bucket": "g1", "code": "CSU3300"},
+            {"bucket": "grp1", "code": "CSIE2110"},
+            {"bucket": "grp2", "code": "CSU3300"},
+        ],
+        groups=[
+            {"id": "grp1", "name": "", "order": 0},
+            {"id": "grp2", "name": "", "order": 1},
         ],
     )
     response = client.get("/")

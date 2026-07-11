@@ -167,10 +167,14 @@ def test_conflicting_candidate_lands_in_pool(client) -> None:
     )
     assert response.status_code == 302
     response = client.get(reverse("planner:planner"))
-    bucket = next(
-        b for b in response.context["candidate_buckets"] if b["id"] == "g1"
-    )
-    assert "TST0001" in bucket["candidates"]
+    # The added course lands in its own generated group, so look it up by
+    # the code it carries rather than the retired shared "g1" bucket.
+    codes = [
+        c
+        for b in response.context["candidate_buckets"]
+        for c in b["candidates"]
+    ]
+    assert "TST0001" in codes
 
 
 def test_candidate_form_next_field_carries_current_page(client) -> None:
@@ -203,7 +207,7 @@ def test_candidate_form_post_adds_and_redirects_back_to_page(client) -> None:
     assert query["page"] == "2"
     assert query["candidate_added"] == "TST0031"
     record = CandidatePoolRecord.objects.get(student=student)
-    assert {"bucket": "g1", "code": "TST0031"} in record.entries
+    assert "TST0031" in [e["code"] for e in record.entries]
 
 
 def test_batch_add_renders_candidate_banners(client) -> None:
