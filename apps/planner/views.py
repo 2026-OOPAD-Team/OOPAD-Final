@@ -305,7 +305,7 @@ class PlannerView(MobileAwareView):
         # set that was saved.
         effective_entries = list(persisted_entries)
         effective_groups = list(persisted_groups)
-        for entry, group in zip(deep_link_entries, deep_link_groups):
+        for entry, group in zip(deep_link_entries, deep_link_groups, strict=True):
             if entry["code"] in valid_codes:
                 effective_entries.append(entry)
                 effective_groups.append(group)
@@ -2174,7 +2174,7 @@ class _CandidatePoolEndpointBase(View):
     @staticmethod
     def _require_student(
         request: HttpRequest, wants_json: bool,
-    ) -> "StudentRecord | HttpResponse":
+    ) -> StudentRecord | HttpResponse:
         """Shared IDOR / anonymous guard for every candidate-pool endpoint.
 
         The pool is always bound to ``request.user``'s own student record,

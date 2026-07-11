@@ -116,7 +116,7 @@ def test_create_group_form_appends_ordered_empty_group(client) -> None:
 
 
 def test_create_group_json_returns_new_group(client) -> None:
-    student = _student_logged_in(client)
+    _student_logged_in(client)
     response = client.post(
         CREATE_URL, {"name": "必修任選"}, headers=JSON_ACCEPT,
     )
@@ -184,14 +184,14 @@ def test_rename_can_clear_name(client) -> None:
 
 
 def test_rename_unknown_group_id_form_error_not_500(client) -> None:
-    student = _student_logged_in(client)
+    _student_logged_in(client)
     response = client.post(RENAME_URL, {"group_id": "deadbeef", "name": "X"})
     assert response.status_code == 302
     assert "candidate_error=" in response["Location"]
 
 
 def test_rename_unknown_group_id_json_404(client) -> None:
-    student = _student_logged_in(client)
+    _student_logged_in(client)
     response = client.post(
         RENAME_URL, {"group_id": "deadbeef", "name": "X"}, headers=JSON_ACCEPT,
     )
@@ -202,7 +202,7 @@ def test_rename_unknown_group_id_json_404(client) -> None:
 
 
 def test_rename_missing_group_id_rejected(client) -> None:
-    student = _student_logged_in(client)
+    _student_logged_in(client)
     response = client.post(
         RENAME_URL, {"name": "X"}, headers=JSON_ACCEPT,
     )
@@ -256,7 +256,7 @@ def test_delete_empty_group_just_removes_it(client) -> None:
 
 
 def test_delete_unknown_group_id_json_404(client) -> None:
-    student = _student_logged_in(client)
+    _student_logged_in(client)
     response = client.post(
         DELETE_URL, {"group_id": "nope"}, headers=JSON_ACCEPT,
     )
@@ -265,7 +265,7 @@ def test_delete_unknown_group_id_json_404(client) -> None:
 
 
 def test_delete_unknown_group_id_form_error_not_500(client) -> None:
-    student = _student_logged_in(client)
+    _student_logged_in(client)
     response = client.post(DELETE_URL, {"group_id": "nope"})
     assert response.status_code == 302
     assert "candidate_error=" in response["Location"]
@@ -553,7 +553,7 @@ def test_move_missing_code_rejected_400(client) -> None:
 def test_move_missing_target_group_id_rejected_400(client) -> None:
     teacher = _teacher()
     _course(teacher, "GEAI1001", "藝術與生活", [{"day": 3, "period": 5}])
-    student = _student_logged_in(client)
+    _student_logged_in(client)
     client.post(ADD_URL, {"course_code": "GEAI1001"})
     response = client.post(
         MOVE_URL, {"code": "GEAI1001"}, headers=JSON_ACCEPT,
@@ -563,7 +563,7 @@ def test_move_missing_target_group_id_rejected_400(client) -> None:
 
 
 def test_delete_missing_group_id_rejected_400(client) -> None:
-    student = _student_logged_in(client)
+    _student_logged_in(client)
     response = client.post(DELETE_URL, {}, headers=JSON_ACCEPT)
     assert response.status_code == 400
     assert response.json()["ok"] is False
