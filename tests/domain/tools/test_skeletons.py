@@ -3,9 +3,11 @@
 UC-10 SlotRecommender behavior tests -> tests/domain/tools/test_slot_recommender.py
 UC-14 EnrollmentSimulator behavior tests -> tests/domain/tools/test_enrollment_simulator.py
 
-UC-9 historical-offering prediction is owned by FuturePlanner +
-apps.planner.views (which reads ``CourseOffering`` directly), so the
-old ``HistoryAnalyzer`` stub was removed.
+UC-9 historical-offering prediction is owned by
+apps.planner.views.FuturePlannerView (which reads ``CourseOffering``
+directly), so the old ``HistoryAnalyzer`` stub was removed. The
+now-unused ``domain.planner.future_planner.FuturePlanner`` aggregate
+was removed too (F26-2 dead-code cleanup) — never wired to any view.
 """
 from domain.tools.enrollment_simulator import EnrollmentReport
 

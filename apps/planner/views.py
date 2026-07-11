@@ -945,6 +945,9 @@ class FuturePlannerView(MobileAwareView):
                 "editable_keys": [],
                 "save_url": reverse("planner:future-save"),
                 "search_url": reverse("planner:future-search"),
+                "candidate_batch_add_url": reverse(
+                    "planner:candidate-batch-add",
+                ),
                 "credit_summary": context["credit_summary"],
             }, ensure_ascii=False)
             return context
@@ -1215,6 +1218,9 @@ class FuturePlannerView(MobileAwareView):
             "editable_keys": editable_keys,
             "save_url": reverse("planner:future-save"),
             "search_url": reverse("planner:future-search"),
+            "candidate_batch_add_url": reverse(
+                "planner:candidate-batch-add",
+            ),
             "credit_summary": context["credit_summary"],
         }, ensure_ascii=False)
         return context
@@ -1355,7 +1361,20 @@ class FuturePlanSaveView(View):
         # key. ``select_for_update`` only blocks within the atomic
         # block; the lock is released as soon as the transaction
         # commits.
-        plan_payload = cleaned or {}
+        #
+        # Merge-by-key, not whole-row overwrite: the front-end only ever
+        # serializes the CURRENT ``editable_keys`` window (see
+        # ``future-planner.js`` ``planForSave``), so a payload here is
+        # always a strict subset of the full plan. Overwriting
+        # ``record.plan`` outright used to erase any semester key that had
+        # fallen out of the editable window after the student's grade
+        # advanced — that semester's draft was still sitting in the DB,
+        # but the next autosave silently deleted it (F26 data-loss bug).
+        # Keys actually submitted this request — including one explicitly
+        # cleared to ``[]`` — still win over whatever was stored before;
+        # keys this request never mentioned are left untouched.
+        submitted_keys = {str(k) for k in raw_plan}
+        plan_payload = {key: cleaned.get(key, []) for key in submitted_keys}
         with transaction.atomic():
             record, _created = (
                 FuturePlanRecord.objects.select_for_update().get_or_create(
@@ -1363,12 +1382,21 @@ class FuturePlanSaveView(View):
                     defaults={"plan": plan_payload},
                 )
             )
-            record.plan = plan_payload
+            existing_plan = (
+                record.plan if isinstance(record.plan, dict) else {}
+            )
+            normalized_existing = {
+                str(key): [str(c) for c in codes if c]
+                for key, codes in existing_plan.items()
+                if isinstance(codes, list)
+            }
+            merged_plan = {**normalized_existing, **plan_payload}
+            record.plan = merged_plan
             record.save(update_fields=["plan", "updated_at"])
         return JsonResponse({
             "ok": True,
             "saved_at": record.updated_at.isoformat(),
-            "plan": plan_payload,
+            "plan": merged_plan,
         })
 
 
@@ -2332,6 +2360,133 @@ class CandidateAddView(_CandidatePoolEndpointBase):
             request, wants_json, entries, groups,
             {"candidate_added": course_code},
         )
+
+
+def _batch_course_codes(request: HttpRequest) -> list[str]:
+    """Extract the batch course-code list from a form- or JSON-encoded POST.
+
+    Form posts repeat the field (a multi-checkbox submission collected via
+    ``request.POST.getlist("course_code")``); JSON posts send a
+    ``course_codes`` array. Blank/whitespace-only entries are dropped and
+    the original order is preserved — that order decides which course
+    claims which fresh group's ``order`` index in
+    ``CandidateBatchAddView``.
+    """
+    if "application/json" in (request.content_type or ""):
+        try:
+            body = json.loads(request.body.decode("utf-8") or "{}")
+        except (ValueError, UnicodeDecodeError):
+            body = {}
+        raw = body.get("course_codes") if isinstance(body, dict) else None
+        raw_list = raw if isinstance(raw, list) else []
+        return [str(c).strip() for c in raw_list if str(c or "").strip()]
+    return [c.strip() for c in request.POST.getlist("course_code") if c and c.strip()]
+
+
+class CandidateBatchAddView(_CandidatePoolEndpointBase):
+    """POST /planner/candidates/batch-add/ — add many courses in one call.
+
+    Shared by the F23 batch-page multi-select and the F26 future-plan-to-
+    pool flow, so both funnel through the same pool-cap and idempotency
+    rules ``CandidateAddView`` already enforces for a single course.
+
+    Fields: repeated ``course_code`` (form —
+    ``request.POST.getlist("course_code")``) or a JSON ``course_codes``
+    array; ``next`` (optional same-origin redirect for form posts). An
+    empty/all-blank list is rejected up front — 400 JSON / form banner —
+    never a silent no-op and never a 500.
+
+    Each newly added distinct code lands in its own fresh single-course
+    group (mirrors ``CandidateAddView``: ``generate_group_id``, blank
+    name, next ``order``). Every posted code is classified into exactly
+    one outcome, never silently dropped:
+
+    - ``added``: newly persisted this call
+    - ``skipped_exists``: already anywhere in the pool (idempotent no-op)
+    - ``skipped_full``: the pool already held ``MAX_POOL_COURSES`` distinct
+      codes by the time this code's turn came (courses added earlier in
+      the same call count against the cap, so a batch is filled up to the
+      cap rather than rejected outright)
+    - ``unknown``: no matching ``CourseRecord`` in the catalog
+
+    Success (JSON) → ``{"ok": true, "groups": [...], "buckets": [...],
+    "added": [...], "skipped_exists": [...], "skipped_full": [...],
+    "unknown": [...]}``. Success (form) → 302 to the validated ``next``
+    with ``?candidate_batch_added=<n_added>&candidate_batch_skipped=<n_not_added>``.
+    """
+
+    def post(self, request, *args, **kwargs):
+        from apps.planner.models import CandidatePoolRecord
+
+        wants_json = _candidate_wants_json(request)
+        student_record = self._require_student(request, wants_json)
+        if isinstance(student_record, HttpResponse):
+            return student_record
+
+        course_codes = _batch_course_codes(request)
+        if not course_codes:
+            return self._fail(request, wants_json, "沒有選取課程", 400)
+
+        existing_codes = set(
+            CourseRecord.objects.filter(code__in=course_codes)
+            .values_list("code", flat=True)
+        )
+
+        added: list[str] = []
+        skipped_exists: list[str] = []
+        skipped_full: list[str] = []
+        unknown: list[str] = []
+
+        with transaction.atomic():
+            record, _created = (
+                CandidatePoolRecord.objects.select_for_update().get_or_create(
+                    student=student_record, defaults={"entries": []},
+                )
+            )
+            entries = _normalized_pool_entries(record.entries)
+            groups = normalize_groups(record.groups)
+            distinct_codes = {e["code"] for e in entries}
+
+            for code in course_codes:
+                if code not in existing_codes:
+                    unknown.append(code)
+                    continue
+                if code in distinct_codes:
+                    skipped_exists.append(code)
+                    continue
+                if len(distinct_codes) >= MAX_POOL_COURSES:
+                    skipped_full.append(code)
+                    continue
+                group_id = _fresh_group_id(groups)
+                next_order = max((g["order"] for g in groups), default=-1) + 1
+                groups.append({"id": group_id, "name": "", "order": next_order})
+                entries.append({"bucket": group_id, "code": code})
+                distinct_codes.add(code)
+                added.append(code)
+
+            if added:
+                record.entries = entries
+                record.groups = groups
+                record.save(update_fields=["entries", "groups", "updated_at"])
+
+        if wants_json:
+            return JsonResponse({
+                "ok": True,
+                "groups": groups,
+                "buckets": _pool_buckets_payload(entries, groups),
+                "added": added,
+                "skipped_exists": skipped_exists,
+                "skipped_full": skipped_full,
+                "unknown": unknown,
+            })
+        skipped_total = len(skipped_exists) + len(skipped_full) + len(unknown)
+        return HttpResponseRedirect(_merge_query_params(
+            _validated_next_url(request, reverse("planner:planner")),
+            {
+                "candidate_batch_added": str(len(added)),
+                "candidate_batch_skipped": str(skipped_total),
+            },
+        ))
 
 
 class CandidateRemoveView(_CandidatePoolEndpointBase):
@@ -3507,9 +3662,22 @@ class BatchAddView(MobileAwareView):  # supporting
             context["page_obj"] = None
             return context
 
+        # Only PLANNED/ENROLLED count as "already on the schedule" — the
+        # same active_statuses EnrollView (line ~1706) and the UC-1 search
+        # page (BaseCourseView._get_student_domain) use. Filtering on every
+        # status regardless used to hide DROPPED/COMPLETED courses here
+        # while the search page and 直接選課 both still let the student
+        # re-add them directly, which made this page silently disagree
+        # with the rest of the app about what "already taken" means.
         already_codes = set(
             StudentCourseEnrollmentRecord.objects
-            .filter(student=student_record)
+            .filter(
+                student=student_record,
+                status__in=[
+                    StudentCourseEnrollmentRecord.Status.PLANNED,
+                    StudentCourseEnrollmentRecord.Status.ENROLLED,
+                ],
+            )
             .values_list("course__code", flat=True)
         )
 

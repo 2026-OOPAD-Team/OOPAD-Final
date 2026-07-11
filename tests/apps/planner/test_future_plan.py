@@ -108,13 +108,17 @@ def test_save_creates_record_for_authenticated_student(client):
 
 
 def test_save_updates_existing_record_in_place(client):
+    """Submitting a key overwrites it in place, but a merge — not a
+    whole-row replace — must leave any OTHER key the request never
+    mentioned untouched (regression guard for the data-loss bug below).
+    """
     student = _make_student(grade=2)
     _login(client, student)
     _make_course("CSIE3220")
     _make_course("MATH2010")
 
     FuturePlanRecord.objects.create(
-        student=student, plan={"5": ["CSIE3220"]},
+        student=student, plan={"5": ["CSIE3220"], "6": ["MATH2010"]},
     )
     response = client.post(
         reverse("planner:future-save"),
@@ -125,7 +129,74 @@ def test_save_updates_existing_record_in_place(client):
 
     assert FuturePlanRecord.objects.count() == 1
     record = FuturePlanRecord.objects.get(student=student)
-    assert record.plan == {"5": ["MATH2010"]}
+    # "5" is the submitted key -> overwritten in place.
+    # "6" was never in this request's payload -> must survive the merge.
+    assert record.plan == {"5": ["MATH2010"], "6": ["MATH2010"]}
+
+
+def test_save_preserves_locked_semester_after_grade_advances(client):
+    """F26 data-loss repro: a semester that falls out of the editable
+    window (because the student's grade advanced) must survive a later
+    autosave, since ``future-planner.js`` only ever serializes the
+    CURRENT ``editable_keys`` — never the full plan.
+
+    Before the merge-by-key fix, ``FuturePlanSaveView`` replaced
+    ``record.plan`` wholesale with whatever the request submitted, so
+    the very next autosave from a grade-3 session (editable = ["6","7"])
+    would silently wipe out the grade-2 draft sitting in key "4".
+    """
+    student = _make_student(grade=2)
+    _login(client, student)
+    _make_course("CSIE3220")
+    _make_course("MATH2010")
+    _make_course("CSIE4000")
+
+    # Saved while still grade 2 (editable = ["4", "5", "6", "7"]).
+    FuturePlanRecord.objects.create(
+        student=student, plan={"4": ["CSIE3220"], "6": ["MATH2010"]},
+    )
+
+    # Grade advances -> editable narrows to ["6", "7"]; "4" drops out.
+    student.grade = 3
+    student.save(update_fields=["grade"])
+
+    response = client.post(
+        reverse("planner:future-save"),
+        data=json.dumps({"plan": {"6": ["CSIE4000"]}}),
+        content_type="application/json",
+    )
+    assert response.status_code == 200, response.content
+
+    record = FuturePlanRecord.objects.get(student=student)
+    assert record.plan["4"] == ["CSIE3220"], (
+        "semester 4 draft vanished once grade advanced past it"
+    )
+    assert record.plan["6"] == ["CSIE4000"]
+
+
+def test_save_clears_semester_when_payload_sends_empty_list(client):
+    """A semester the user emptied out (payload key -> ``[]``) must
+    actually clear in the stored plan, not get treated as "not
+    submitted" and left at its old value by the merge.
+    """
+    student = _make_student(grade=2)
+    _login(client, student)
+    _make_course("CSIE3220")
+    _make_course("MATH2010")
+
+    FuturePlanRecord.objects.create(
+        student=student, plan={"5": ["CSIE3220"], "6": ["MATH2010"]},
+    )
+    response = client.post(
+        reverse("planner:future-save"),
+        data=json.dumps({"plan": {"5": []}}),
+        content_type="application/json",
+    )
+    assert response.status_code == 200, response.content
+
+    record = FuturePlanRecord.objects.get(student=student)
+    assert record.plan["5"] == []
+    assert record.plan["6"] == ["MATH2010"]
 
 
 def test_save_rejects_unknown_course_code(client):

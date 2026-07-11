@@ -239,3 +239,24 @@ class TestFuturePlannerView:
         response = client.get(self.url)
         payload = json.loads(response.context["planner_payload"])
         assert payload["search_url"] == reverse("planner:future-search")
+
+    def test_payload_carries_candidate_batch_add_url(self, client):
+        """F26-2: the per-semester "加入候選池" action posts to the shared
+        batch-add endpoint, so the URL must ride along in the payload the
+        same way ``save_url``/``search_url`` already do."""
+        response = client.get(self.url)
+        payload = json.loads(response.context["planner_payload"])
+        assert payload["candidate_batch_add_url"] == reverse(
+            "planner:candidate-batch-add",
+        )
+
+    def test_visitor_payload_also_carries_candidate_batch_add_url(self, client):
+        """Same key must exist on the anonymous empty-state payload too,
+        for shape parity with save_url/search_url (JS never uses it on
+        this branch since bootstrap short-circuits on available=False)."""
+        StudentRecord.objects.all().delete()
+        response = client.get(self.url)
+        payload = json.loads(response.context["planner_payload"])
+        assert payload["candidate_batch_add_url"] == reverse(
+            "planner:candidate-batch-add",
+        )
