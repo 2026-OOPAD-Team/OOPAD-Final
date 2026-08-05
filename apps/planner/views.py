@@ -7,6 +7,7 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+from collections.abc import Iterable
 
 from django.db import transaction
 from django.http import (
@@ -43,6 +44,11 @@ from apps.planner.services import (
     enrollment_simulator,
 )
 from domain.planner.timetable_planner import MAX_CANDIDATES_PER_SLOT
+
+# The ROC ``113-1`` semester format is one convention shared across the
+# whole system; RecordsView validates transcript rows against the same
+# string the reviews form uses.
+from domain.reviews.course_rating import SEMESTER_PATTERN
 
 logger = logging.getLogger(__name__)
 
@@ -258,12 +264,30 @@ class PlannerView(MobileAwareView):
         # this large would otherwise make generate_combinations blow past the
         # NFR-3 2 s SLA (product ~2^N over one axis per candidate group).
         candidate_pool_full = False
-        for raw in self.request.GET.getlist("slot"):
+        raw_slots = self.request.GET.getlist("slot")
+        # A deep-linked code the student is already ENROLLED in this term is
+        # dropped, never folded in: the pool and this term's enrolled set are
+        # disjoint (see ``_enrolled_this_term_codes``). Without this the
+        # graduation 套用建議排課 link undid its own purge — land on
+        # ``?slot=…``, use 直接選課 (which purges the pool), then any reload
+        # or Back navigation to the same URL re-pooled the now-enrolled
+        # course as an entry no chip renders and no 移除 button can reclaim,
+        # while it still ate one of the MAX_POOL_COURSES slots. Resolved in
+        # one query for the whole query string, before the fold below.
+        deep_link_enrolled = _enrolled_this_term_codes(
+            student_record,
+            (raw.split(":", 1)[1].strip() for raw in raw_slots if ":" in raw),
+        )
+        skipped_enrolled: list[str] = []
+        for raw in raw_slots:
             if ":" not in raw:
                 continue
             label, code = raw.split(":", 1)
             code = code.strip()
             if not code or code in pooled_codes or code in seen_deep_codes:
+                continue
+            if code in deep_link_enrolled:
+                skipped_enrolled.append(code)
                 continue
             if len(pooled_codes) + len(seen_deep_codes) >= MAX_POOL_COURSES:
                 candidate_pool_full = True
@@ -275,6 +299,13 @@ class PlannerView(MobileAwareView):
             )
             deep_link_entries.append({"bucket": group_id, "code": code})
             next_order += 1
+        if skipped_enrolled:
+            logger.info(
+                "deep link slots skipped (already enrolled) "
+                "student=%s courses=%s",
+                getattr(student_record, "student_id", "?"),
+                ",".join(skipped_enrolled),
+            )
 
         # Persisted entries FIRST, then deep-link extras.
         merged_entries = [*persisted_entries, *deep_link_entries]
@@ -453,6 +484,10 @@ class PlannerView(MobileAwareView):
                 # 直接選課 — candidate chips POST here to enroll a course
                 # onto this term's schedule without the compare flow.
                 "enroll_url": reverse("planner:enroll"),
+                # 移除 on the schedule grid POSTs here: the removal is a real
+                # 退選 (the row flips to DROPPED), not client-side state that
+                # a reload would undo.
+                "drop_url": reverse("planner:drop"),
             },
             ensure_ascii=False,
         )
@@ -690,9 +725,39 @@ class EditView(MobileAwareView):
 
         persisted_versions = load_planner_versions(student_record)
         if persisted_versions:
-            for v in persisted_versions:
+            # ``load_planner_versions`` is newest-first (the record's
+            # Meta.ordering), so replay REVERSED — oldest to newest —
+            # otherwise the rebuilt memento stack runs backwards in time
+            # and the sidebar timeline reads bottom-up.
+            ordered_versions = list(reversed(persisted_versions))
+            selected_idx = next(
+                (
+                    idx
+                    for idx, v in enumerate(ordered_versions)
+                    if v.version_id == version_id
+                ),
+                None,
+            )
+            if selected_idx is None:
+                # Stale bookmark / renamed version: fall back to the newest
+                # saved version rather than silently rendering the oldest
+                # draft, and say so in the log so the mismatch is traceable.
+                if version_id:
+                    logger.info(
+                        "EditView: version_id %r not saved for student %s — "
+                        "falling back to the newest saved version",
+                        version_id,
+                        student_record.student_id,
+                    )
+                selected_idx = len(ordered_versions) - 1
+            # Replay only up to the requested version so it ends up as the
+            # planner's active version (page title, 目前 marker) instead of
+            # whatever happened to be saved last.
+            for v in ordered_versions[: selected_idx + 1]:
                 planner.save_version(v)
-            version_courses = list(persisted_versions[-1].course_codes)
+            selected_version = ordered_versions[selected_idx]
+            version_id = selected_version.version_id
+            version_courses = list(selected_version.course_codes)
         else:
             enrolled = planner.student.enrolled_courses
             version_courses = [c.code for c in enrolled]
@@ -706,9 +771,15 @@ class EditView(MobileAwareView):
         # Build the history list with concrete add/remove deltas between
         # consecutive saved states so the sidebar timeline can render
         # green/red dots without inventing them in the template.
+        # ``save_version`` pushes the PRE-save snapshot, so the raw undo
+        # stack lags one step behind: its bottom entry is the empty
+        # planner and the newest saved state is missing entirely. Drop
+        # that bottom entry and append the post-replay state so every row
+        # is a saved version, oldest first, ending on the requested one.
+        timeline = [*planner._undo_stack[1:], planner._capture_memento()]
         history: list[dict] = []
         prev_codes: set[str] = set()
-        for idx, memento in enumerate(planner._undo_stack):
+        for idx, memento in enumerate(timeline):
             current_version = next(
                 (v for v in memento.versions if v.version_id == memento.active_version_id),
                 None,
@@ -741,7 +812,7 @@ class EditView(MobileAwareView):
                 # the schedule grid for any history step, not just the
                 # latest one.
                 "course_codes": sorted(current_codes),
-                "is_current": idx == len(planner._undo_stack) - 1,
+                "is_current": idx == len(timeline) - 1,
             })
             prev_codes = current_codes
 
@@ -883,9 +954,17 @@ def _editable_semester_keys(grade: int) -> list[str]:
     """Return the semester indices the student is allowed to edit.
 
     Each grade owns two semester columns (idx 0..1 = 大一, 2..3 = 大二,
-    etc.). The current term (grade-1 * 2 + 1) and everything before is
+    etc.), autumn first. The current term and everything before is
     locked, because it represents past/current enrollment data. Anything
     strictly later than the current term is editable.
+
+    Which of the grade's two columns is "current" depends on the term we
+    are actually in, so the offset comes from ``apps.core.semester.TERM``
+    (1 = autumn -> offset 0; 2 = spring and 3 = summer makeup both fold
+    onto offset 1, matching the enrollment placement above). Hardcoding
+    the spring offset made the immediately following spring read-only
+    for the whole autumn term — the single most relevant semester to
+    plan rendered without a drop zone and rejected by the save endpoint.
 
     A pathological grade (<=0 or >4) collapses to "all editable" or
     "nothing editable" rather than throwing — UC-9 must keep rendering
@@ -893,7 +972,8 @@ def _editable_semester_keys(grade: int) -> list[str]:
     """
     if grade is None or grade <= 0:
         return [str(i) for i in range(8)]
-    current_term_idx = (grade - 1) * 2 + 1
+    term_offset = 1 if current_semester.TERM >= 2 else 0
+    current_term_idx = (grade - 1) * 2 + term_offset
     return [str(i) for i in range(current_term_idx + 1, 8)]
 
 
@@ -1452,6 +1532,36 @@ class FutureCourseSearchView(View):  # supporting UC-9
         return JsonResponse({"results": results})
 
 
+def _write_enrollment_status(
+    student_record: StudentRecord,
+    course: CourseRecord,
+    semester: str,
+    status: str,
+) -> None:
+    """Upsert one (student, course, semester) row at ``status`` and resync.
+
+    The single status-transition write for the 修課紀錄 editor and the
+    退選 endpoint: ``update_or_create`` on the unique key so an existing
+    row flips instead of spawning a duplicate, ``credits_earned`` only
+    carried for a COMPLETED row, and the graduation credit buckets
+    resynced afterwards so UC-6 / UC-7 never read a stale total.
+    """
+    from apps.core.models import StudentCourseEnrollmentRecord
+    from apps.graduation.services import sync_credit_buckets_from_completions
+
+    is_completed = status == StudentCourseEnrollmentRecord.Status.COMPLETED
+    StudentCourseEnrollmentRecord.objects.update_or_create(
+        student=student_record,
+        course=course,
+        semester=semester,
+        defaults={
+            "status": status,
+            "credits_earned": course.credits if is_completed else None,
+        },
+    )
+    sync_credit_buckets_from_completions(student_record)
+
+
 class RecordsView(MobileAwareView):
     """過往修課紀錄管理 — manual editing of the enrollment history.
 
@@ -1464,7 +1574,10 @@ class RecordsView(MobileAwareView):
 
     template_name = "planner/records.html"
 
-    SEMESTER_RE = r"^\d{3}-[1-3]$"
+    # One shared definition with the reviews form (see the comment on
+    # ``SEMESTER_PATTERN``): a duplicated literal is how the Unicode-digit
+    # hole survived a round of hardening on the reviews side only.
+    SEMESTER_RE = SEMESTER_PATTERN
 
     def get_context_data(self, **kwargs):
         from apps.core.models import StudentCourseEnrollmentRecord
@@ -1556,19 +1669,7 @@ class RecordsView(MobileAwareView):
                 "修課紀錄不可直接新增當期選課",
             )
 
-        is_completed = (
-            status == StudentCourseEnrollmentRecord.Status.COMPLETED
-        )
-        StudentCourseEnrollmentRecord.objects.update_or_create(
-            student=student_record,
-            course=course,
-            semester=semester,
-            defaults={
-                "status": status,
-                "credits_earned": course.credits if is_completed else None,
-            },
-        )
-        sync_credit_buckets_from_completions(student_record)
+        _write_enrollment_status(student_record, course, semester, status)
         return back(saved=f"已記錄 {semester} {course.name}")
 
 
@@ -1739,11 +1840,19 @@ class EnrollView(View):
         )
         if matching and current_planned is None:
             # Idempotent: re-enrolling something already on the schedule
-            # is a no-op success, not an error.
+            # is a no-op success, not an error. The pool purge still runs —
+            # a stale candidate entry for an already-enrolled course is the
+            # exact state that empties 可行方案組合, so this path reconciles
+            # it instead of leaving it to rot.
+            pool_entries, pool_groups = _drop_from_candidate_pool(
+                student_record, record.code,
+            )
             if wants_json:
                 return JsonResponse({
                     "ok": True, "course_code": record.code,
                     "already_enrolled": True,
+                    "groups": pool_groups,
+                    "buckets": _pool_buckets_payload(pool_entries, pool_groups),
                 })
             return HttpResponseRedirect(self._next_url_with_params(
                 request, {"enrolled": record.code},
@@ -1784,11 +1893,19 @@ class EnrollView(View):
         # above as idempotent) to ENROLLED, so the state matches the ok
         # response.
         _write_enrolled(student_record, record)
+        # An enrolled course is not a candidate any more — keep the two sets
+        # disjoint server-side and hand the fresh pool back so the client
+        # re-renders without a reload.
+        pool_entries, pool_groups = _drop_from_candidate_pool(
+            student_record, record.code,
+        )
         if wants_json:
             return JsonResponse({
                 "ok": True,
                 "course_code": record.code,
                 "semester": current_semester.CODE,
+                "groups": pool_groups,
+                "buckets": _pool_buckets_payload(pool_entries, pool_groups),
             })
         return HttpResponseRedirect(self._next_url_with_params(
             request, {"enrolled": record.code},
@@ -1867,6 +1984,123 @@ class EnrollView(View):
         return _merge_query_params(cls._next_url(request), params)
 
 
+class DropView(View):
+    """POST /planner/drop/ — 退選 (take a course off this term's schedule).
+
+    The counterpart of ``EnrollView``. The React planner's 移除 control used
+    to be pure client state, so the row stayed PLANNED/ENROLLED in the
+    database: the course reappeared on the next load and kept counting in
+    my-schedules, the credit total, the conflict checks and the graduation
+    math. This endpoint performs the real transition through
+    ``_write_enrollment_status`` — the same write the 修課紀錄 status editor
+    uses, so the graduation buckets resync identically.
+
+    Only a CURRENT-TERM PLANNED / ENROLLED row is droppable; anything else
+    (never enrolled, already dropped, a past semester) is refused with a
+    user-facing reason and logged, never a silent success. Accepts a JSON
+    body ``{"course_code": "..."}`` from the React planner or a
+    form-encoded ``course_code`` (+ optional same-origin ``next``).
+    """
+
+    http_method_names = ["post"]
+
+    def post(self, request, *args, **kwargs):
+        from apps.core.models import StudentCourseEnrollmentRecord
+
+        wants_json = "application/json" in (request.content_type or "")
+        student_record = _resolve_student_record(request)
+        if student_record is None or not student_record.pk:
+            if wants_json:
+                return JsonResponse(
+                    {"ok": False, "error": "authentication required"},
+                    status=403,
+                )
+            return HttpResponseRedirect(
+                f"{reverse('core:login')}?next={reverse('planner:my-schedules')}"
+            )
+
+        if wants_json:
+            try:
+                body = json.loads(request.body.decode("utf-8") or "{}")
+            except (ValueError, UnicodeDecodeError):
+                return JsonResponse(
+                    {"ok": False, "error": "invalid JSON body"}, status=400,
+                )
+            course_code = (body.get("course_code") or "").strip()
+        else:
+            course_code = (request.POST.get("course_code") or "").strip()
+
+        def fail(message: str, status: int):
+            if wants_json:
+                return JsonResponse(
+                    {"ok": False, "error": message}, status=status,
+                )
+            return HttpResponseRedirect(self._next_url_with_params(
+                request, {"drop_error": message},
+            ))
+
+        record = CourseRecord.objects.filter(code=course_code).first()
+        if record is None:
+            return fail(f"未知課程代碼: {course_code or '(空白)'}", 400)
+
+        row = (
+            StudentCourseEnrollmentRecord.objects
+            .filter(
+                student=student_record,
+                course=record,
+                semester=current_semester.CODE,
+                status__in=(
+                    StudentCourseEnrollmentRecord.Status.PLANNED,
+                    StudentCourseEnrollmentRecord.Status.ENROLLED,
+                ),
+            )
+            .first()
+        )
+        if row is None:
+            logger.info(
+                "drop skipped student=%s course=%s: not on this term schedule",
+                getattr(student_record, "student_id", "?"),
+                record.code,
+            )
+            return fail("這門課不在本學期課表中，無法退選", 409)
+
+        _write_enrollment_status(
+            student_record,
+            record,
+            current_semester.CODE,
+            StudentCourseEnrollmentRecord.Status.DROPPED,
+        )
+        logger.info(
+            "drop student=%s course=%s semester=%s",
+            getattr(student_record, "student_id", "?"),
+            record.code,
+            current_semester.CODE,
+        )
+        if wants_json:
+            # The client rebuilds its schedule from this list rather than
+            # optimistically filtering, so a failed / partial drop can never
+            # leave the grid disagreeing with the database.
+            return JsonResponse({
+                "ok": True,
+                "course_code": record.code,
+                "semester": current_semester.CODE,
+                "enrolled_codes": _student_enrolled_codes(student_record),
+            })
+        return HttpResponseRedirect(self._next_url_with_params(
+            request, {"dropped": record.code},
+        ))
+
+    @classmethod
+    def _next_url_with_params(
+        cls, request: HttpRequest, params: dict[str, str],
+    ) -> str:
+        """Merge banner params into the ``next`` URL (default: my-schedules)."""
+        return _merge_query_params(
+            _validated_next_url(request, reverse("planner:my-schedules")),
+            params,
+        )
+
+
 # ---------------------------------------------------------------------------
 # F05 — apply a saved version onto the real schedule
 # ---------------------------------------------------------------------------
@@ -1891,6 +2125,11 @@ class ApplyVersionView(View):
       - a course that clashes with the existing schedule OR an
         earlier-applied course in the same plan, or that fails a gate, is
         NOT written and is collected into 未套用 with a per-course reason.
+
+    Enrolled courses (applied here or already ENROLLED) are purged from the
+    candidate pool through ``_drop_from_candidate_pool``, the same helper
+    ``EnrollView`` uses, so 套用 leaves the pool and this term's enrolled
+    set disjoint.
 
     The outcome is stashed one-shot in the session and surfaced as a
     banner on the my-schedules page (never silently swallowed). Anonymous
@@ -1998,6 +2237,21 @@ class ApplyVersionView(View):
             for slot in (record.timeslots or []):
                 applied_slots[(slot.get("day"), slot.get("period"))] = record.name
 
+        # Same disjointness invariant EnrollView keeps: a course that is now
+        # a real enrolment is no longer a candidate. 套用方案 writes through
+        # the same ``_write_enrolled``, so it must purge the pool too —
+        # otherwise every applied course stays in ``CandidatePoolRecord``
+        # while ENROLLED, where the client filters it out of the visible
+        # chips (no 移除 button, and the 拆成獨立組 control needs more than
+        # one visible candidate so it is not rendered either) while it still
+        # consumes one of the ``MAX_POOL_COURSES`` slots. ``already`` is
+        # purged for the same reason EnrollView's idempotent path purges: a
+        # pooled copy of an already-enrolled course is exactly the stale
+        # state to reconcile. ``rejected`` courses were NOT enrolled, so they
+        # stay in the pool as live candidates.
+        for code in applied + already:
+            _drop_from_candidate_pool(student_record, code)
+
         self._stash(request, {
             "version_id": version_id,
             "applied": applied,
@@ -2096,6 +2350,128 @@ def _normalized_pool_entries(raw: object) -> list[dict]:
         seen.add((bucket, code))
         entries.append({"bucket": bucket, "code": code})
     return entries
+
+
+def _pool_without_code(
+    record, course_code: str, bucket: str = "",
+) -> tuple[list[dict], list[dict]]:
+    """``record``'s pool with ``course_code`` removed, drained groups reclaimed.
+
+    Pure computation over the stored JSON columns — the caller owns the
+    lock and the save. ``bucket`` scopes the removal to one group; blank
+    removes the code from EVERY bucket.
+
+    Empty-group reclaim is scoped to THIS removal: only the source
+    group(s) drained to empty by removing ``course_code`` are reclaimed,
+    so a removed course leaves no ghost heading. Groups the user
+    deliberately created empty (or emptied earlier) are left untouched —
+    otherwise 「新增組」 would be silently wiped by the next unrelated
+    removal.
+    """
+    all_entries = _normalized_pool_entries(record.entries)
+    entries = [
+        e for e in all_entries
+        if not (
+            e["code"] == course_code
+            and (not bucket or e["bucket"] == bucket)
+        )
+    ]
+    removed_buckets = {
+        e["bucket"] for e in all_entries
+        if e["code"] == course_code
+        and (not bucket or e["bucket"] == bucket)
+    }
+    live_buckets = {e["bucket"] for e in entries}
+    groups = [
+        g for g in normalize_groups(record.groups)
+        if g["id"] in live_buckets or g["id"] not in removed_buckets
+    ]
+    return entries, groups
+
+
+def _drop_from_candidate_pool(
+    student_record: StudentRecord, course_code: str,
+) -> tuple[list[dict], list[dict]]:
+    """Take ``course_code`` out of the student's saved candidate pool.
+
+    A course that just became a real enrollment is no longer a candidate.
+    Leaving it behind made every generated combination conflict with the
+    enrolled copy of itself — the 可行方案組合 section emptied out and
+    stayed empty across reloads — while the invisible entry still counted
+    toward the group's 選 1 / N display and consumed one of the
+    ``MAX_POOL_COURSES`` slots with no UI to reclaim it.
+
+    Returns the resulting ``(entries, groups)`` so the caller can echo the
+    fresh pool back to the client. A student with no pool yet is a no-op:
+    the record is never created here.
+    """
+    from apps.planner.models import CandidatePoolRecord
+
+    with transaction.atomic():
+        record = (
+            CandidatePoolRecord.objects
+            .select_for_update()
+            .filter(student=student_record)
+            .first()
+        )
+        if record is None:
+            return [], []
+        entries, groups = _pool_without_code(record, course_code)
+        if entries != record.entries or groups != record.groups:
+            record.entries = entries
+            record.groups = groups
+            record.save(update_fields=["entries", "groups", "updated_at"])
+    return entries, groups
+
+
+def _enrolled_this_term_codes(
+    student_record: StudentRecord | None, course_codes: Iterable[str],
+) -> set[str]:
+    """The subset of ``course_codes`` already ENROLLED in the current term.
+
+    The read side of the same invariant ``_drop_from_candidate_pool``
+    maintains on the write side: the candidate pool and this term's
+    enrolled set are disjoint. Enrolling (直接選課 / 套用方案) purges the
+    pool; this lookup keeps the other direction shut so an
+    already-enrolled course cannot be pooled back in.
+
+    Only current-term ENROLLED counts. A PLANNED pick is a plan rather than
+    an enrolment, and a past-term or DROPPED row says nothing about this
+    term, so all of those remain legitimate candidates.
+
+    Batched on purpose: the multi-code entrances (批次加入候選池, the
+    ``?slot=`` deep-link merge) check a whole list per request, so one
+    ``IN`` query serves them instead of one query per code. An anonymous
+    or unsaved student, or an empty list, resolves to the empty set
+    without touching the database.
+    """
+    from apps.core.models import StudentCourseEnrollmentRecord
+
+    codes = {code for code in course_codes if code}
+    if student_record is None or not student_record.pk or not codes:
+        return set()
+    return set(
+        StudentCourseEnrollmentRecord.objects
+        .filter(
+            student=student_record,
+            course__code__in=codes,
+            semester=current_semester.CODE,
+            status=StudentCourseEnrollmentRecord.Status.ENROLLED,
+        )
+        .values_list("course__code", flat=True)
+    )
+
+
+def _is_enrolled_this_term(
+    student_record: StudentRecord, course_code: str,
+) -> bool:
+    """True when ``course_code`` is an ENROLLED row for the current term.
+
+    Single-code shorthand over ``_enrolled_this_term_codes`` so every
+    entrance to the pool decides "already enrolled?" by the exact same
+    query.
+    """
+    return bool(_enrolled_this_term_codes(student_record, [course_code]))
 
 
 def _bucket_label(name: str, codes: list[str], position: int) -> str:
@@ -2300,6 +2676,10 @@ class CandidateAddView(_CandidatePoolEndpointBase):
     is idempotent — no second entry, no second group — so the posted
     ``bucket`` field is intentionally ignored (users merge groups later via
     the group-CRUD flow, not by re-adding).
+
+    A course already ENROLLED this term is refused (409 / banner): the pool
+    and this term's enrolled set are disjoint, the other half of the
+    invariant that 直接選課 and 套用方案 keep by purging.
     """
 
     def handle(self, request, *, wants_json, student_record, course_code,
@@ -2309,6 +2689,25 @@ class CandidateAddView(_CandidatePoolEndpointBase):
         if not CourseRecord.objects.filter(code=course_code).exists():
             return self._fail(
                 request, wants_json, f"未知課程代碼: {course_code}", 400,
+            )
+
+        # The pool and this term's enrolled set are disjoint. Accepting a
+        # course already enrolled this term minted an entry the client
+        # filters out of the visible chips (no chip means no 移除 button)
+        # that still consumed one of the MAX_POOL_COURSES slots, with no UI
+        # left to reclaim it. Refuse loudly (409 +
+        # a banner reason, never a silent no-op) and BEFORE the pool row is
+        # locked, so the refusal writes nothing at all: no entry, no group,
+        # and no empty CandidatePoolRecord for a student who had none.
+        if _is_enrolled_this_term(student_record, course_code):
+            logger.info(
+                "candidate add blocked (already enrolled) student=%s course=%s",
+                getattr(student_record, "student_id", "?"),
+                course_code,
+            )
+            return self._fail(
+                request, wants_json,
+                f"{course_code} 本學期已選上，不需加入候選池", 409,
             )
 
         # Serialize concurrent pool edits (two tabs adding at once) the
@@ -2403,6 +2802,10 @@ class CandidateBatchAddView(_CandidatePoolEndpointBase):
 
     - ``added``: newly persisted this call
     - ``skipped_exists``: already anywhere in the pool (idempotent no-op)
+    - ``skipped_enrolled``: already ENROLLED this term, so pooling it
+      would break the pool/enrolled disjointness invariant
+      (``CandidateAddView`` refuses the same course outright; a batch
+      keeps going and reports this code apart from the ones it added)
     - ``skipped_full``: the pool already held ``MAX_POOL_COURSES`` distinct
       codes by the time this code's turn came (courses added earlier in
       the same call count against the cap, so a batch is filled up to the
@@ -2410,9 +2813,10 @@ class CandidateBatchAddView(_CandidatePoolEndpointBase):
     - ``unknown``: no matching ``CourseRecord`` in the catalog
 
     Success (JSON) → ``{"ok": true, "groups": [...], "buckets": [...],
-    "added": [...], "skipped_exists": [...], "skipped_full": [...],
-    "unknown": [...]}``. Success (form) → 302 to the validated ``next``
-    with ``?candidate_batch_added=<n_added>&candidate_batch_skipped=<n_not_added>``.
+    "added": [...], "skipped_exists": [...], "skipped_enrolled": [...],
+    "skipped_full": [...], "unknown": [...]}``. Success (form) → 302 to the
+    validated ``next`` with
+    ``?candidate_batch_added=<n_added>&candidate_batch_skipped=<n_not_added>``.
     """
 
     def post(self, request, *args, **kwargs):
@@ -2431,9 +2835,19 @@ class CandidateBatchAddView(_CandidatePoolEndpointBase):
             CourseRecord.objects.filter(code__in=course_codes)
             .values_list("code", flat=True)
         )
+        # One query for the whole batch, read BEFORE the pool row is locked:
+        # a code already ENROLLED this term must not enter the pool. The
+        # entry would be filtered out of the visible chips (no chip, so no
+        # 移除 button) while still consuming one of the MAX_POOL_COURSES
+        # slots. Reachable from the F26 future-plan column button, which
+        # posts a whole semester's codes including ones already taken.
+        enrolled_codes = _enrolled_this_term_codes(
+            student_record, course_codes,
+        )
 
         added: list[str] = []
         skipped_exists: list[str] = []
+        skipped_enrolled: list[str] = []
         skipped_full: list[str] = []
         unknown: list[str] = []
 
@@ -2450,6 +2864,12 @@ class CandidateBatchAddView(_CandidatePoolEndpointBase):
             for code in course_codes:
                 if code not in existing_codes:
                     unknown.append(code)
+                    continue
+                # Checked before the idempotent in-pool case, exactly like
+                # CandidateAddView: an enrolled course is refused whatever
+                # the pool currently looks like.
+                if code in enrolled_codes:
+                    skipped_enrolled.append(code)
                     continue
                 if code in distinct_codes:
                     skipped_exists.append(code)
@@ -2469,6 +2889,13 @@ class CandidateBatchAddView(_CandidatePoolEndpointBase):
                 record.groups = groups
                 record.save(update_fields=["entries", "groups", "updated_at"])
 
+        if skipped_enrolled:
+            logger.info(
+                "candidate batch add skipped (already enrolled) "
+                "student=%s courses=%s",
+                getattr(student_record, "student_id", "?"),
+                ",".join(skipped_enrolled),
+            )
         if wants_json:
             return JsonResponse({
                 "ok": True,
@@ -2476,10 +2903,16 @@ class CandidateBatchAddView(_CandidatePoolEndpointBase):
                 "buckets": _pool_buckets_payload(entries, groups),
                 "added": added,
                 "skipped_exists": skipped_exists,
+                "skipped_enrolled": skipped_enrolled,
                 "skipped_full": skipped_full,
                 "unknown": unknown,
             })
-        skipped_total = len(skipped_exists) + len(skipped_full) + len(unknown)
+        skipped_total = (
+            len(skipped_exists)
+            + len(skipped_enrolled)
+            + len(skipped_full)
+            + len(unknown)
+        )
         return HttpResponseRedirect(_merge_query_params(
             _validated_next_url(request, reverse("planner:planner")),
             {
@@ -2510,31 +2943,10 @@ class CandidateRemoveView(_CandidatePoolEndpointBase):
                     student=student_record, defaults={"entries": []},
                 )
             )
-            all_entries = _normalized_pool_entries(record.entries)
-            entries = [
-                e for e in all_entries
-                if not (
-                    e["code"] == course_code
-                    and (not bucket or e["bucket"] == bucket)
-                )
-            ]
-            # Empty-group reclaim, scoped to THIS removal: only the source
-            # group(s) drained to empty by removing ``course_code`` are
-            # reclaimed, so a removed course leaves no ghost heading. Groups
-            # the user deliberately created empty (or emptied earlier) are
-            # left untouched — otherwise 「新增組」 would be silently wiped by
-            # the next unrelated remove. A group is reclaimed only when it
-            # both lost an entry to this removal AND has no surviving entry.
-            removed_buckets = {
-                e["bucket"] for e in all_entries
-                if e["code"] == course_code
-                and (not bucket or e["bucket"] == bucket)
-            }
-            live_buckets = {e["bucket"] for e in entries}
-            groups = [
-                g for g in normalize_groups(record.groups)
-                if g["id"] in live_buckets or g["id"] not in removed_buckets
-            ]
+            # Shared with the 直接選課 purge (_drop_from_candidate_pool): a
+            # group is reclaimed only when it both lost an entry to this
+            # removal AND has no surviving entry.
+            entries, groups = _pool_without_code(record, course_code, bucket)
             record.entries = entries
             record.groups = groups
             record.save(update_fields=["entries", "groups", "updated_at"])

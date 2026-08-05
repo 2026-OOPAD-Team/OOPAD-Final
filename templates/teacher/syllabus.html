@@ -30,6 +30,7 @@
   .hidden-announcement {
     display: none;
   }
+  .field-error { font-size: 11px; color: var(--danger-700); margin-top: 4px;}
   /* Phone layout: the side-by-side editor/preview split is unusable at
      390px (~180px per pane), so a mobile-only 編輯/預覽 toggle shows one
      pane at a time. Desktop keeps both panes and hides the buttons. */
@@ -55,6 +56,13 @@
   {% if form_error %}
     <div class="mb-3 p-3 rounded" role="alert" style="border: 1px solid var(--danger-500); background: var(--danger-50); color: var(--danger-700); font-size: 13px;">
       {{ form_error }}
+      {% if form_error_items %}
+        <ul class="mt-2 space-y-1" style="list-style: disc; padding-left: 18px;">
+          {% for item in form_error_items %}
+            <li>{{ item }}</li>
+          {% endfor %}
+        </ul>
+      {% endif %}
     </div>
   {% endif %}
   {% if request.GET.published %}
@@ -79,18 +87,26 @@
   <div class="grid gap-4" style="grid-template-columns: 1fr 1fr;">
     <div>
       <label class="text-[12px] font-semibold block mb-1" style="color: var(--text-muted)">公告類型</label>
+      {% comment %}
+      The enabled options here are the server-side allowed set in
+      ``apps.teacher.forms._ANNOUNCEMENT_CHANGE_TYPES`` — a value outside
+      it is rejected by SyllabusAnnouncementForm, so add options in both
+      places or the new one bounces.
+      {% endcomment %}
       <select class="form-input w-full" name="change_type">
-        <option value="grading">評分方式變更</option>
-        <option value="material">教材變更</option>
+        <option value="grading" {% if form_values.change_type == "grading" or not form_values.change_type %}selected{% endif %}>評分方式變更</option>
+        <option value="material" {% if form_values.change_type == "material" %}selected{% endif %}>教材變更</option>
       </select>
+      {% if form_field_errors.change_type %}<p class="field-error">{{ form_field_errors.change_type }}</p>{% endif %}
     </div>
     <div>
       <label class="text-[12px] font-semibold block mb-1" style="color: var(--text-muted)">通知對象</label>
       <select class="form-input w-full" name="notify_target">
-        <option value="enrolled">通知已選課學生</option>
+        <option value="enrolled" {% if form_values.notify_target == "enrolled" or not form_values.notify_target %}selected{% endif %}>通知已選課學生</option>
         <option value="following" disabled>通知關注課程學生（尚未開放）</option>
         <option value="both" disabled>通知已選 / 關注的學生（尚未開放）</option>
       </select>
+      {% if form_field_errors.notify_target %}<p class="field-error">{{ form_field_errors.notify_target }}</p>{% endif %}
     </div>
   </div>
 </div>
@@ -135,6 +151,7 @@
       </div>
       <div class="editor" contenteditable="true" id="editor" data-placeholder="在此撰寫課綱調整內容…">{{ announcement_draft|default:"" }}</div>
 <input type="hidden" name="content" id="content-input"/>
+      {% if form_field_errors.content %}<p class="field-error">{{ form_field_errors.content }}</p>{% endif %}
     </div>
 
     <!-- Preview -->
@@ -152,7 +169,7 @@
     <div class="flex items-center gap-3 flex-wrap">
       <p class="text-[13px] font-semibold mr-3">發布通道</p>
       <label class="flex items-center gap-2 text-[13px]">
-        <input type="checkbox" name="channels" value="app" checked/>站內通知
+        <input type="checkbox" name="channels" value="app" {% if "app" in selected_channels %}checked{% endif %}/>站內通知
       </label>
       {% comment %}
       E-mail / 行事曆 / 課程網頁 need external integrations that don't exist
@@ -171,6 +188,7 @@
       <label class="flex items-center gap-2 text-[13px]" style="opacity: .55;" title="尚未開放">
         <input type="checkbox" name="channels" value="course_page" disabled/>同步至課程網頁（尚未開放）
       </label>
+      {% if form_field_errors.channels %}<p class="field-error w-full">{{ form_field_errors.channels }}</p>{% endif %}
       <div class="ml-auto flex gap-2">
         {% comment %}
         預覽通知卡片 + 排程發布 are presentational placeholders — the

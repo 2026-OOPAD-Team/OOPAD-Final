@@ -114,6 +114,20 @@ def test_invalid_semester_format_rejected(client):
     assert StudentCourseEnrollmentRecord.objects.count() == 0
 
 
+def test_non_ascii_digit_semester_rejected(client):
+    """``\\d`` is Unicode-aware, so ``１１３-1`` passed the format check and
+    stored a transcript row that never compares equal to ``113-1`` — the
+    credit buckets and the current-term guards silently skip it."""
+    _course()
+    _student_logged_in(client)
+    for value in ("１１３-1", "١١٣-1", "113-１"):
+        response = client.post(URL, {
+            "semester": value, "course_code": "CSU0001", "status": "completed",
+        })
+        assert "error=" in response["Location"], value
+    assert StudentCourseEnrollmentRecord.objects.count() == 0
+
+
 def test_unknown_course_rejected(client):
     _student_logged_in(client)
     response = client.post(URL, {

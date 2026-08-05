@@ -20,13 +20,28 @@ fields are wrapped in ``escapeHtml(...)`` rather than interpolated raw.
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 _TEMPLATES = Path(__file__).resolve().parents[3] / "templates" / "planner"
 
+_INTERPOLATION_RE = re.compile(r"\$\{([^{}]*)\}")
+
 
 def _read(name: str) -> str:
     return (_TEMPLATES / name).read_text(encoding="utf-8")
+
+
+def _simulate_rows_block(src: str) -> str:
+    """Slice out the ``rows.innerHTML = reports.map(...)`` callback body.
+
+    Everything the row renderer interpolates lives in here, including the
+    ``probDisplay`` / ``note`` locals that are themselves built from
+    template literals before being spliced into the row markup.
+    """
+    start = src.index("rows.innerHTML = reports.map(")
+    end = src.index("}).join('');", start)
+    return src[start:end]
 
 
 def test_edit_template_escapes_untrusted_innerhtml_sinks() -> None:
@@ -52,6 +67,60 @@ def test_simulate_template_escapes_untrusted_innerhtml_sinks() -> None:
     assert "${r.annotation || ''}" not in src
     assert "escapeHtml(r.course_name)" in src
     assert "escapeHtml(r.annotation" in src
+
+
+# Every ``${...}`` the simulate row renderer may contain, with the reason
+# each one is safe. Anything not listed here is an unreviewed sink and
+# fails the guard below, so a new column can't quietly ship raw.
+_SIMULATE_ROW_INTERPOLATIONS = {
+    # Loop counters / server-side ints — never strings.
+    "i % 2 ? 'background: var(--bg-elevated)' : ''",
+    "i + 1",
+    "r.credits != null ? r.credits : '—'",
+    "r.verdict === 'no-data' ? 0 : r.probability_pct",
+    "r.probability_pct",
+    "r.sample_size",
+    # Fixed lookup tables keyed by the view's own verdict enum.
+    "band",
+    "verdictLabel[r.verdict] || ''",
+    # Locals assembled from the two entries above.
+    "probDisplay",
+    "note",
+    # Attacker-controllable text, HTML-escaped at the sink.
+    "escapeHtml(r.course_code)",
+    "escapeHtml(r.course_name)",
+    "escapeHtml(r.annotation || '')",
+    # Attacker-controllable text used as a URL path segment: percent-encode
+    # first so it stays one segment, then HTML-escape for the attribute.
+    "escapeHtml(encodeURIComponent(r.course_code))",
+}
+
+
+def test_simulate_row_interpolations_are_all_reviewed() -> None:
+    """Pin EVERY value spliced into ``rows.innerHTML``, not just two.
+
+    ``course_code`` is echoed straight back from ``?course=`` (
+    ``SimulateView.get_context_data`` calls ``request.GET.getlist("course")``
+    with no validation and ``EnrollmentSimulator.simulate`` reports unknown
+    codes verbatim), so the ``<a href="/reviews/${r.course_code}/">`` detail
+    link was a *reflected* XSS: ``?course=X"><img src=x onerror=alert(1)>``
+    breaks out of the attribute and runs in the victim's session. The two
+    field-specific assertions above never noticed because they only cover
+    ``course_name`` and ``annotation``.
+    """
+    block = _simulate_rows_block(_read("simulate.html"))
+    found = {expr.strip() for expr in _INTERPOLATION_RE.findall(block)}
+    unreviewed = found - _SIMULATE_ROW_INTERPOLATIONS
+    assert not unreviewed, (
+        "simulate.html interpolates unreviewed value(s) into rows.innerHTML: "
+        f"{sorted(unreviewed)}. Escape them at the sink and add them to "
+        "_SIMULATE_ROW_INTERPOLATIONS."
+    )
+    # The detail link specifically must stay encoded + escaped.
+    assert "escapeHtml(encodeURIComponent(r.course_code))" in block, (
+        "simulate.html detail link must percent-encode and HTML-escape "
+        "course_code before building the /reviews/<code>/ href"
+    )
 
 
 def test_empty_slots_template_escapes_occupied_cell_fields() -> None:

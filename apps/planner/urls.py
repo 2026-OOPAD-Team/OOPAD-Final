@@ -35,6 +35,7 @@ urlpatterns = [
     path("my/", views.MySchedulesView.as_view(), name="my-schedules"),
     path("batch-add/", views.BatchAddView.as_view(), name="batch-add"),
     path("enroll/", views.EnrollView.as_view(), name="enroll"),
+    path("drop/", views.DropView.as_view(), name="drop"),
     path(
         "candidates/add/",
         views.CandidateAddView.as_view(),

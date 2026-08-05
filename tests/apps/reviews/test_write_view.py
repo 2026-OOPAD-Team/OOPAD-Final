@@ -188,7 +188,6 @@ def _login_as_course_teacher(client) -> CourseRecord:
     course = _seed()  # creates the teacher + course, no client login
     user, _ = User.objects.get_or_create(username="lin@ntnu.edu.tw")
     user.set_password("x")
-    user.is_staff = True
     user.save()
     client.force_login(user)
     return course

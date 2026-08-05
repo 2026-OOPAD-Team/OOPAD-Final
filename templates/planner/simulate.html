@@ -102,7 +102,11 @@
   // Course names / annotations originate from teacher-controlled input and
   // are restored verbatim by JSON.parse, so every value interpolated into
   // innerHTML (text or attribute) below must be HTML-escaped first
-  // (second-order stored XSS).
+  // (second-order stored XSS). ``course_code`` is worse: SimulateView takes
+  // it straight off ``?course=`` and the simulator reports unknown codes
+  // back verbatim, so an unescaped sink is a REFLECTED XSS reachable by
+  // link. Where a code is used as a URL path segment it is percent-encoded
+  // before escaping, so it also cannot walk out of /reviews/.
   const escapeHtml = (value) => String(value == null ? '' : value)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -194,7 +198,7 @@
             ${note}
           </div>
           <div class="text-right">
-            <a href="/reviews/${r.course_code}/" class="btn btn-ghost btn-sm">詳情</a>
+            <a href="/reviews/${escapeHtml(encodeURIComponent(r.course_code))}/" class="btn btn-ghost btn-sm">詳情</a>
           </div>
         </div>`;
     }).join('');

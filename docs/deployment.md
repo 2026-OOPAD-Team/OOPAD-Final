@@ -141,6 +141,119 @@ In **CF Pages → Custom domains**: add `static.yourdomain.com`.
 
 Both pipelines run independently from the same commit; no shared state.
 
+## One-off data repairs
+
+These are **not** deploy steps. They are run by hand in the Railway
+shell, once, after the deploy that ships them. Do not add them to
+`railway.json`'s `preDeployCommand`: a failure there blocks every
+subsequent deploy of the service.
+
+### `resync_credit_buckets` — stranded 學分桶 keys
+
+Run this once after deploying the graduation `0006` migration, and
+again after any deploy that re-imports 課程架構 with changed rule
+`code_prefix` values.
+
+**Symptom it repairs.** A rule's `code_prefix` moved (migration 0006
+re-keyed 學程 rules to `prefix#program_code`; `import_course_structure`
+can move a 系選修 rule to the synthetic `prefix#E` key), but the
+`graduation_studentcreditbucketrecord` rows already written under the
+old key were not moved with it. Reads look credits up by exact key, so
+the affected ring on 畢業進度 shows 0 earned with a full deficit and the
+UC-7 feasibility verdict inherits the bogus shortfall.
+
+**Before — record state on Postgres.** Open the Railway Postgres shell
+and note the size of the table, so the run can be compared afterwards:
+
+```sql
+SELECT count(*) AS bucket_rows,
+       count(DISTINCT student_id) AS students_with_buckets
+FROM graduation_studentcreditbucketrecord;
+```
+
+Then count the bucket keys that no current rule of that student owns:
+
+```sql
+SELECT count(DISTINCT b.student_id) AS students,
+       count(*)                     AS orphan_bucket_rows
+FROM graduation_studentcreditbucketrecord b
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM graduation_requirementrulerecord r
+    JOIN graduation_studentidentityrecord i
+      ON i.requirement_id = r.requirement_id
+    WHERE i.student_id = b.student_id
+      AND r.code_prefix = b.code_prefix
+);
+```
+
+Treat that number as a coarse signal only, never as the verdict. It
+misses the common case where the stale key is still owned by a sibling
+rule and what is actually missing is the NEW key: the bare `CSC` bucket
+of a 學程 student is still owned by the 系選修 rule, and an `EDU` bucket
+is still owned by 系必修 after the 系選修 rule moved to `EDU#E`. Zero
+orphans does not mean the database is healthy. The command's
+`--dry-run` is the only detector; these queries exist so the before /
+after diff is checkable.
+
+**Dry run first.** In the Railway shell (Deployments → the running
+deployment → Shell):
+
+```bash
+uv run python manage.py resync_credit_buckets --dry-run
+```
+
+Healthy output on a database that needs no repair — nothing is written:
+
+```
+would re-sync 0 of 412 students (--dry-run, nothing written)
+```
+
+Output on a database that does need it, one line per affected student
+(capped at 20 lines, the totals above are exact):
+
+```
+would re-sync 7 of 412 students (--dry-run, nothing written)
+  skipped 3 with no completed enrollment rows (directly-seeded buckets left untouched)
+  41143203s: CSC=6 -> CSC=3, CSC#AI-PROG-113=3
+  41143204s: EDU=42 -> EDU=30, EDU#E=12
+```
+
+Read the arrows before continuing. Each line is
+`before -> after`, and every one should split or move credits between
+keys rather than drop them: the total on the right should equal the
+total on the left, or exceed it when one course is designated by two
+identities and now fills both rings. A line whose right-hand side lost
+credits outright is worth investigating before the real run.
+
+**Real run.** Same command without the flag:
+
+```bash
+uv run python manage.py resync_credit_buckets
+```
+
+It repeats the dry-run totals with `re-synced` instead of
+`would re-sync`. The count and the per-student lines must match what
+the dry run predicted. Any student it could not repair is reported
+under `N students failed to re-sync (their buckets are unchanged)`
+with the reason; that student's rows are rolled back, the rest still
+commit.
+
+**After — check on Postgres.** Re-run both queries above. The row count
+should have grown by roughly the number of keys that were split, never
+shrunk; `students_with_buckets` must be unchanged. The orphan count
+should have dropped to whatever the skipped students account for. Then
+load 畢業進度 for one student id from the output and confirm the ring
+that read 0 now shows its real earned credits.
+
+**Safety properties.** The command is idempotent — a second run reports
+`re-synced 0 of N` and leaves the rows with their existing primary
+keys. It scans only students who hold bucket rows, compares their
+stored keys against the keys their current rules ask for, and writes
+each repair in its own transaction. Students with no COMPLETED
+enrollment rows, and students whose completed courses match no current
+rule, are skipped and counted rather than wiped.
+
 ## Troubleshooting
 
 - **Build dies at `nix-env -if` with `No space left on device`**: the

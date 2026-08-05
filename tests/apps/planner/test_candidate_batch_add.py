@@ -5,7 +5,9 @@ Shared batch-add endpoint that F23 (batch page multi-select) and F26
 per-course semantics (one fresh group per newly added distinct code,
 idempotent re-add, MAX_POOL_COURSES total cap) but processes a whole list
 of course codes in one request and reports every code into exactly one
-outcome bucket: added / skipped_exists / skipped_full / unknown.
+outcome bucket: added / skipped_exists / skipped_enrolled / skipped_full /
+unknown. The skipped_enrolled half of the pool/enrolled disjointness
+invariant is pinned in ``test_pool_enrolled_disjoint``.
 """
 from __future__ import annotations
 
@@ -322,7 +324,7 @@ def test_batch_add_json_shape_carries_groups_and_buckets(client) -> None:
     body = response.json()
     assert set(body.keys()) >= {
         "ok", "groups", "buckets", "added", "skipped_exists",
-        "skipped_full", "unknown",
+        "skipped_enrolled", "skipped_full", "unknown",
     }
     groups = _pool_groups(student)
     assert body["groups"] == groups

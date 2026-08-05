@@ -159,6 +159,9 @@ function ScheduleGrid({
   narrowLegible = false,
   removedIds = [],
   addedIds = [],
+  // Courses whose 退選 request is still in flight: their remove control is
+  // disabled so a second tap can't fire a duplicate drop.
+  pendingIds = [],
   onCourseClick,
   onRemove,
 }) {
@@ -208,6 +211,9 @@ function ScheduleGrid({
     ? courses.find((c) => c.code === selected.code) || null
     : null;
   const showOverlay = Boolean(selectedCourse && selected && selected.anchor);
+  const removePending = Boolean(
+    selectedCourse && pendingIds.includes(selectedCourse.code),
+  );
   let overlayTop = 0;
   let overlayLeft = 0;
   if (showOverlay) {
@@ -270,14 +276,21 @@ function ScheduleGrid({
                 });
               }
             };
+            // Destructive: onRemove is a real 退選. The owner of onRemove
+            // confirms with the user before anything is sent, so every caller
+            // of removeCell inherits that gate.
             const removeCell = () => {
+              if (pendingIds.includes(cell.c.code)) return;
               setSelected(null);
               onRemove?.(cell.c);
             };
             return (
               <div key={di} className={`tsg-cell course-c${cell.ci}`} data-state="filled"
                 onClick={activateCell}
-                onContextMenu={(e) => { e.preventDefault(); removeCell(); }}
+                // Right-click selects the block and surfaces the floating 移除
+                // button; it does NOT remove. A two-finger trackpad tap is far
+                // too easy to fire by accident for an irreversible 退選.
+                onContextMenu={(e) => { e.preventDefault(); activateCell(e); }}
                 title={cell.c.annotation || undefined}
                 {...(interactive ? {
                   // While this cell anchors the floating remove <button>, drop its own
@@ -289,7 +302,12 @@ function ScheduleGrid({
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
                       activateCell(e);
-                    } else if (e.key === 'Delete' || e.key === 'Backspace') {
+                    } else if (e.key === 'Delete') {
+                      // Delete keeps the keyboard removal path (the floating
+                      // 移除 button sits after 40 cells in tab order), but the
+                      // confirmation in onRemove still has to be cleared.
+                      // Backspace is deliberately NOT bound: users press it
+                      // reflexively to go back, and a 退選 cannot be undone.
                       e.preventDefault();
                       removeCell();
                     }
@@ -335,6 +353,7 @@ function ScheduleGrid({
         <button
           type="button"
           aria-label={`移除 ${selectedCourse.name}`}
+          disabled={removePending}
           onClick={(e) => {
             e.stopPropagation();
             setSelected(null);
@@ -352,11 +371,12 @@ function ScheduleGrid({
             background: 'var(--danger-600)',
             color: '#fff',
             fontSize: 12, fontWeight: 600,
-            cursor: 'pointer',
+            cursor: removePending ? 'wait' : 'pointer',
+            opacity: removePending ? 0.6 : 1,
             boxShadow: '0 2px 8px rgba(0,0,0,.25)',
           }}
         >
-          移除
+          {removePending ? '移除中…' : '移除'}
         </button>
       )}
     </div>
@@ -492,7 +512,7 @@ function CandidateChip({
 // Phone-only replacement for the 5-column ScheduleGrid: one card per weekday
 // listing that day's placed courses sorted by period, each with its own
 // remove button. The 5-column grid is unreadable at ~30px-wide columns.
-function DayScheduleList({ courses, onRemove }) {
+function DayScheduleList({ courses, onRemove, pendingIds = [] }) {
   const days = useMemo(() => {
     const byDay = DAY_LABELS.map(() => []);
     courses.forEach((c, i) => {
@@ -520,7 +540,9 @@ function DayScheduleList({ courses, onRemove }) {
           </p>
           {rows.length === 0 ? (
             <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>無課程</p>
-          ) : rows.map((row, ri) => (
+          ) : rows.map((row, ri) => {
+            const pending = pendingIds.includes(row.course.code);
+            return (
             <div key={`${row.course.code}:${row.start}`}
               style={{
                 display: 'flex', alignItems: 'center', gap: 10,
@@ -547,6 +569,7 @@ function DayScheduleList({ courses, onRemove }) {
                 <button
                   type="button"
                   aria-label={`移除 ${row.course.name}`}
+                  disabled={pending}
                   onClick={() => onRemove(row.course)}
                   style={{
                     flexShrink: 0, minHeight: 40, minWidth: 56, padding: '0 10px',
@@ -555,14 +578,16 @@ function DayScheduleList({ courses, onRemove }) {
                     background: 'transparent',
                     color: 'var(--danger-600)',
                     fontSize: 12, fontWeight: 600,
-                    cursor: 'pointer',
+                    opacity: pending ? 0.5 : 1,
+                    cursor: pending ? 'wait' : 'pointer',
                   }}
                 >
-                  移除
+                  {pending ? '移除中…' : '移除'}
                 </button>
               )}
             </div>
-          ))}
+            );
+          })}
         </div>
       ))}
     </div>
@@ -687,6 +712,11 @@ function PlannerApp() {
   // Candidate-pool removal per-chip state, keyed by `${bucketId}:${code}`.
   // Values: 'saving' | 'error:<message>'.
   const [removeStates, setRemoveStates] = useState({});
+  // 從課表移除 (退選) per-course state, keyed by course code. Values:
+  // 'saving' | 'error:<message>'. Removal is a real server transition, so
+  // the grid disables the control while it is in flight and surfaces a
+  // failure instead of pretending the course is gone.
+  const [dropStates, setDropStates] = useState({});
   // Group-management states. createState is a single value; the rest are
   // keyed by group id (rename / delete) or course code (move).
   // Values: 'saving' | 'error:<message>' | ''.
@@ -714,6 +744,13 @@ function PlannerApp() {
           setAddedCodes((codes) => (
             codes.includes(course.code) ? codes : [...codes, course.code]
           ));
+          // The server takes the course out of the candidate pool on a
+          // successful 選課 and echoes the fresh pool back, so the chip
+          // disappears for real (not just from the render) and the group's
+          // 選 1 / N count follows without a reload.
+          if (data.groups || data.buckets) {
+            setPoolGroups((prev) => _mergePoolGroups(data.groups, data.buckets, prev));
+          }
         } else {
           setEnrollStates((s) => ({
             ...s, [course.code]: 'error:' + (data.error || '選課失敗'),
@@ -917,15 +954,82 @@ function PlannerApp() {
     );
   }
 
+  // 移除 on the schedule is a real 退選: POST planner:drop, which flips this
+  // term's enrollment row to DROPPED. The old handler only filtered client
+  // state, so the course came back on the next load and kept counting in
+  // my-schedules, the credit total, the conflict checks and the graduation
+  // math. The new schedule comes from the response — never an optimistic
+  // filter — and a failure stays visible next to the grid.
   function removeFromAdded(c) {
-    setAddedCodes((codes) => codes.filter((x) => x !== c.code));
+    if (!payload.drop_url || dropStates[c.code] === 'saving') return;
+    // Single confirmation gate for every removal affordance: the floating
+    // 移除 button, the phone day-list button and the Delete key all land
+    // here. The drop is irreversible in practice — the freed seat can be
+    // taken immediately and re-enrolling then returns 409 名額已滿 — so the
+    // prompt names the course to separate a misclick from an intention.
+    // window.confirm is the idiom already used for the graduation
+    // identity-removal forms.
+    const confirmed = window.confirm(
+      `確定要退選「${c.name}」（${c.code}）？\n`
+      + '此操作會立即釋出名額，若名額被他人補走就無法加回。',
+    );
+    if (!confirmed) return;
+    setDropStates((s) => ({ ...s, [c.code]: 'saving' }));
+    fetch(payload.drop_url, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': _getCookie('csrftoken') || '',
+      },
+      body: JSON.stringify({ course_code: c.code }),
+    })
+      .then((r) => r.json().then((data) => ({ ok: r.ok, data })))
+      .then(({ ok, data }) => {
+        if (ok && data.ok) {
+          setDropStates((s) => {
+            const next = { ...s };
+            delete next[c.code];
+            return next;
+          });
+          setAddedCodes(data.enrolled_codes || []);
+        } else {
+          setDropStates((s) => ({
+            ...s, [c.code]: 'error:' + (data.error || '退選失敗，請重試'),
+          }));
+        }
+      })
+      .catch(() => {
+        setDropStates((s) => ({
+          ...s, [c.code]: 'error:連線失敗，請再試一次',
+        }));
+      });
   }
 
+  const droppingCodes = useMemo(
+    () => Object.keys(dropStates).filter((code) => dropStates[code] === 'saving'),
+    [dropStates],
+  );
+  const dropErrors = useMemo(
+    () => Object.entries(dropStates)
+      .filter(([, state]) => state.startsWith('error:'))
+      .map(([code, state]) => ({ code, message: state.slice(6) })),
+    [dropStates],
+  );
+
   // Generate combinations: Cartesian product of one pick per bucket.
+  // Enrolled codes are dropped from the SOURCE, not just from the chip
+  // render: a candidate already on the schedule conflicts with its own
+  // enrolled copy, which rejected every combination and emptied the whole
+  // 可行方案組合 section. The server keeps the two sets disjoint on enroll;
+  // this filter makes a stale pool unable to resurrect the bug.
   const combos = useMemo(() => {
     if (poolGroups.length === 0) return [];
     const variations = poolGroups.map((g) =>
-      (g.candidates || []).map((code) => lookup[code]).filter(Boolean),
+      (g.candidates || [])
+        .filter((code) => !addedCodes.includes(code))
+        .map((code) => lookup[code])
+        .filter(Boolean),
     );
     let combos = [[]];
     variations.forEach((opts) => {
@@ -981,15 +1085,20 @@ function PlannerApp() {
                 </div>
               </div>
               {isNarrow
-                ? <DayScheduleList courses={added} onRemove={removeFromAdded} />
-                : <ScheduleGrid courses={added} onRemove={removeFromAdded} />}
+                ? <DayScheduleList courses={added} onRemove={removeFromAdded} pendingIds={droppingCodes} />
+                : <ScheduleGrid courses={added} onRemove={removeFromAdded} pendingIds={droppingCodes} />}
               <p className="text-[11px]" style={{ color: 'var(--text-soft)' }}>
                 {isNarrow
-                  ? '按各列右側的「移除」即可從課表移除課程'
+                  ? '按各列右側的「移除」可退選該課程，送出前會再確認一次'
                   : IS_COARSE_POINTER
-                    ? '點選課程後按「移除」即可從課表移除'
-                    : '右鍵（或選取後按 Delete）可移除課程方塊'}
+                    ? '點選課程後按「移除」可退選該課程，送出前會再確認一次'
+                    : '點選或右鍵課程方塊後按「移除」可退選（選取後按 Delete 亦可），送出前會再確認一次'}
               </p>
+              {dropErrors.map((e) => (
+                <p key={e.code} className="text-[11px]" style={{ color: 'var(--danger-600)' }}>
+                  {e.code}：{e.message}
+                </p>
+              ))}
             </div>
 
             {/* RIGHT — candidate pool */}
@@ -1025,7 +1134,14 @@ function PlannerApp() {
               ) : (
                 <div className="space-y-3">
                   {poolGroups.map((g) => {
-                    const candidates = g.candidates || [];
+                    // A candidate already on the schedule (e.g. just
+                    // direct-enrolled) is no longer a candidate — it lives on
+                    // the left grid now. The server drops it from the pool on
+                    // enrollment; this guard keeps a stale pool from showing
+                    // it, and the 選 1 / N count follows what is rendered.
+                    const visible = (g.candidates || []).filter(
+                      (cid) => !addedCodes.includes(cid),
+                    );
                     // Other real groups this group's courses can move into.
                     const moveTargets = poolGroups
                       .filter((x) => x.isGroup && x.id !== g.id)
@@ -1035,21 +1151,18 @@ function PlannerApp() {
                         <div className="flex items-center justify-between gap-2 mb-2">
                           <GroupHeader group={g} state={renameStates[g.id] || ''} onRename={renameGroup} />
                           <span className="text-[11px]" style={{ color: 'var(--text-soft)', flexShrink: 0 }}>
-                            選 1 / {candidates.length}
+                            選 1 / {visible.length}
                           </span>
                         </div>
-                        {candidates.length === 0 ? (
+                        {visible.length === 0 ? (
                           <p style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                             空組，用其他課卡的「移到」把課移進來
                           </p>
                         ) : (
                           <div className="space-y-2">
-                            {candidates.map((cid) => {
+                            {visible.map((cid) => {
                               const c = lookup[cid];
-                              // A candidate already on the schedule (e.g.
-                              // just direct-enrolled) is no longer a
-                              // candidate — it lives on the left grid now.
-                              if (!c || addedCodes.includes(cid)) return null;
+                              if (!c) return null;
                               const conflict = added.some((a) => _isConflict(a, c));
                               const status = g.picked === cid
                                 ? 'selected' : conflict ? 'conflict' : 'default';
@@ -1071,7 +1184,7 @@ function PlannerApp() {
                             })}
                           </div>
                         )}
-                        {g.isGroup && candidates.length > 1 && (
+                        {g.isGroup && visible.length > 1 && (
                           <div style={{ marginTop: 8 }}>
                             <button
                               type="button"

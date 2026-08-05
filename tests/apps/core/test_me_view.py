@@ -61,7 +61,7 @@ def test_authenticated_student_me_page_lists_personal_links() -> None:
 def test_authenticated_teacher_me_page_hides_student_rows() -> None:
     """Teachers get the same hub minus the student-only 修課紀錄 row."""
     User.objects.create_user(
-        username="lin@ntnu.edu.tw", password="x", first_name="林軒田", is_staff=True,
+        username="lin@ntnu.edu.tw", password="x", first_name="林軒田",
     )
     TeacherRecord.objects.create(
         name="林軒田", email="lin@ntnu.edu.tw", department="CSIE",

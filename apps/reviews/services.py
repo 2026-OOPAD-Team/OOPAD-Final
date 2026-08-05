@@ -7,8 +7,11 @@ Django-free per the import-linter contract. This module supplies the
 """
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable
 from typing import TYPE_CHECKING
+
+from django.utils import timezone
 
 from apps.core.models import CourseRecord, StudentRecord
 from apps.core.services import course_record_to_domain, teacher_record_to_domain
@@ -19,6 +22,22 @@ from domain.reviews.structured_review import SECTION_LABELS, StructuredReview
 
 if TYPE_CHECKING:
     pass
+
+logger = logging.getLogger(__name__)
+
+
+def _today_label() -> str:
+    """Render today the way the rest of the app renders dates.
+
+    ``ReviewRecord`` carries no timestamp column, only the free-text
+    ``created_label`` the course detail page prints next to a review.
+    Stamping it on every write is what keeps a rewritten review from
+    still advertising the date of its first draft. Format follows
+    ``apps.core.views._notification_time_label`` (``M 月 D 日``), with the
+    year in front because a review outlives the term it describes.
+    """
+    today = timezone.localdate()
+    return f"{today.year} 年 {today.month} 月 {today.day} 日"
 
 
 def _orm_persister_factory(
@@ -33,6 +52,23 @@ def _orm_persister_factory(
     across many saves without re-querying. ``author_record`` lands on
     ``ReviewRecord.author``; pass ``None`` to keep the legacy fixture
     behaviour of an unattributed row.
+
+    One author gets one review per course: a repeat submission overwrites
+    the row they already have instead of appending another, semester field
+    included. The form has no edit path, so an unconditional create turned
+    every extra click (or browser back-and-resubmit) into a permanent
+    duplicate that inflated the course's ``sample_size`` / ``review_count``
+    — the latter being the reviews feed's primary sort key.
+
+    The key is deliberately (course, author) and not (course, author,
+    semester). ``semester`` is free text from the POST body, checked only
+    against a format regex, and nothing verifies the author ever took the
+    course, so folding it into the key handed one student ~3000 distinct
+    "reviews" per course just by retyping the box. Retaking a course is
+    rare enough that updating the single review is the right trade.
+    Enforced here rather than with a DB unique constraint because
+    production already holds duplicate rows that need a dedup migration
+    first.
     """
 
     def _persist(review: CourseRating | StructuredReview) -> None:
@@ -46,18 +82,56 @@ def _orm_persister_factory(
             sections_payload = {}
             body = review.body
 
-        ReviewRecord.objects.create(
-            course=course_record,
-            author=author_record,
-            semester=rating.semester,
-            rating=rating.rating,
-            body=body,
-            teaching_quality=rating.teaching_quality,
-            content_depth=rating.content_depth,
-            workload=rating.workload,
-            grading_sweetness=rating.grading_sweetness,
-            sections=sections_payload,
-            is_anonymous=is_anonymous,
+        payload = {
+            # ``semester`` is part of the payload, not the lookup: a
+            # rewrite that also corrects the term must move the stored
+            # value instead of forking a second review.
+            "semester": rating.semester,
+            "rating": rating.rating,
+            "body": body,
+            "teaching_quality": rating.teaching_quality,
+            "content_depth": rating.content_depth,
+            "workload": rating.workload,
+            "grading_sweetness": rating.grading_sweetness,
+            "sections": sections_payload,
+            "is_anonymous": is_anonymous,
+            # Stamped on create *and* update so a review rewritten months
+            # later stops showing the date of its first draft.
+            "created_label": _today_label(),
+        }
+
+        existing = None
+        if author_record is not None:
+            # ``.first()`` on a newest-first ordering rather than ``.get()``:
+            # rows written before this guard existed can already be
+            # duplicated, and MultipleObjectsReturned would 500 the form.
+            existing = (
+                ReviewRecord.objects
+                .filter(course=course_record, author=author_record)
+                .order_by("-id")
+                .first()
+            )
+
+        if existing is None:
+            ReviewRecord.objects.create(
+                course=course_record,
+                author=author_record,
+                **payload,
+            )
+            return
+
+        # ``helpful`` and ``is_hidden`` are deliberately left alone: votes
+        # belong to the review slot, and a moderator's take-down must not
+        # be undone by the author re-submitting.
+        for name, value in payload.items():
+            setattr(existing, name, value)
+        existing.save(update_fields=list(payload))
+        logger.info(
+            "review updated in place course=%s author=%s semester=%s review=%s",
+            course_record.code,
+            author_record.student_id,
+            rating.semester,
+            existing.pk,
         )
 
     return _persist
