@@ -5,10 +5,12 @@ Owner: 黃以謙 + 張呈義 (UC-15 petition email)
 from __future__ import annotations
 
 import json
+import logging
 from typing import TYPE_CHECKING
 
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
+from django.db import transaction
 from django.db.models import Avg, Count, F, Q
 from django.http import HttpResponseRedirect, JsonResponse
 from django.shortcuts import get_object_or_404
@@ -36,6 +38,7 @@ from apps.reviews.services import (
     teacher_full_label,
 )
 from domain.core.student import Student
+from domain.reviews.course_rating import SEMESTER_RE
 from domain.reviews.grade_distribution import GradeDistribution
 from domain.reviews.structured_review import SECTION_LABELS
 from domain.tools.email_template import EmailTemplateGenerator
@@ -43,6 +46,8 @@ from domain.tools.email_template import EmailTemplateGenerator
 if TYPE_CHECKING:
     from django.http import HttpRequest
 
+
+logger = logging.getLogger(__name__)
 
 _DAY_LABELS = {1: "一", 2: "二", 3: "三", 4: "四", 5: "五", 6: "六", 7: "日"}
 
@@ -239,6 +244,14 @@ class WriteReviewView(LoginRequiredMixin, MobileAwareView):
     redirects back to the course detail page on success or re-renders
     with ``form_error`` on validation failure.
 
+    One author holds one review per course: the persister is keyed on
+    (course, author), so a second submission rewrites the row rather than
+    appending to it. This form therefore doubles as the edit form, and it
+    says so — it prefills from the existing review, announces that
+    submitting replaces it, and labels the button 更新評價. A blank form
+    over a stored review is how an author destroys ten minutes of prose
+    without ever seeing it.
+
     Anonymous visitors are bounced to the login page — only an
     authenticated student can author a review, and we never want a
     bogus / spoofed ``course_code`` POST to silently 200.
@@ -254,10 +267,43 @@ class WriteReviewView(LoginRequiredMixin, MobileAwareView):
         ("grading_sweetness", "給分甜度"),
     )
 
+    @staticmethod
+    def _existing_review(course_record, author_record) -> ReviewRecord | None:
+        """Return the row a submission by this author would overwrite.
+
+        Mirrors the lookup in ``apps.reviews.services`` exactly: same
+        (course, author) key, same newest-first tiebreak, because rows
+        written before the dedup guard existed can still be duplicated and
+        ``.get()`` would 500 the form.
+        """
+        if course_record is None or author_record is None:
+            return None
+        return (
+            ReviewRecord.objects
+            .filter(course=course_record, author=author_record)
+            .order_by("-id")
+            .first()
+        )
+
+    def _existing_values(self, existing: ReviewRecord | None) -> dict[str, str]:
+        """Flatten a stored review into the form's field-name space."""
+        if existing is None:
+            return {}
+        values: dict[str, str] = {
+            "semester": existing.semester,
+            "body": existing.body,
+        }
+        for name, _label in self._DIM_LABELS:
+            values[name] = str(getattr(existing, name))
+        sections = structured_sections(existing)
+        for label in SECTION_LABELS:
+            values[f"section_{label}"] = sections[label]
+        return values
+
     def get_context_data(self, **kwargs) -> dict:
         context = super().get_context_data(**kwargs)
         code = self.request.GET.get("course") or self.kwargs.get("course_code", "")
-        mode = self.request.GET.get("mode", "rating")
+        requested_mode = self.request.GET.get("mode")
         course_record = None
         self_review_blocked = False
         if code:
@@ -281,13 +327,40 @@ class WriteReviewView(LoginRequiredMixin, MobileAwareView):
             course_record.name_annotation if course_record else ""
         )
 
+        # The review this form is about to overwrite, if there is one. The
+        # self-review branch never reaches a usable form, and under pytest
+        # ``_resolve_student`` falls back to the first seeded student for a
+        # teacher account, so skip the lookup entirely in that case.
+        existing = None
+        if not self_review_blocked:
+            existing = self._existing_review(
+                course_record, _resolve_student(self.request),
+            )
+        existing_values = self._existing_values(existing)
+        existing_has_sections = any(
+            existing_values.get(f"section_{label}") for label in SECTION_LABELS
+        )
+
         form_values = context.get("form_values") or {}
+        # A POST bounce echoes the POST and nothing else: falling back to
+        # the stored row there would re-check a radio the user had just
+        # cleared and hide the reason their submission was rejected. Only a
+        # fresh GET prefills from the existing review.
+        values = form_values or existing_values
+
+        # An untouched GET opens on the tab that holds the author's prose.
+        # Landing a structured review on the rating tab is what let the six
+        # sections be overwritten by a mode that never displayed them.
+        mode = requested_mode or (
+            "structured" if existing_has_sections else "rating"
+        )
+
         # Pre-shape so the template can iterate without custom filters.
         dim_meta = [
             {
                 "name": name,
                 "label": label,
-                "selected": form_values.get(name, ""),
+                "selected": values.get(name, ""),
             }
             for name, label in self._DIM_LABELS
         ]
@@ -295,7 +368,7 @@ class WriteReviewView(LoginRequiredMixin, MobileAwareView):
             {
                 "key": label,
                 "label": _SECTION_DISPLAY_LABELS[label],
-                "value": form_values.get(f"section_{label}", ""),
+                "value": values.get(f"section_{label}", ""),
             }
             for label in SECTION_LABELS
         ]
@@ -308,10 +381,16 @@ class WriteReviewView(LoginRequiredMixin, MobileAwareView):
             "score_choices": list(range(1, 6)),
             "dim_meta": dim_meta,
             "section_meta": section_meta,
-            "semester_value": form_values.get("semester", current_semester.CODE),
-            "body_value": form_values.get("body", ""),
+            "semester_value": values.get("semester", current_semester.CODE),
+            "body_value": values.get("body", ""),
+            "existing_review": existing,
+            "existing_has_sections": existing_has_sections,
             "form_error": context.get("form_error", "")
                 or ("無法替自己授課的課程撰寫評價。" if self_review_blocked else ""),
+            # Field-level message rendered directly under the 學期 input,
+            # so a rejected semester points at the box to fix instead of
+            # only showing a banner at the top of a long form.
+            "semester_error": context.get("semester_error", ""),
             "self_review_blocked": self_review_blocked,
         })
         return context
@@ -363,6 +442,19 @@ class WriteReviewView(LoginRequiredMixin, MobileAwareView):
             )
 
         semester = request.POST.get("semester", "").strip()
+        # ``ReviewRecord.semester`` is CharField(max_length=16). SQLite
+        # truncates nothing and stores anything, but production Postgres
+        # raises DataError on the INSERT and the student loses the whole
+        # review. Reject the malformed value here, before the write, and
+        # bounce back with everything they typed still in the form.
+        # (An empty semester keeps falling through to the domain, which
+        # already reports it as required.)
+        if semester and not SEMESTER_RE.match(semester):
+            return self._rerender(
+                request, code, mode,
+                form_error="學期格式有誤，請修正後再送出。",
+                semester_error="請使用「113-1」格式：3 碼學年度加上學期別 1–3。",
+            )
 
         is_anonymous_flag = request.POST.get("is_anonymous", "1") not in ("0", "false", "no")
         try:
@@ -385,24 +477,89 @@ class WriteReviewView(LoginRequiredMixin, MobileAwareView):
                 )
             else:
                 body = request.POST.get("body", "").strip()
-                submit_course_rating(
-                    course_record=course_record,
-                    author=student_domain,
-                    author_record=student_record,
-                    semester=semester,
-                    teaching_quality=tq,
-                    content_depth=cd,
-                    workload=wl,
-                    grading_sweetness=gs,
-                    body=body,
-                    is_anonymous=is_anonymous_flag,
-                )
+                # A CourseRating carries no sections, and the persister
+                # rewrites the whole row, so a rating-mode submit used to
+                # blank the six structured sections — prose the rating tab
+                # never displays. Snapshot what survives, write, restore.
+                carried = self._sections_to_carry(course_record, student_record)
+                with transaction.atomic():
+                    submit_course_rating(
+                        course_record=course_record,
+                        author=student_domain,
+                        author_record=student_record,
+                        semester=semester,
+                        teaching_quality=tq,
+                        content_depth=cd,
+                        workload=wl,
+                        grading_sweetness=gs,
+                        body=body,
+                        is_anonymous=is_anonymous_flag,
+                    )
+                    self._restore_sections(course_record, student_record, carried)
         except ValueError as exc:
             return self._rerender(request, code, mode, form_error=str(exc))
 
         return HttpResponseRedirect(f"/reviews/{code}/")
 
-    def _rerender(self, request, code: str, mode: str, *, form_error: str):
+    def _sections_to_carry(self, course_record, student_record) -> dict[str, str]:
+        """Structured prose a rating-mode submit must not destroy.
+
+        Carries the stored sections forward verbatim and deliberately
+        ignores the ``section_*`` fields the POST contains. Both panes live
+        in one form, so those fields arrive on every submit regardless of
+        mode, but only ``mode=structured`` runs them through
+        ``StructuredReview.validate`` (verdict length, per-section size
+        cap). Trusting them here would let a rating-mode POST publish
+        unvalidated, unbounded section text. Sections stay editable in the
+        mode that owns and displays them; the rating pane says so.
+        """
+        existing = self._existing_review(course_record, student_record)
+        if existing is None:
+            return {}
+        stored = existing.sections or {}
+        return {
+            label: stored[label]
+            for label in SECTION_LABELS
+            if stored.get(label)
+        }
+
+    def _restore_sections(
+        self, course_record, student_record, carried: dict[str, str],
+    ) -> None:
+        if not carried:
+            return
+        row = self._existing_review(course_record, student_record)
+        if row is None:
+            # Unreachable in practice (the write above just created or
+            # updated this row); log rather than fail silently if the
+            # lookup and the persister ever drift apart.
+            logger.warning(
+                "sections not carried: no review row for course=%s author=%s",
+                course_record.code,
+                getattr(student_record, "student_id", None),
+            )
+            return
+        if row.sections == carried:
+            return
+        row.sections = carried
+        row.save(update_fields=["sections"])
+        logger.info(
+            "structured sections carried across a rating-mode submit "
+            "course=%s author=%s review=%s",
+            course_record.code,
+            getattr(student_record, "student_id", None),
+            row.pk,
+        )
+
+    def _rerender(
+        self,
+        request,
+        code: str,
+        mode: str,
+        *,
+        form_error: str,
+        semester_error: str = "",
+    ):
         # Form values are kept so the user does not have to retype after
         # bouncing off a validation error.
         form_values = {k: v for k, v in request.POST.items() if k != "csrfmiddlewaretoken"}
@@ -411,6 +568,7 @@ class WriteReviewView(LoginRequiredMixin, MobileAwareView):
         context = self.get_context_data(
             form_error=form_error,
             form_values=form_values,
+            semester_error=semester_error,
         )
         context["mode"] = mode
         return self.render_to_response(context)

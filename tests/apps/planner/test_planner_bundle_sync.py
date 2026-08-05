@@ -57,7 +57,52 @@ SYNC_MARKERS: list[str] = [
     "/planner/candidates/group/rename/",
     "/planner/candidates/group/delete/",
     "/planner/candidates/group/move/",
+    # 移除 on the schedule grid is a real 退選 POST (payload.drop_url) with a
+    # per-course in-flight / error state, not a client-side filter.
+    "drop_url",
+    "dropStates",
 ]
+
+
+def _combos_source(text: str) -> str:
+    """The body of PlannerApp's combination-generating useMemo."""
+    start = text.index("const combos = useMemo(")
+    end = text.index("}, [poolGroups", start)
+    return text[start:end]
+
+
+@pytest.mark.parametrize(
+    "bundle_path",
+    BUNDLE_PATHS,
+    ids=[path.name for path in BUNDLE_PATHS],
+)
+def test_remove_from_schedule_posts_a_real_drop(bundle_path: Path) -> None:
+    """P8: 移除 must persist. The old handler only filtered client state, so
+    the course came back on reload and kept counting toward credits,
+    conflict checks and the graduation math."""
+    text = bundle_path.read_text(encoding="utf-8")
+    assert "codes.filter((x) => x !== c.code)" not in text, (
+        f"{bundle_path.name} still removes a course from the schedule with a "
+        "pure client-state filter — it must POST payload.drop_url and take "
+        "the new schedule from the server response."
+    )
+
+
+@pytest.mark.parametrize(
+    "bundle_path",
+    BUNDLE_PATHS,
+    ids=[path.name for path in BUNDLE_PATHS],
+)
+def test_combination_source_excludes_enrolled_codes(bundle_path: Path) -> None:
+    """P9: an enrolled course must not feed the combination generator, or
+    every combination conflicts with the enrolled copy of itself and the
+    可行方案組合 section renders nothing."""
+    source = _combos_source(bundle_path.read_text(encoding="utf-8"))
+    assert "!addedCodes.includes(" in source, (
+        f"{bundle_path.name} still builds combination variations from the raw "
+        "candidate list; enrolled codes must be filtered out of the source, "
+        "not only out of the chip render."
+    )
 
 
 @pytest.mark.parametrize(

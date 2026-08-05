@@ -1,9 +1,9 @@
 """Form-shaped validators for the teacher app.
 
-Kept lightweight (no ``django.forms.Form`` boilerplate) because the
-EditCourseView / CreateCourseView read straight from ``request.POST``
-and the only field that needs structured validation is the JSON
-``timeslots`` blob — everything else is plain string / int coercion.
+``CourseEditForm`` / ``CourseCreateForm`` gate every teacher-submitted
+course field, ``SyllabusAnnouncementForm`` gates the UC-19 announcement
+payload, and ``validate_timeslots_json`` gates the JSON ``timeslots``
+blob (which no ModelForm field can express).
 
 Before this module existed, the views happily wrote any parseable JSON
 shape into ``CourseRecord.timeslots`` (so a teacher could POST
@@ -28,6 +28,10 @@ from __future__ import annotations
 
 import json
 from typing import Any
+
+from django import forms
+
+from apps.core.models import CourseRecord, SyllabusAnnouncementRecord
 
 _MAX_ROOM_LEN = 50
 _MIN_DAY = 1
@@ -56,6 +60,177 @@ _LEGACY_PERIOD_CODE_TO_INT: dict[str, int] = {
     for code, value in _PERIOD_CODE_TO_INT.items()
     if code != "10"
 }
+
+# Upper bound of the Postgres ``smallint`` column that backs every
+# ``PositiveSmallIntegerField``. It has to be spelled out here: a
+# ModelForm-derived field takes its ``max_value`` from
+# ``connection.ops.integer_field_range``, and SQLite reports the full
+# 64-bit range for positive integer columns — so in dev/test the bound
+# would be ``None`` and only production Postgres would reject the value,
+# with a raw 500.
+_MAX_SMALLINT = 32767
+
+
+class CourseEditForm(forms.ModelForm):
+    """Validate the teacher-editable ``CourseRecord`` fields.
+
+    The edit / create views used to assign ``request.POST`` straight
+    onto the model and ``save(update_fields=...)`` without a
+    ``full_clean``, so over-length strings, out-of-range integers, a
+    ``category`` outside the model's choices and an empty course name
+    all passed on SQLite and blew up as ``DataError`` /
+    ``IntegrityError`` on production Postgres. Widths and choices are
+    read off the model, so a future migration keeps this in step.
+    """
+
+    credits = forms.IntegerField(
+        min_value=0, max_value=_MAX_SMALLINT, label="學分數",
+    )
+    capacity = forms.IntegerField(
+        min_value=0, max_value=_MAX_SMALLINT, label="修課上限",
+    )
+    reserved_capacity = forms.IntegerField(
+        min_value=0, max_value=_MAX_SMALLINT, label="本系保留名額",
+    )
+    external_capacity = forms.IntegerField(
+        min_value=0, max_value=_MAX_SMALLINT, label="外系開放",
+    )
+
+    class Meta:
+        model = CourseRecord
+        fields = [
+            "name",
+            "english_name",
+            "credits",
+            "category",
+            "classroom",
+            "capacity",
+            "reserved_capacity",
+            "external_capacity",
+            "add_rule",
+            "contact_email",
+            "office",
+            "office_hours",
+            "applicable_weeks",
+            "description",
+        ]
+        labels = {
+            "name": "中文課名",
+            "english_name": "英文課名",
+            "category": "課程類別",
+            "classroom": "教室",
+            "add_rule": "加簽規則",
+            "contact_email": "教師 e-mail",
+            "office": "辦公室",
+            "office_hours": "Office Hours",
+            "applicable_weeks": "適用週次",
+            "description": "課程描述",
+        }
+
+
+class CourseCreateForm(CourseEditForm):
+    """``CourseEditForm`` plus the course code.
+
+    Only the create form may set ``code`` — the edit template renders
+    that input read-only and ``EditCourseView`` never writes it.
+    """
+
+    class Meta(CourseEditForm.Meta):
+        fields = ["code", *CourseEditForm.Meta.fields]
+        labels = {**CourseEditForm.Meta.labels, "code": "課號"}
+
+
+# Every option ``templates/teacher/syllabus.html`` renders as *enabled*,
+# and nothing else. The template hand-writes its <option> / <input> tags
+# (same style as templates/teacher/edit.html), so these tuples are the
+# server-side mirror of that markup — widen them here and in the
+# template together, never in only one place.
+_ANNOUNCEMENT_CHANGE_TYPES: tuple[str, ...] = ("grading", "material")
+# ``following`` / ``both`` need a Follow model that does not exist, so the
+# template renders them disabled; a disabled <option> never posts.
+_ANNOUNCEMENT_NOTIFY_TARGETS: tuple[str, ...] = ("enrolled",)
+_DEFAULT_NOTIFY_TARGET = "enrolled"
+# ``email`` / ``calendar`` / ``course_page`` deliver nothing (F13) and are
+# rendered disabled; accepting them would stamp a badge claiming a
+# delivery that never happened.
+_ANNOUNCEMENT_CHANNELS: tuple[str, ...] = ("app",)
+
+# ``content`` is a ``TextField`` with no database bound. This is a sanity
+# ceiling, not a schema constraint — an announcement is a paragraph or
+# two, and an unbounded body would be pasted into every enrolled
+# student's notification feed.
+_MAX_ANNOUNCEMENT_CONTENT_LEN = 20000
+
+_EMPTY_CONTENT_MESSAGE = "公告內容不可為空白，請輸入要通知學生的內容。"
+
+
+class SyllabusAnnouncementForm(forms.ModelForm):
+    """Validate the UC-19 syllabus announcement payload.
+
+    ``SyllabusView.post`` used to pass ``request.POST["change_type"]``
+    and ``request.POST["notify_target"]`` straight to
+    ``DjangoAnnouncementObserver``, which wrote them into
+    ``SyllabusAnnouncementRecord`` — two ``CharField(max_length=32)``
+    columns — with no form and no ``full_clean``. A 500-character POST
+    therefore redirected with ``?published=1`` on SQLite and raised
+    ``DataError`` on production Postgres, losing the announcement the
+    teacher had just written. ``notify_target`` was also never re-checked
+    against its allowed set, so a crafted value silently changed the
+    audience stamped on the row.
+
+    ``change_type`` / ``notify_target`` / ``channels`` are therefore
+    ``ChoiceField``s over the options the template actually offers, which
+    is strictly tighter than the 32-character columns behind them: a
+    value too long to fit is, by definition, not one of the listed
+    options. ``content`` is the free-text body — a ``TextField`` with no
+    database bound — so it carries a required check and a sanity ceiling.
+    """
+
+    change_type = forms.ChoiceField(
+        choices=[(value, value) for value in _ANNOUNCEMENT_CHANGE_TYPES],
+        label="公告類型",
+        error_messages={
+            "required": "請選擇公告類型。",
+            "invalid_choice": "公告類型不在可選清單中，請重新選擇。",
+        },
+    )
+    notify_target = forms.ChoiceField(
+        choices=[(value, value) for value in _ANNOUNCEMENT_NOTIFY_TARGETS],
+        required=False,
+        label="通知對象",
+        error_messages={
+            "invalid_choice": "通知對象不在可選清單中，目前僅開放通知已選課學生。",
+        },
+    )
+    channels = forms.MultipleChoiceField(
+        choices=[(value, value) for value in _ANNOUNCEMENT_CHANNELS],
+        required=False,
+        label="發布通道",
+        error_messages={
+            "invalid_choice": "發布通道不在可選清單中，目前僅開放站內通知。",
+            "invalid_list": "發布通道格式不正確。",
+        },
+    )
+    content = forms.CharField(
+        max_length=_MAX_ANNOUNCEMENT_CONTENT_LEN,
+        label="公告內容",
+        error_messages={"required": _EMPTY_CONTENT_MESSAGE},
+    )
+
+    class Meta:
+        model = SyllabusAnnouncementRecord
+        fields = ["change_type", "notify_target", "content"]
+
+    def clean_notify_target(self) -> str:
+        """An omitted select keeps the model default, an unknown one fails.
+
+        The old handler read
+        ``request.POST.get("notify_target", "enrolled")``, so "field
+        absent" has always meant "the default audience" — only a value
+        that is *present and unknown* is a crafted payload, and the
+        ``ChoiceField`` has already rejected that by the time this runs.
+        """
+        return self.cleaned_data["notify_target"] or _DEFAULT_NOTIFY_TARGET
 
 
 class TimeslotValidationError(ValueError):

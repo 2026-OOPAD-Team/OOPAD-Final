@@ -123,8 +123,7 @@ def test_hidden_review_excluded_from_teacher_dashboard(client):
     _review(course, student, hidden=False, rating=5, body=VISIBLE_BODY)
     _review(course, student, hidden=True, rating=1, body=HIDDEN_BODY)
     user = User.objects.create_user(
-        username=teacher.email, email=teacher.email,
-        password="x", is_staff=True,
+        username=teacher.email, email=teacher.email, password="x",
     )
     client.force_login(user)
     response = client.get(reverse("teacher:dashboard"))

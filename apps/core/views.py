@@ -86,11 +86,16 @@ class MobileAwareView(TemplateView):
 def _post_login_redirect(user) -> str:
     """Where to send a user after a successful login.
 
-    Teachers (Django ``User.is_staff`` flag, set by ``seed_data``) drop into
-    the teacher dashboard so they don't have to navigate through the student
-    home. Students go to the search page where most demos start.
+    Teachers (a ``TeacherRecord`` whose email matches the username — the
+    same rule ``apps.teacher.views.TeacherOnlyMixin`` authorises on) drop
+    into the teacher dashboard so they don't have to navigate through the
+    student home. Students go to the search page where most demos start.
+
+    Deliberately does not consult ``User.is_staff``: that flag means
+    "may open Django Admin", and reusing it as a teacher marker put an
+    admin session behind the publicly printed demo credential.
     """
-    if user.is_staff and TeacherRecord.objects.filter(email=user.username).exists():
+    if TeacherRecord.objects.filter(email=user.username).exists():
         return reverse("teacher:dashboard")
     return reverse("courses:home")
 

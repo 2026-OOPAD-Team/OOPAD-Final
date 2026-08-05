@@ -19,11 +19,15 @@ def is_teacher(request) -> dict[str, bool]:
     """Expose ``is_teacher`` on every template.
 
     True iff:
-      * the request is authenticated,
-      * ``request.user.is_staff`` is set (seed_data flips this for
-        teacher accounts), and
+      * the request is authenticated, and
       * a ``TeacherRecord`` row matches the username (the login flow
         binds the two together).
+
+    ``User.is_staff`` is deliberately not part of the test: it grants a
+    Django Admin session, so using it as the teacher marker meant the
+    publicly printed demo teacher credential doubled as an admin login.
+    ``TeacherRecord`` is the same source of truth
+    ``apps.teacher.views.TeacherOnlyMixin`` authorises on.
     """
     user = getattr(request, "user", None)
     if user is None or not getattr(user, "is_authenticated", False):
@@ -33,9 +37,6 @@ def is_teacher(request) -> dict[str, bool]:
     if cached is not None:
         return {"is_teacher": cached}
 
-    flag = bool(
-        getattr(user, "is_staff", False)
-        and TeacherRecord.objects.filter(email=user.username).exists(),
-    )
+    flag = TeacherRecord.objects.filter(email=user.username).exists()
     request._is_teacher_cache = flag
     return {"is_teacher": flag}

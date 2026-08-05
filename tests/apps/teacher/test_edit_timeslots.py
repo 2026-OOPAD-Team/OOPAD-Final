@@ -50,7 +50,6 @@ def teacher_session(client, teacher_record: TeacherRecord):
         username=teacher_record.email,
         email=teacher_record.email,
         password="testpass",
-        is_staff=True,
     )
     client.force_login(user)
     return user

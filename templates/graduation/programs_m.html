@@ -10,6 +10,12 @@
 {% endblock %}
 {% block content %}
 <div class="p-3">
+  {% if joined_name %}
+    <div class="app-card p-3 mb-3" style="background: var(--success-50); border-color: var(--success-500);">
+      <p class="text-[13px]" style="color: var(--success-700)">已將「{{ joined_name }}」加入你的畢業規劃，<a href="{% url 'graduation:dashboard' %}" style="color: var(--success-700); text-decoration: underline;">前往畢業進度查看</a>。</p>
+    </div>
+  {% endif %}
+
   <div class="app-card p-3 mb-3">
     <p class="text-[11px]" style="color:var(--text-muted)">學生身份</p>
     {% if student_summary %}
@@ -24,11 +30,17 @@
   <p class="text-[12px] font-semibold mb-2 px-1">用既有學分加修這些，最划算</p>
   <div class="space-y-2.5">
     {% for program in program_recommendations %}
-      <a class="app-card app-card-hover p-3 block">
+      {# ProgramsView.post is the only 學程 join endpoint (IdentityJoinView #}
+      {# excludes identity_type=PROGRAM), so the card must be a container #}
+      {# holding a real POST form, not the hrefless anchor it used to be. #}
+      <div class="app-card p-3">
         <div class="flex items-start justify-between gap-2 mb-1.5">
           <div class="flex-1">
-            <div class="flex items-center gap-1.5">
+            <div class="flex items-center gap-1.5 flex-wrap">
               <p class="text-[13.5px] font-semibold">{{ program.name }}</p>
+              {% if program.is_joined %}
+                <span style="background:var(--success-50); color:var(--success-700); padding:1px 5px; border-radius:3px; font-size:9.5px; font-weight:600">已加入</span>
+              {% endif %}
               {% if program.is_top %}
                 <span style="background:var(--primary-100); color:var(--primary-700); padding:1px 5px; border-radius:3px; font-size:9.5px; font-weight:600">最推薦</span>
               {% endif %}
@@ -46,7 +58,18 @@
           <span>還需<strong>{{ program.missing_course_count }}</strong>門</span>
           <span style="color:var(--text-muted)">缺 {{ program.missing_course_credits }} 學分</span>
         </div>
-      </a>
+        <div class="mt-2.5">
+          {% if program.is_joined %}
+            <a href="{% url 'graduation:dashboard' %}" class="btn btn-secondary w-full" style="min-height: 44px;">查看進度</a>
+          {% else %}
+            <form method="post" action="{% url 'graduation:programs' %}" class="m-0">
+              {% csrf_token %}
+              <input type="hidden" name="program_code" value="{{ program.code }}">
+              <button type="submit" class="btn btn-primary w-full" style="min-height: 44px;">加入規劃</button>
+            </form>
+          {% endif %}
+        </div>
+      </div>
     {% empty %}
       <div class="app-card p-4 text-center">
         <p class="text-[13px] font-semibold">目前尚無接近完成的學程</p>

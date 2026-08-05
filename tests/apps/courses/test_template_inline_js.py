@@ -12,6 +12,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from apps.courses.views import PERIOD_TO_INT
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SEARCH_TEMPLATE = REPO_ROOT / "templates" / "courses" / "search.html"
 COURSE_DETAIL_TEMPLATE = REPO_ROOT / "templates" / "reviews" / "course_detail.html"
@@ -36,15 +38,55 @@ def test_search_existing_slots_are_per_course_with_day_offset() -> None:
     """
     source = SEARCH_TEMPLATE.read_text(encoding="utf-8")
 
-    assert "d: s.d - 1, p: [String(s.p)], label: c.name" in source, (
+    assert "d: s.d - 1, p: [periodGridLabel(s.p)], label: c.name" in source, (
         "search.html existingSlots must map each course-slot to "
-        "{ d: s.d - 1, p: [String(s.p)], label: c.name }"
+        "{ d: s.d - 1, p: [periodGridLabel(s.p)], label: c.name }"
     )
 
     # The previous per-day bucket (which collapsed labels) must not regress.
     assert "byDay[s.d]" not in source, (
         "search.html still has the per-day bucket that loses non-first "
         "course labels on a shared day"
+    )
+
+
+def test_search_existing_slots_use_grid_period_labels_not_ints() -> None:
+    """The occupied overlay must key cells by the grid's period LABEL.
+
+    ``course_to_dict`` emits the canonical period integer (``PERIOD_TO_INT``,
+    so A-E are 11-15) while ``timeslot-grid.js`` keys every cell by its label
+    ('1'..'10','A'..'E'). ``String(11)`` therefore matched no cell: a student
+    enrolled in an evening class saw those cells as free and clickable, with
+    no occupied marker, and could filter onto a slot that already clashes.
+    Periods 1-10 only lined up by naming coincidence.
+
+    Same conversion as ``apps.teacher.forms.period_int_to_code``, which the
+    teacher edit page already needs before feeding ``TimeSlotGrid``.
+    """
+    source = SEARCH_TEMPLATE.read_text(encoding="utf-8")
+    grid_source = TIMESLOT_GRID_JS.read_text(encoding="utf-8")
+
+    # The mismatch this guards: the grid has no cell called '11'.
+    assert "'A','B','C','D','E'" in grid_source, (
+        "timeslot-grid.js is expected to key evening cells by letter label"
+    )
+    assert PERIOD_TO_INT["A"] == 11, (
+        "course_to_dict emits PERIOD_TO_INT ints, so period A arrives as 11"
+    )
+
+    assert "[String(s.p)]" not in source, (
+        "search.html must not feed the raw period int to TimeSlotGrid — "
+        "String(11) matches no grid cell, so evening classes never render "
+        "as occupied"
+    )
+    assert "const periodGridLabel = " in source, (
+        "search.html must define a period int -> grid label converter"
+    )
+    assert (
+        "['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', "
+        "'A', 'B', 'C', 'D', 'E']"
+    ) in source, (
+        "search.html period label table must cover the full 1-10 + A-E axis"
     )
 
 

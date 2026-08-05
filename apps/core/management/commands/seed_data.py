@@ -825,7 +825,12 @@ class Command(BaseCommand):
                     "email": teacher.email,
                     "first_name": teacher.name,
                     "is_active": True,
-                    "is_staff": True,  # teachers see /teacher/* views
+                    # The teacher role is NOT Django's staff bit: /teacher/*
+                    # authorises on TeacherRecord (TeacherOnlyMixin). Seeding
+                    # is_staff here would hand a Django Admin session to the
+                    # demo credential printed on the login page, and this
+                    # write also demotes accounts seeded before that fix.
+                    "is_staff": False,
                 },
             )
             if was_new or not user.check_password(_DEMO_PASSWORD):

@@ -359,6 +359,120 @@ def test_edit_view_replays_persisted_versions(client, django_user_model) -> None
     assert "CSIE2110" in payload["courses_by_code"]
 
 
+def _seed_third_course() -> CourseRecord:
+    """A 2-credit extra course so the three saved versions seeded below
+    have three DISTINCT credit totals (3 / 6 / 8)."""
+    return CourseRecord.objects.create(
+        code="CSIE2130",
+        name="計算機組織",
+        credits=2,
+        teacher=TeacherRecord.objects.first(),
+        category="elective",
+        timeslots=[{"day": 3, "period": 3}],
+        capacity=30,
+    )
+
+
+def _seed_saved_versions(student: StudentRecord) -> None:
+    """Seed v1 < v2 < v3 with strictly increasing ``updated_at``.
+
+    ``updated_at`` is ``auto_now``, so the timestamps are stamped after
+    the fact via ``.update()`` — otherwise the newest-first
+    ``Meta.ordering`` the view depends on would rely on same-request
+    microsecond gaps.
+    """
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from apps.planner.models import TimetableVersionRecord
+
+    versions = [
+        ("v1", ["CSIE2110"]),
+        ("v2", ["CSIE2110", "CSIE2120"]),
+        ("v3", ["CSIE2110", "CSIE2120", "CSIE2130"]),
+    ]
+    base = timezone.now() - timedelta(days=10)
+    for offset, (version_id, codes) in enumerate(versions):
+        record = TimetableVersionRecord.objects.create(
+            student=student,
+            version_id=version_id,
+            course_codes=codes,
+            is_active=version_id == "v3",
+        )
+        TimetableVersionRecord.objects.filter(pk=record.pk).update(
+            updated_at=base + timedelta(days=offset),
+        )
+
+
+def test_edit_view_renders_the_version_the_url_asks_for(client) -> None:
+    """The URL's ``version_id`` must drive the grid, the credit total and
+    the timeline.
+
+    Repro for the 我的課表 report: every saved-version card links to
+    ``/planner/<version_id>/edit/``, but the view read
+    ``persisted_versions[-1]`` out of a newest-first queryset, so
+    clicking v3 rendered v1's courses and v1's credits.
+    """
+    student = _seed_student_with_courses()
+    _seed_third_course()
+    _seed_saved_versions(student)
+
+    response = client.get("/planner/v3/edit/")
+    assert response.status_code == 200
+    payload = json.loads(response.context["edit_payload"])
+
+    assert payload["active_version_id"] == "v3"
+    assert {c["code"] for c in payload["active_courses"]} == {
+        "CSIE2110", "CSIE2120", "CSIE2130",
+    }
+    assert payload["total_credits"] == 8
+    # Timeline reads forward in time, one row per replayed version.
+    assert [h["course_codes"] for h in payload["history"]] == [
+        ["CSIE2110"],
+        ["CSIE2110", "CSIE2120"],
+        ["CSIE2110", "CSIE2120", "CSIE2130"],
+    ]
+    # 目前 lands on the requested version, not on a neighbouring state.
+    assert [h["is_current"] for h in payload["history"]] == [False, False, True]
+    assert payload["history"][-1]["active_version_id"] == "v3"
+
+
+def test_edit_view_renders_an_older_version_when_asked(client) -> None:
+    """Asking for a middle version replays history up to that version."""
+    student = _seed_student_with_courses()
+    _seed_third_course()
+    _seed_saved_versions(student)
+
+    response = client.get("/planner/v2/edit/")
+    payload = json.loads(response.context["edit_payload"])
+
+    assert payload["active_version_id"] == "v2"
+    assert {c["code"] for c in payload["active_courses"]} == {
+        "CSIE2110", "CSIE2120",
+    }
+    assert payload["total_credits"] == 6
+    assert len(payload["history"]) == 2
+    assert payload["history"][-1]["is_current"] is True
+    assert payload["history"][-1]["active_version_id"] == "v2"
+
+
+def test_edit_view_falls_back_to_newest_version_for_unknown_id(client) -> None:
+    """A stale / renamed ``version_id`` falls back to the NEWEST saved
+    version — never to the oldest draft."""
+    student = _seed_student_with_courses()
+    _seed_third_course()
+    _seed_saved_versions(student)
+
+    response = client.get("/planner/no-such-version/edit/")
+    payload = json.loads(response.context["edit_payload"])
+
+    assert payload["active_version_id"] == "v3"
+    assert payload["version_id"] == "v3"
+    assert response.context["version_id"] == "v3"
+    assert payload["total_credits"] == 8
+
+
 def test_edit_view_with_no_student_returns_unavailable_payload(client) -> None:
     response = client.get("/planner/v9/edit/")
     assert response.status_code == 200

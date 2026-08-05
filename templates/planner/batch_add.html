@@ -294,13 +294,19 @@
           if (res.data && res.data.ok) {
             var added = res.data.added || [];
             var skippedExists = res.data.skipped_exists || [];
+            // A course already enrolled this term never enters the pool
+            // (the two sets are disjoint). Report it with its own reason —
+            // it must not be counted as added.
+            var skippedEnrolled = res.data.skipped_enrolled || [];
             var skippedFull = res.data.skipped_full || [];
             var unknown = res.data.unknown || [];
-            var skippedTotal = skippedExists.length + skippedFull.length + unknown.length;
+            var skippedTotal = skippedExists.length + skippedEnrolled.length
+              + skippedFull.length + unknown.length;
             var msg = '已加入 ' + added.length + ' 門';
             if (skippedTotal > 0) {
               var reasons = [];
               if (skippedExists.length) reasons.push('已在候選池 ' + skippedExists.length + ' 門');
+              if (skippedEnrolled.length) reasons.push('本學期已選上 ' + skippedEnrolled.length + ' 門');
               if (skippedFull.length) reasons.push('候選池已滿 ' + skippedFull.length + ' 門');
               if (unknown.length) reasons.push('查無此課 ' + unknown.length + ' 門');
               msg += '，' + skippedTotal + ' 門未加入（' + reasons.join('、') + '）';

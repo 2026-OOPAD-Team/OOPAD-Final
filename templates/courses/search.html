@@ -420,6 +420,17 @@ try {
   enrolledCoursesData = [];
 }
 
+// Period axis: course_to_dict emits the canonical period INT (1-10 plus
+// 11-15 for the evening periods A-E, see apps.courses.views.PERIOD_TO_INT)
+// but timeslot-grid.js keys every cell by its LABEL ('1'..'10','A'..'E'),
+// so String(11) matched no cell and an evening class never showed as
+// occupied — the student saw the slot as free and could filter onto a
+// clash. Periods 1-10 lined up only by naming coincidence. Same int ->
+// grid code conversion apps.teacher.forms.period_int_to_code does
+// server-side before the teacher edit page feeds TimeSlotGrid.
+const PERIOD_GRID_LABELS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'A', 'B', 'C', 'D', 'E'];
+const periodGridLabel = (p) => PERIOD_GRID_LABELS[p - 1] || String(p);
+
 // One overlay entry PER COURSE-SLOT, each carrying ITS OWN course name.
 // Two bugs fixed here vs. the previous per-day aggregation:
 //   1. Bucketing by day kept only the first course's label for the whole
@@ -433,7 +444,7 @@ try {
 //      applies on the selected-slots round-trip, apps/courses/views.py).
 // ``p`` stays an array so expandSlots' ``Array.isArray(s.p)`` guard holds.
 const existingSlots = (enrolledCoursesData || []).flatMap(c =>
-  (c.slots || []).map(s => ({ d: s.d - 1, p: [String(s.p)], label: c.name }))
+  (c.slots || []).map(s => ({ d: s.d - 1, p: [periodGridLabel(s.p)], label: c.name }))
 );
 
 // Parse pre-selected slots from URL ("1_3,2_5") back into the

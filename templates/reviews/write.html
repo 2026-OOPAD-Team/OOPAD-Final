@@ -17,6 +17,10 @@
   textarea:focus { outline: none; border-color: var(--primary-700); box-shadow: 0 0 0 3px rgba(58,97,144,.15); }
   input[type="text"] { width: 100%; padding: 8px 12px; border: 1.5px solid var(--border); border-radius: var(--radius); background: var(--bg-elevated); font: inherit; font-size: 14px; }
   .form-error { background: #ffe4e4; border: 1px solid #f5b8b8; color: var(--danger-700); padding: 10px 14px; border-radius: var(--radius); margin-bottom: 14px; font-size: 13px; }
+  .edit-notice { background: var(--primary-50); border: 1px solid var(--primary-200); color: var(--text-strong); padding: 10px 14px; border-radius: var(--radius); margin-bottom: 14px; font-size: 13px; line-height: 1.7; }
+  .edit-notice .meta { color: var(--text-muted); font-size: 12px; }
+  .field-error { font-size: 12px; color: var(--danger-700); margin-top: 6px; }
+  input[type="text"][aria-invalid="true"] { border-color: var(--danger-500); }
   .mode-tab { padding: 8px 14px; border-radius: var(--radius); border: 1.5px solid var(--border); cursor: pointer; font-size: 13px; color: var(--text-muted); background: var(--bg-elevated); }
   .mode-tab[data-active="true"] { border-color: var(--primary-700); background: var(--primary-50); color: var(--primary-700); font-weight: 600; }
   @media (max-width: 767px) {
@@ -39,7 +43,9 @@
   {% endif %}
 
   <div class="flex items-baseline justify-between mb-1">
-    <h1 class="text-[24px] font-bold tracking-tight">寫一則評價</h1>
+    <h1 class="text-[24px] font-bold tracking-tight">
+      {% if existing_review %}修改你的評價{% else %}寫一則評價{% endif %}
+    </h1>
   </div>
   <p class="text-sm mb-5" style="color: var(--text-muted)">
     4 維評分（UC-11）是必填；切到「結構化心得」模式時會另外填 6 段 UC-13 心得。
@@ -61,6 +67,15 @@
     </div>
   {% endif %}
 
+  {% if existing_review %}
+    <div class="edit-notice">
+      你已經評價過這門課，下面顯示的是你先前填的內容。送出會直接更新這一則評價，不會另外新增一則，原本的內容會被覆蓋。
+      {% if existing_review.created_label %}
+        <div class="meta">上次更新：{{ existing_review.created_label }}</div>
+      {% endif %}
+    </div>
+  {% endif %}
+
   {% if form_error %}
     <div class="form-error"><strong>表單有誤：</strong>{{ form_error }}</div>
   {% endif %}
@@ -79,7 +94,9 @@
       <p class="field-label">學期</p>
       <p class="field-hint">例如 113-1、112-2</p>
       <div class="mt-3">
-        <input type="text" name="semester" value="{{ semester_value }}" placeholder="113-1">
+        <input type="text" name="semester" value="{{ semester_value }}" placeholder="113-1"
+          maxlength="16"{% if semester_error %} aria-invalid="true"{% endif %}>
+        {% if semester_error %}<p class="field-error">{{ semester_error }}</p>{% endif %}
       </div>
     </div>
 
@@ -105,6 +122,11 @@
     <div class="field-section" data-mode-pane="rating">
       <p class="field-label">心得（選填）</p>
       <p class="field-hint">可以附一段話補充 4 維評分背後的理由。</p>
+      {% if existing_has_sections %}
+        <p class="field-hint">
+          你先前寫的 6 段結構化心得會保留，課程頁也會繼續顯示那 6 段。要改那些內容，請切到上方的「結構化心得（UC-13）」分頁再送出。
+        </p>
+      {% endif %}
       <div class="mt-3">
         <textarea name="body" placeholder="例如：上課速度快，需要自己預習。期末 project 有挑戰性，建議找隊友一起做。">{{ body_value }}</textarea>
       </div>
@@ -128,7 +150,7 @@
       {% if self_review_blocked %}
         <button type="submit" class="btn btn-primary btn-sm" disabled style="opacity:.5; cursor:not-allowed">無法評價自己的課程</button>
       {% else %}
-        <button type="submit" class="btn btn-primary btn-sm">送出評價</button>
+        <button type="submit" class="btn btn-primary btn-sm" id="submit-review-btn">{% if existing_review %}更新評價{% else %}送出評價{% endif %}</button>
       {% endif %}
     </div>
   </form>
@@ -147,6 +169,24 @@
   }
   tabs.forEach(t => t.addEventListener('click', () => activate(t.dataset.modeTarget)));
   activate(modeInput.value || 'rating');
+
+  // Double-click / double-tap protection. The server also collapses a
+  // repeat submission onto the author's existing review, but leaving the
+  // button live gives no feedback that anything is happening. The flag is
+  // flipped on a 0ms timeout so this submit still serialises normally;
+  // a validation bounce re-renders the page with a fresh enabled button.
+  const submitBtn = document.getElementById('submit-review-btn');
+  if (submitBtn) {
+    const form = submitBtn.closest('form');
+    form.addEventListener('submit', function() {
+      window.setTimeout(function() {
+        submitBtn.disabled = true;
+        submitBtn.style.opacity = '.5';
+        submitBtn.style.cursor = 'not-allowed';
+        submitBtn.textContent = '送出中…';
+      }, 0);
+    });
+  }
 })();
 </script>
 {% endblock %}

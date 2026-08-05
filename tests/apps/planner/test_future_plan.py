@@ -274,6 +274,60 @@ def test_future_plan_view_loads_saved_plan_into_payload(client):
     assert "0" not in payload["editable_keys"]
 
 
+@pytest.mark.parametrize(
+    ("term", "expected_editable"),
+    [
+        (1, ["3", "4", "5", "6", "7"]),
+        (2, ["4", "5", "6", "7"]),
+    ],
+)
+def test_editable_semesters_follow_the_current_term(
+    client, monkeypatch, term, expected_editable,
+):
+    """The editable window must be anchored on the CURRENT term, not on
+    the spring of the student's grade.
+
+    ``_editable_semester_keys`` hardcoded ``(grade - 1) * 2 + 1`` — the
+    student's spring semester — so during an autumn term (TERM == 1) the
+    immediately following spring was treated as past: no drop zone on
+    the grid and HTTP 400 from the save endpoint. Parametrized over both
+    terms so the next rollover cannot silently regress it.
+    """
+    from apps.core import semester as current_semester
+
+    monkeypatch.setattr(current_semester, "TERM", term)
+    # Grade 2: 大二上 = idx 2, 大二下 = idx 3. Autumn -> current is idx 2
+    # and idx 3 is plannable; spring -> current is idx 3.
+    student = _make_student(grade=2)
+    _login(client, student)
+    _make_course("CSIE3220")
+
+    response = client.get(reverse("planner:future"))
+    payload = json.loads(response.context["planner_payload"])
+    assert payload["editable_keys"] == expected_editable
+
+    first_future = expected_editable[0]
+    accepted = client.post(
+        reverse("planner:future-save"),
+        data=json.dumps({"plan": {first_future: ["CSIE3220"]}}),
+        content_type="application/json",
+    )
+    assert accepted.status_code == 200, accepted.content
+    assert FuturePlanRecord.objects.get(student=student).plan == {
+        first_future: ["CSIE3220"],
+    }
+
+    # The term the student is actually sitting in stays read-only.
+    current_term_key = str(int(first_future) - 1)
+    rejected = client.post(
+        reverse("planner:future-save"),
+        data=json.dumps({"plan": {current_term_key: ["CSIE3220"]}}),
+        content_type="application/json",
+    )
+    assert rejected.status_code == 400
+    assert "read-only" in rejected.json()["error"]
+
+
 def test_current_plan_places_courses_by_real_semester(client):
     """Tester feedback: the grid placed courses by enumeration index
     ((grade-1)*2 + idx%2) and dropped COMPLETED rows, so the columns

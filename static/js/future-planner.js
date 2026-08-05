@@ -696,15 +696,20 @@
         if (status === 200 && data && data.ok) {
           const addedN = (data.added || []).length;
           const existsN = (data.skipped_exists || []).length;
+          // A future column may list a course already taken this term. The
+          // endpoint refuses to pool it (the pool and this term's enrolled
+          // set are disjoint), so say so instead of counting it as added.
+          const enrolledN = (data.skipped_enrolled || []).length;
           const fullN = (data.skipped_full || []).length;
           const unknownN = (data.unknown || []).length;
-          const skippedN = existsN + fullN + unknownN;
+          const skippedN = existsN + enrolledN + fullN + unknownN;
           if (skippedN === 0) {
             showToast(`已將本學期 ${addedN} 門課加入候選池`, 'ok');
             return;
           }
           const reasons = [];
           if (existsN) reasons.push(`已在池 ${existsN}`);
+          if (enrolledN) reasons.push(`本學期已選上 ${enrolledN}`);
           if (fullN) reasons.push(`已滿 ${fullN}`);
           if (unknownN) reasons.push(`查無 ${unknownN}`);
           showToast(

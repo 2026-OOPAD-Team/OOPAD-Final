@@ -4,10 +4,12 @@ Owner: 周星瑀
 """
 import html
 import json
+import logging
 import re
 from collections import Counter
 
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.db import IntegrityError
 from django.db.models import Count, Q
 from django.http import Http404, HttpResponseRedirect
 from django.shortcuts import get_object_or_404
@@ -24,6 +26,9 @@ from apps.core.views import MobileAwareView
 from apps.reviews.models import GradeDistributionRecord, ReviewRecord
 from apps.reviews.services import aggregate_ratings
 from apps.teacher.forms import (
+    CourseCreateForm,
+    CourseEditForm,
+    SyllabusAnnouncementForm,
     TimeslotValidationError,
     period_int_to_code,
     timeslots_to_grid,
@@ -31,6 +36,8 @@ from apps.teacher.forms import (
 )
 from domain.teacher.syllabus_update import SyllabusUpdate
 from domain.teacher.teacher_portal import TeacherPortal
+
+logger = logging.getLogger(__name__)
 
 # Keep a module-local alias so the rest of the file reads naturally;
 # centralised in ``apps.core.semester`` so we only update one constant
@@ -141,6 +148,45 @@ def _course_form_values(course: CourseRecord | None) -> dict[str, str]:
         "applicable_weeks": course.applicable_weeks or "1-18",
         "description": course.description,
     }
+
+
+# Headline shown above the per-field list when the course form fails
+# validation. The old code had no validation layer at all: bad input
+# either 500ed on Postgres or was silently truncated by SQLite.
+_VALIDATION_ERROR_MESSAGE = "課程資料驗證未通過，請修正下列欄位後再送出。"
+
+# Same idea for the UC-19 announcement editor, which had no validation
+# layer at all: an over-length or crafted value redirected as if it had
+# been published (SQLite) or 500ed on Postgres.
+_ANNOUNCEMENT_ERROR_MESSAGE = "公告資料驗證未通過，請修正下列欄位後再送出。"
+
+
+def _flatten_form_errors(form) -> tuple[dict[str, str], list[str]]:
+    """Split form errors into a per-field map and a labelled summary.
+
+    The edit template hand-writes every input (there is no ``{{ form }}``
+    render), so it needs the messages keyed by field name for the inline
+    hints plus a ready-to-print 「標籤：訊息」 list for the alert box.
+    """
+    field_errors: dict[str, str] = {}
+    summary: list[str] = []
+    for name, messages in form.errors.items():
+        message = " ".join(messages)
+        field_errors[name] = message
+        field = form.fields.get(name)
+        label = field.label if field is not None and field.label else name
+        summary.append(f"{label}：{message}")
+    return field_errors, summary
+
+
+def _course_form_payload(post, defaults: dict[str, str]) -> dict[str, str]:
+    """Read the course fields out of ``request.POST`` with fallbacks.
+
+    ``defaults`` supplies the value for a key the POST omits — the edit
+    form disables / hides some inputs, and "absent" has always meant
+    "keep what is stored" rather than "clear it".
+    """
+    return {field: post.get(field, default) for field, default in defaults.items()}
 
 
 def _notify_course_updated(course_record: CourseRecord) -> None:
@@ -545,32 +591,29 @@ class EditCourseView(TeacherOnlyMixin, MobileAwareView):  # UC-18
         )
         return context
 
+    def _form_error(self, request, message: str, *, form=None, **kwargs):
+        """Re-render the edit form with the teacher's input and an error.
+
+        A plain-text 400 (or a Postgres ``DataError`` 500) threw the
+        whole edit away; the teacher gets their values back instead.
+        """
+        context = self.get_context_data(**kwargs)
+        context["form_values"] = request.POST
+        context["form_error"] = message
+        field_errors, summary = (
+            _flatten_form_errors(form) if form is not None else ({}, [])
+        )
+        context["form_field_errors"] = field_errors
+        context["form_error_items"] = summary
+        raw_timeslots = request.POST.get("timeslots")
+        if raw_timeslots is not None:
+            context["timeslots_json"] = raw_timeslots
+        return self.render_to_response(context)
+
     def post(self, request, *args, **kwargs):
         course_record = _get_owned_course_or_404(
             self.teacher, self.kwargs["course_code"],
         )
-
-        numeric_kept = False
-        try:
-            capacity = int(request.POST.get("capacity", "0"))
-            reserved_capacity = int(request.POST.get("reserved_capacity", "0"))
-            external_capacity = int(request.POST.get("external_capacity", "0"))
-            credits = int(request.POST.get("credits", course_record.credits))
-        except (ValueError, TypeError):
-            # Invalid integer input — keep the stored values, but tell
-            # the teacher about it after the redirect instead of
-            # silently resetting (which looked like the save ate the
-            # numbers).
-            numeric_kept = True
-            capacity = course_record.capacity
-            reserved_capacity = course_record.reserved_capacity
-            external_capacity = course_record.external_capacity
-            credits = course_record.credits
-
-        if capacity < 0:
-            capacity = 0
-        if credits < 0:
-            credits = 0
 
         # Validate the timeslots blob *before* mutating the row — a bad
         # JSON shape used to be silently swallowed (the row was saved
@@ -591,32 +634,41 @@ class EditCourseView(TeacherOnlyMixin, MobileAwareView):  # UC-18
                     school=course_record.school or "ntnu",
                 )
             except TimeslotValidationError as exc:
-                # Re-render the form with the teacher's input intact and
-                # a visible error — a plain-text 400 page threw the
-                # whole edit away.
-                context = self.get_context_data(**kwargs)
-                context["form_values"] = request.POST
-                context["form_error"] = f"上課時間格式不正確：{exc}"
-                context["timeslots_json"] = raw_timeslots
-                return self.render_to_response(context)
+                return self._form_error(
+                    request, f"上課時間格式不正確：{exc}", **kwargs,
+                )
 
-        new_values = {
-            "category": request.POST.get("category", course_record.category),
-            "classroom": request.POST.get("classroom", course_record.classroom),
-            "capacity": capacity,
-            "reserved_capacity": reserved_capacity,
-            "external_capacity": external_capacity,
-            "add_rule": request.POST.get("add_rule", course_record.add_rule),
-            "timeslots": timeslots,
-            "applicable_weeks": request.POST.get("applicable_weeks", "1-18"),
-            "description": request.POST.get("description", ""),
-            "contact_email": request.POST.get("contact_email", ""),
-            "office": request.POST.get("office", ""),
-            "office_hours": request.POST.get("office_hours", ""),
-            "name": request.POST.get("name", course_record.name),
-            "english_name": request.POST.get("english_name", ""),
-            "credits": credits,
-        }
+        # Everything else goes through the ModelForm so max_length,
+        # choices, EmailField and the smallint bounds are enforced
+        # before the write instead of surfacing as a Postgres 500.
+        payload = _course_form_payload(request.POST, {
+            "name": course_record.name,
+            "english_name": "",
+            "credits": str(course_record.credits),
+            "category": course_record.category,
+            "classroom": course_record.classroom,
+            "capacity": "0",
+            "reserved_capacity": "0",
+            "external_capacity": "0",
+            "add_rule": course_record.add_rule,
+            "contact_email": "",
+            "office": "",
+            "office_hours": "",
+            "applicable_weeks": "1-18",
+            "description": "",
+        })
+        form = CourseEditForm(payload)
+        if not form.is_valid():
+            logger.warning(
+                "Rejected course edit for %s by teacher %s: invalid %s",
+                course_record.code, self.teacher.pk, sorted(form.errors),
+            )
+            return self._form_error(
+                request, _VALIDATION_ERROR_MESSAGE, form=form, **kwargs,
+            )
+
+        new_values = dict(form.cleaned_data)
+        new_values["timeslots"] = timeslots
         changed = any(
             getattr(course_record, field) != value
             for field, value in new_values.items()
@@ -631,10 +683,7 @@ class EditCourseView(TeacherOnlyMixin, MobileAwareView):  # UC-18
         if changed:
             _notify_course_updated(course_record)
 
-        redirect_url = f"{request.path}?saved=1"
-        if numeric_kept:
-            redirect_url += "&numeric_kept=1"
-        return HttpResponseRedirect(redirect_url)
+        return HttpResponseRedirect(f"{request.path}?saved=1")
 
 
 class SyllabusView(TeacherOnlyMixin, MobileAwareView):  # UC-19
@@ -676,7 +725,34 @@ class SyllabusView(TeacherOnlyMixin, MobileAwareView):  # UC-19
         # which leaked through to the real UI.
         latest = announcements.first()
         context["announcement_draft"] = latest.content if latest else ""
+        # Defaults for the metadata controls; a rejected POST replaces
+        # them with what the teacher actually submitted.
+        context["form_values"] = {
+            "change_type": "grading",
+            "notify_target": "enrolled",
+        }
+        context["selected_channels"] = ["app"]
+        context["form_field_errors"] = {}
         return context
+
+    def _form_error(self, request, message: str, *, form=None, **kwargs):
+        """Re-render the editor with the teacher's draft and an error.
+
+        The old handler either redirected as if the announcement had been
+        published or (on Postgres) 500ed — both threw away the text the
+        teacher had just written.
+        """
+        context = self.get_context_data(**kwargs)
+        context["form_values"] = request.POST
+        context["selected_channels"] = request.POST.getlist("channels")
+        context["announcement_draft"] = request.POST.get("content", "")
+        context["form_error"] = message
+        field_errors, summary = (
+            _flatten_form_errors(form) if form is not None else ({}, [])
+        )
+        context["form_field_errors"] = field_errors
+        context["form_error_items"] = summary
+        return self.render_to_response(context)
 
     def post(self, request, *args, **kwargs):
         course_record = _get_owned_course_or_404(
@@ -685,18 +761,21 @@ class SyllabusView(TeacherOnlyMixin, MobileAwareView):  # UC-19
 
         from apps.teacher.services import DjangoAnnouncementObserver
 
-        change_type = request.POST.get("change_type", "")
-        content = request.POST.get("content", "").strip()
-        channels = request.POST.getlist("channels")
-        notify_target = request.POST.get("notify_target", "enrolled")
-
-        if not content:
-            # Empty / whitespace-only announcements must not create a
-            # record — re-render with a visible error instead.
-            context = self.get_context_data(**kwargs)
-            context["form_error"] = "公告內容不可為空白，請輸入要通知學生的內容。"
-            context["announcement_draft"] = ""
-            return self.render_to_response(context)
+        # Every posted field goes through the form: ``change_type`` and
+        # ``notify_target`` are ``CharField(max_length=32)`` columns that
+        # used to take ``request.POST`` verbatim, so an over-length value
+        # was silently stored on SQLite and a ``DataError`` 500 on
+        # production Postgres, and a crafted ``notify_target`` changed the
+        # audience stamped on the row.
+        form = SyllabusAnnouncementForm(request.POST)
+        if not form.is_valid():
+            logger.warning(
+                "Rejected syllabus announcement for %s by teacher %s: invalid %s",
+                course_record.code, self.teacher.pk, sorted(form.errors),
+            )
+            return self._form_error(
+                request, _ANNOUNCEMENT_ERROR_MESSAGE, form=form, **kwargs,
+            )
 
         # Subject + Observer wiring — the announcement row is persisted
         # by the Observer's update() rather than a direct ORM create
@@ -705,14 +784,16 @@ class SyllabusView(TeacherOnlyMixin, MobileAwareView):  # UC-19
         # publisher emitted.
         syllabus_update = SyllabusUpdate()
         syllabus_update.attach(
-            DjangoAnnouncementObserver(notify_target=notify_target),
+            DjangoAnnouncementObserver(
+                notify_target=form.cleaned_data["notify_target"],
+            ),
         )
         syllabus_update.publish(
             course=course_record,
             changes={
-                "change_type": change_type,
-                "content": content,
-                "channels": channels,
+                "change_type": form.cleaned_data["change_type"],
+                "content": form.cleaned_data["content"],
+                "channels": form.cleaned_data["channels"],
             },
         )
 
@@ -878,7 +959,7 @@ class CreateCourseView(TeacherOnlyMixin, MobileAwareView):  # UC-18
         context["timeslots_json"] = "[]"
         return context
 
-    def _form_error(self, request, message: str, **kwargs):
+    def _form_error(self, request, message: str, *, form=None, **kwargs):
         """Re-render the create form with an error and the input intact.
 
         The old behaviour either redirected to an empty form (wiping
@@ -888,6 +969,11 @@ class CreateCourseView(TeacherOnlyMixin, MobileAwareView):  # UC-18
         context = self.get_context_data(**kwargs)
         context["form_values"] = request.POST
         context["form_error"] = message
+        field_errors, summary = (
+            _flatten_form_errors(form) if form is not None else ({}, [])
+        )
+        context["form_field_errors"] = field_errors
+        context["form_error_items"] = summary
         context["timeslots_json"] = request.POST.get("timeslots", "[]")
         return self.render_to_response(context)
 
@@ -903,73 +989,87 @@ class CreateCourseView(TeacherOnlyMixin, MobileAwareView):  # UC-18
             return self._form_error(
                 request, f"上課時間格式不正確：{exc}", **kwargs,
             )
-        code = request.POST.get("code", "").strip()
-        name = request.POST.get("name", "").strip()
 
-        if not code or not name:
+        payload = _course_form_payload(request.POST, {
+            "code": "",
+            "name": "",
+            "english_name": "",
+            "credits": "3",
+            "category": "elective",
+            "classroom": "",
+            "capacity": "0",
+            "reserved_capacity": "0",
+            "external_capacity": "0",
+            "add_rule": "",
+            "contact_email": "",
+            "office": "",
+            "office_hours": "",
+            "applicable_weeks": "1-18",
+            "description": "",
+        })
+        form = CourseCreateForm(payload)
+        if not form.is_valid():
+            logger.warning(
+                "Rejected course create by teacher %s: invalid %s",
+                self.teacher.pk, sorted(form.errors),
+            )
             return self._form_error(
-                request, "課號與中文課名為必填欄位，請填寫後再送出。", **kwargs,
+                request, _VALIDATION_ERROR_MESSAGE, form=form, **kwargs,
             )
 
         # Newly-created courses belong to the teacher who created them.
         teacher_record = self.teacher
+        values = dict(form.cleaned_data)
+        code = values.pop("code")
+        # Uniqueness is ``(school, code)`` (CourseRecord.Meta), so the
+        # same code under another school is a different course and must
+        # not collide here.
+        school = teacher_record.school or "ntnu"
 
-        # P0 fix — ``update_or_create`` used to let any logged-in
-        # teacher overwrite a row that already belonged to someone
-        # else, silently reassigning the ``teacher`` FK. Now we
-        # explicitly forbid touching a row owned by a different
-        # teacher; only the existing owner (or a brand-new code) is
-        # allowed through.
-        existing = CourseRecord.objects.filter(code=code).first()
-        if (
-            existing is not None
-            and existing.teacher_id is not None
-            and existing.teacher_id != teacher_record.id
-        ):
-            return self._form_error(
-                request, "此課程代碼已由其他教師使用，無法覆寫。", **kwargs,
+        # P3 fix — ``update_or_create`` let the create form overwrite an
+        # existing catalog row. Guarding only "owned by someone else"
+        # left scraped rows with ``teacher IS NULL`` (import_data writes
+        # those whenever the catalog lists no instructor) wide open: any
+        # logged-in teacher could reassign one to themselves, and the
+        # corrupted row then fed student search, planner conflicts and
+        # graduation credit math. The create form now never writes over
+        # an existing row at all; reassigning an instructor-less course
+        # is a 系辦 operation, not a self-service one.
+        existing = CourseRecord.objects.filter(school=school, code=code).first()
+        if existing is not None:
+            logger.warning(
+                "Blocked create-form overwrite of %s/%s by teacher %s "
+                "(current owner %s)",
+                school, code, teacher_record.pk, existing.teacher_id,
             )
-
-        classroom = request.POST.get("classroom", "").strip()
-        add_rule = request.POST.get("add_rule", "").strip()
+            if existing.teacher_id == teacher_record.id:
+                message = "此課程代碼已是你開設的課程，請至課程列表進入編輯頁修改。"
+            elif existing.teacher_id is None:
+                message = (
+                    "此課程代碼已存在於課程目錄中且尚未指定授課教師，"
+                    "無法由此建立；請聯絡系辦將課程指派給你。"
+                )
+            else:
+                message = "此課程代碼已由其他教師使用，無法覆寫。"
+            return self._form_error(request, message, **kwargs)
 
         try:
-            capacity = int(request.POST.get("capacity", "0"))
-            credits = int(request.POST.get("credits", "3"))
-            reserved_capacity = int(request.POST.get("reserved_capacity", "0"))
-            external_capacity = int(request.POST.get("external_capacity", "0"))
-        except (ValueError, TypeError):
-            # Reject instead of silently swapping in defaults — the
-            # teacher should see what went wrong and fix it.
-            return self._form_error(
-                request, "人數與學分欄位必須是整數，請修正後再送出。", **kwargs,
+            CourseRecord.objects.create(
+                code=code,
+                school=school,
+                teacher=teacher_record,
+                timeslots=timeslots,
+                **values,
             )
-
-        if capacity < 0:
-            capacity = 0
-        if credits < 0:
-            credits = 3
-
-        CourseRecord.objects.update_or_create(
-            code=code,
-            defaults={
-                "name": name,
-                "english_name": request.POST.get("english_name", "").strip(),
-                "credits": credits,
-                "teacher": teacher_record,
-                "category": request.POST.get("category", "elective"),
-                "classroom": classroom,
-                "capacity": capacity,
-                "add_rule": add_rule,
-                "contact_email": request.POST.get("contact_email", "").strip(),
-                "office": request.POST.get("office", "").strip(),
-                "office_hours": request.POST.get("office_hours", "").strip(),
-                "reserved_capacity": reserved_capacity,
-                "external_capacity": external_capacity,
-                "description": request.POST.get("description", ""),
-                "timeslots": timeslots,
-                "applicable_weeks": request.POST.get("applicable_weeks", "1-18"),
-            },
-        )
+        except IntegrityError:
+            # Lost the race against a concurrent create with the same
+            # (school, code) — report it rather than 500.
+            logger.warning(
+                "Course create for %s/%s by teacher %s hit a unique conflict",
+                school, code, teacher_record.pk,
+            )
+            return self._form_error(
+                request, "此課程代碼剛剛已被建立，請重新整理後確認。", **kwargs,
+            )
 
         return HttpResponseRedirect(f"/teacher/courses/{code}/edit/?saved=1")

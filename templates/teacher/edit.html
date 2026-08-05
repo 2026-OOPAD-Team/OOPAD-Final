@@ -10,6 +10,7 @@
   .form-section:last-child { border-bottom: 0; }
   .field-label { font-size: 12px; color: var(--text-muted); font-weight: 600; letter-spacing: .03em; margin-bottom: 6px; display: block;}
   .field-help { font-size: 11px; color: var(--text-muted); margin-top: 4px;}
+  .field-error { font-size: 11px; color: var(--danger-700); margin-top: 4px;}
   .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px;}
   .save-bar { position: sticky; bottom: 0; background: var(--bg-elevated); border-top: 1px solid var(--border); padding: 12px 24px; display: flex; align-items: center; gap: 12px; z-index: 10;}
   .teacher-banner { background: linear-gradient(90deg, var(--accent-50), var(--bg-elevated)); border: 1px solid rgba(217,144,30,.3); padding: 10px 16px; border-radius: var(--radius); font-size: 12.5px;}
@@ -56,11 +57,13 @@
     {% if form_error %}
       <div class="mb-3 p-3 rounded" role="alert" style="border: 1px solid var(--danger-500); background: var(--danger-50); color: var(--danger-700); font-size: 13px;">
         {{ form_error }}
-      </div>
-    {% endif %}
-    {% if request.GET.numeric_kept %}
-      <div class="mb-3 p-3 rounded" role="alert" style="border: 1px solid rgba(217,144,30,.5); background: var(--accent-50); color: var(--accent-700); font-size: 13px;">
-        部分數值欄位的格式不正確，系統已保留原本的數值；其他欄位已照常儲存。
+        {% if form_error_items %}
+          <ul class="mt-2 space-y-1" style="list-style: disc; padding-left: 18px;">
+            {% for item in form_error_items %}
+              <li>{{ item }}</li>
+            {% endfor %}
+          </ul>
+        {% endif %}
       </div>
     {% endif %}
 
@@ -116,10 +119,12 @@
           <div>
             <label class="field-label">中文課名 *</label>
             <input class="form-input w-full" name="name" value="{{ form_values.name }}"/>
+            {% if form_field_errors.name %}<p class="field-error">{{ form_field_errors.name }}</p>{% endif %}
           </div>
           <div>
             <label class="field-label">英文課名 *</label>
             <input class="form-input w-full" name="english_name" value="{{ form_values.english_name }}"/>
+            {% if form_field_errors.english_name %}<p class="field-error">{{ form_field_errors.english_name }}</p>{% endif %}
           </div>
           <div>
             <label class="field-label">課號</label>
@@ -131,20 +136,28 @@
               {% if not is_create %}readonly{% endif %}
             />
             <p class="field-help">課號由系辦核發，無法自行修改</p>
+            {% if form_field_errors.code %}<p class="field-error">{{ form_field_errors.code }}</p>{% endif %}
           </div>
           <div>
             <label class="field-label">學分數 *</label>
             <input class="form-input w-full" type="number" name="credits" value="{{ form_values.credits }}"/>
+            {% if form_field_errors.credits %}<p class="field-error">{{ form_field_errors.credits }}</p>{% endif %}
           </div>
           <div>
+            {% comment %}
+            The options must stay in step with ``CourseRecord.category``
+            choices. A 共同科 option used to post ``common``, which no
+            model choice accepts — the row saved on SQLite and then fell
+            out of every student-facing category grouping.
+            {% endcomment %}
             <label class="field-label">課程類別 *</label>
             <select class="form-input w-full" name="category">
               <option value="required" {% if form_values.category == "required" %}selected{% endif %}>必修</option>
               <option value="elective" {% if form_values.category == "elective" or not form_values.category %}selected{% endif %}>選修</option>
               <option value="ge" {% if form_values.category == "ge" %}selected{% endif %}>通識</option>
-              <option value="common" {% if form_values.category == "common" %}selected{% endif %}>共同科</option>
             </select>
             <p class="field-help">決定課程在「我的課程」與系所總覽的分組</p>
+            {% if form_field_errors.category %}<p class="field-error">{{ form_field_errors.category }}</p>{% endif %}
           </div>
         </div>
       </div>
@@ -166,6 +179,7 @@
           <div>
             <label class="field-label">教室 *</label>
             <input class="form-input w-full" name="classroom" value="{{ form_values.classroom }}"/>
+            {% if form_field_errors.classroom %}<p class="field-error">{{ form_field_errors.classroom }}</p>{% endif %}
             <label class="field-label mt-3">已選時段摘要</label>
             <div class="space-y-1.5" id="ts-summary"></div>
 
@@ -199,6 +213,7 @@
               />
               <p class="field-help">選擇「自訂...」時會儲存這裡輸入的週次。</p>
             </div>
+            {% if form_field_errors.applicable_weeks %}<p class="field-error">{{ form_field_errors.applicable_weeks }}</p>{% endif %}
           </div>
         </div>
       </div>
@@ -210,6 +225,7 @@
           <div>
             <label class="field-label">修課上限 *</label>
             <input class="form-input w-full" type="number" name="capacity" value="{{ form_values.capacity }}"/>
+            {% if form_field_errors.capacity %}<p class="field-error">{{ form_field_errors.capacity }}</p>{% endif %}
           </div>
           <div>
             <label class="field-label">本系保留名額</label>
@@ -219,6 +235,7 @@
               name="reserved_capacity"
               value="{{ form_values.reserved_capacity }}"
             />
+            {% if form_field_errors.reserved_capacity %}<p class="field-error">{{ form_field_errors.reserved_capacity }}</p>{% endif %}
           </div>
           <div>
             <label class="field-label">外系開放</label>
@@ -228,6 +245,7 @@
               name="external_capacity"
               value="{{ form_values.external_capacity }}"
             />
+            {% if form_field_errors.external_capacity %}<p class="field-error">{{ form_field_errors.external_capacity }}</p>{% endif %}
           </div>
         </div>
         <label class="field-label mt-4">加簽規則</label>
@@ -283,14 +301,17 @@
           <div>
             <label class="field-label">教師 e-mail *</label>
             <input class="form-input w-full" name="contact_email" value="{{ form_values.contact_email }}" style="font-family: var(--font-mono)"/>
+            {% if form_field_errors.contact_email %}<p class="field-error">{{ form_field_errors.contact_email }}</p>{% endif %}
           </div>
           <div>
             <label class="field-label">辦公室</label>
             <input class="form-input w-full" name="office" value="{{ form_values.office }}"/>
+            {% if form_field_errors.office %}<p class="field-error">{{ form_field_errors.office }}</p>{% endif %}
           </div>
           <div style="grid-column: 1 / -1;">
             <label class="field-label">Office Hours</label>
             <input class="form-input w-full" name="office_hours" value="{{ form_values.office_hours }}"/>
+            {% if form_field_errors.office_hours %}<p class="field-error">{{ form_field_errors.office_hours }}</p>{% endif %}
           </div>
         </div>
       </div>
@@ -305,6 +326,7 @@
   rows="8"
   style="font-family: var(--font-mono); font-size: 12.5px; line-height: 1.6;"
 >{{ form_values.description }}</textarea>
+        {% if form_field_errors.description %}<p class="field-error">{{ form_field_errors.description }}</p>{% endif %}
       </div>
     </div>
 

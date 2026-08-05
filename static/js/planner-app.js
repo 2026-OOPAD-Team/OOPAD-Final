@@ -137,6 +137,9 @@ function ScheduleGrid({
   narrowLegible = false,
   removedIds = [],
   addedIds = [],
+  // Courses whose 退選 request is still in flight: their remove control is
+  // disabled so a second tap can't fire a duplicate drop.
+  pendingIds = [],
   onCourseClick,
   onRemove
 }) {
@@ -181,6 +184,7 @@ function ScheduleGrid({
   // cell's offsets and clamped to stay fully inside the grid.
   const selectedCourse = canRemove && selected ? courses.find((c) => c.code === selected.code) || null : null;
   const showOverlay = Boolean(selectedCourse && selected && selected.anchor);
+  const removePending = Boolean(selectedCourse && pendingIds.includes(selectedCourse.code));
   let overlayTop = 0;
   let overlayLeft = 0;
   if (showOverlay) {
@@ -225,7 +229,11 @@ function ScheduleGrid({
         });
       }
     };
+    // Destructive: onRemove is a real 退選. The owner of onRemove
+    // confirms with the user before anything is sent, so every caller
+    // of removeCell inherits that gate.
     const removeCell = () => {
+      if (pendingIds.includes(cell.c.code)) return;
       setSelected(null);
       onRemove?.(cell.c);
     };
@@ -236,9 +244,12 @@ function ScheduleGrid({
         className: `tsg-cell course-c${cell.ci}`,
         "data-state": "filled",
         onClick: activateCell,
+        // Right-click selects the block and surfaces the floating 移除
+        // button; it does NOT remove. A two-finger trackpad tap is far
+        // too easy to fire by accident for an irreversible 退選.
         onContextMenu: (e) => {
           e.preventDefault();
-          removeCell();
+          activateCell(e);
         },
         title: cell.c.annotation || void 0,
         ...interactive ? {
@@ -251,7 +262,12 @@ function ScheduleGrid({
             if (e.key === "Enter" || e.key === " ") {
               e.preventDefault();
               activateCell(e);
-            } else if (e.key === "Delete" || e.key === "Backspace") {
+            } else if (e.key === "Delete") {
+              // Delete keeps the keyboard removal path (the floating
+              // 移除 button sits after 40 cells in tab order), but the
+              // confirmation in onRemove still has to be cleared.
+              // Backspace is deliberately NOT bound: users press it
+              // reflexively to go back, and a 退選 cannot be undone.
               e.preventDefault();
               removeCell();
             }
@@ -293,6 +309,7 @@ function ScheduleGrid({
     {
       type: "button",
       "aria-label": `\u79FB\u9664 ${selectedCourse.name}`,
+      disabled: removePending,
       onClick: (e) => {
         e.stopPropagation();
         setSelected(null);
@@ -313,11 +330,12 @@ function ScheduleGrid({
         color: "#fff",
         fontSize: 12,
         fontWeight: 600,
-        cursor: "pointer",
+        cursor: removePending ? "wait" : "pointer",
+        opacity: removePending ? 0.6 : 1,
         boxShadow: "0 2px 8px rgba(0,0,0,.25)"
       }
     },
-    "\u79FB\u9664"
+    removePending ? "\u79FB\u9664\u4E2D\u2026" : "\u79FB\u9664"
   ));
 }
 function CandidateChip({
@@ -464,7 +482,7 @@ function CandidateChip({
 // Phone-only replacement for the 5-column ScheduleGrid: one card per weekday
 // listing that day's placed courses sorted by period, each with its own
 // remove button. The 5-column grid is unreadable at ~30px-wide columns.
-function DayScheduleList({ courses, onRemove }) {
+function DayScheduleList({ courses, onRemove, pendingIds = [] }) {
   const days = useMemo(() => {
     const byDay = DAY_LABELS.map(() => []);
     courses.forEach((c, i) => {
@@ -483,7 +501,9 @@ function DayScheduleList({ courses, onRemove }) {
     byDay.forEach((rows) => rows.sort((a, b) => a.start - b.start));
     return byDay;
   }, [courses]);
-  return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 8 } }, days.map((rows, di) => /* @__PURE__ */ React.createElement("div", { key: di, className: "app-card p-3" }, /* @__PURE__ */ React.createElement("p", { style: { fontSize: 12.5, fontWeight: 600, marginBottom: rows.length ? 4 : 2 } }, "\u9031" + DAY_LABELS[di]), rows.length === 0 ? /* @__PURE__ */ React.createElement("p", { style: { fontSize: 12, color: "var(--text-muted)" } }, "\u7121\u8AB2\u7A0B") : rows.map((row, ri) => /* @__PURE__ */ React.createElement(
+  return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 8 } }, days.map((rows, di) => /* @__PURE__ */ React.createElement("div", { key: di, className: "app-card p-3" }, /* @__PURE__ */ React.createElement("p", { style: { fontSize: 12.5, fontWeight: 600, marginBottom: rows.length ? 4 : 2 } }, "\u9031" + DAY_LABELS[di]), rows.length === 0 ? /* @__PURE__ */ React.createElement("p", { style: { fontSize: 12, color: "var(--text-muted)" } }, "\u7121\u8AB2\u7A0B") : rows.map((row, ri) => {
+    const pending = pendingIds.includes(row.course.code);
+    return /* @__PURE__ */ React.createElement(
     "div",
     {
       key: `${row.course.code}:${row.start}`,
@@ -509,6 +529,7 @@ function DayScheduleList({ courses, onRemove }) {
       {
         type: "button",
         "aria-label": `\u79FB\u9664 ${row.course.name}`,
+        disabled: pending,
         onClick: () => onRemove(row.course),
         style: {
           flexShrink: 0,
@@ -521,12 +542,14 @@ function DayScheduleList({ courses, onRemove }) {
           color: "var(--danger-600)",
           fontSize: 12,
           fontWeight: 600,
-          cursor: "pointer"
+          opacity: pending ? 0.5 : 1,
+          cursor: pending ? "wait" : "pointer"
         }
       },
-      "\u79FB\u9664"
+      pending ? "\u79FB\u9664\u4E2D\u2026" : "\u79FB\u9664"
     )
-  )))));
+  );
+  }))));
 }
 // Monotonically increasing ticket for candidate-remove requests. Two quick
 // removals can resolve out of order on the network; without the ticket the
@@ -644,6 +667,11 @@ function PlannerApp() {
   // Candidate-pool removal per-chip state, keyed by `${bucketId}:${code}`.
   // Values: 'saving' | 'error:<message>'.
   const [removeStates, setRemoveStates] = useState({});
+  // 從課表移除 (退選) per-course state, keyed by course code. Values:
+  // 'saving' | 'error:<message>'. Removal is a real server transition, so
+  // the grid disables the control while it is in flight and surfaces a
+  // failure instead of pretending the course is gone.
+  const [dropStates, setDropStates] = useState({});
   const [createState, setCreateState] = useState("");
   const [renameStates, setRenameStates] = useState({});
   const [deleteStates, setDeleteStates] = useState({});
@@ -663,6 +691,13 @@ function PlannerApp() {
       if (ok && data.ok) {
         setEnrollStates((s) => ({ ...s, [course.code]: "" }));
         setAddedCodes((codes) => codes.includes(course.code) ? codes : [...codes, course.code]);
+        // The server takes the course out of the candidate pool on a
+        // successful 選課 and echoes the fresh pool back, so the chip
+        // disappears for real (not just from the render) and the group's
+        // 選 1 / N count follows without a reload.
+        if (data.groups || data.buckets) {
+          setPoolGroups((prev) => _mergePoolGroups(data.groups, data.buckets, prev));
+        }
       } else {
         setEnrollStates((s) => ({
           ...s,
@@ -820,13 +855,72 @@ function PlannerApp() {
       )
     );
   }
+  // 移除 on the schedule is a real 退選: POST planner:drop, which flips this
+  // term's enrollment row to DROPPED. The old handler only filtered client
+  // state, so the course came back on the next load and kept counting in
+  // my-schedules, the credit total, the conflict checks and the graduation
+  // math. The new schedule comes from the response — never an optimistic
+  // filter — and a failure stays visible next to the grid.
   function removeFromAdded(c) {
-    setAddedCodes((codes) => codes.filter((x) => x !== c.code));
+    if (!payload.drop_url || dropStates[c.code] === "saving") return;
+    // Single confirmation gate for every removal affordance: the floating
+    // 移除 button, the phone day-list button and the Delete key all land
+    // here. The drop is irreversible in practice — the freed seat can be
+    // taken immediately and re-enrolling then returns 409 名額已滿 — so the
+    // prompt names the course to separate a misclick from an intention.
+    // window.confirm is the idiom already used for the graduation
+    // identity-removal forms.
+    const confirmed = window.confirm(
+      `\u78BA\u5B9A\u8981\u9000\u9078\u300C${c.name}\u300D\uFF08${c.code}\uFF09\uFF1F\n` + "\u6B64\u64CD\u4F5C\u6703\u7ACB\u5373\u91CB\u51FA\u540D\u984D\uFF0C\u82E5\u540D\u984D\u88AB\u4ED6\u4EBA\u88DC\u8D70\u5C31\u7121\u6CD5\u52A0\u56DE\u3002"
+    );
+    if (!confirmed) return;
+    setDropStates((s) => ({ ...s, [c.code]: "saving" }));
+    fetch(payload.drop_url, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": _getCookie("csrftoken") || ""
+      },
+      body: JSON.stringify({ course_code: c.code })
+    }).then((r) => r.json().then((data) => ({ ok: r.ok, data }))).then(({ ok, data }) => {
+      if (ok && data.ok) {
+        setDropStates((s) => {
+          const next = { ...s };
+          delete next[c.code];
+          return next;
+        });
+        setAddedCodes(data.enrolled_codes || []);
+      } else {
+        setDropStates((s) => ({
+          ...s,
+          [c.code]: "error:" + (data.error || "\u9000\u9078\u5931\u6557\uFF0C\u8ACB\u91CD\u8A66")
+        }));
+      }
+    }).catch(() => {
+      setDropStates((s) => ({
+        ...s,
+        [c.code]: "error:\u9023\u7DDA\u5931\u6557\uFF0C\u8ACB\u518D\u8A66\u4E00\u6B21"
+      }));
+    });
   }
+  const droppingCodes = useMemo(
+    () => Object.keys(dropStates).filter((code) => dropStates[code] === "saving"),
+    [dropStates]
+  );
+  const dropErrors = useMemo(
+    () => Object.entries(dropStates).filter(([, state]) => state.startsWith("error:")).map(([code, state]) => ({ code, message: state.slice(6) })),
+    [dropStates]
+  );
+  // Enrolled codes are dropped from the combination SOURCE, not just from
+  // the chip render: a candidate already on the schedule conflicts with its
+  // own enrolled copy, which rejected every combination and emptied the
+  // whole 可行方案組合 section. The server keeps the two sets disjoint on
+  // enroll; this filter makes a stale pool unable to resurrect the bug.
   const combos = useMemo(() => {
     if (poolGroups.length === 0) return [];
     const variations = poolGroups.map(
-      (g) => (g.candidates || []).map((code) => lookup[code]).filter(Boolean)
+      (g) => (g.candidates || []).filter((code) => !addedCodes.includes(code)).map((code) => lookup[code]).filter(Boolean)
     );
     let combos2 = [[]];
     variations.forEach((opts) => {
@@ -845,7 +939,7 @@ function PlannerApp() {
     return valid.slice(0, 6);
   }, [poolGroups, addedCodes, lookup, added]);
   const totalCredits = added.reduce((s, c) => s + (c.credits || 0), 0);
-  return /* @__PURE__ */ React.createElement("div", { style: { minHeight: "100%", background: "var(--bg)" } }, /* @__PURE__ */ React.createElement("div", { style: { maxWidth: 1280, margin: "0 auto", padding: isNarrow ? "16px" : "24px" } }, /* @__PURE__ */ React.createElement("div", { className: "flex items-baseline justify-between mb-1" }, /* @__PURE__ */ React.createElement("h1", { className: "text-[24px] font-bold tracking-tight" }, "\u8AB2\u8868\u7DE8\u8F2F"), payload.student?.name && /* @__PURE__ */ React.createElement("span", { className: "text-xs", style: { color: "var(--text-muted)" } }, payload.student.name)), /* @__PURE__ */ React.createElement("p", { className: "text-sm mb-5", style: { color: "var(--text-muted)" } }, "\u5DE6\u5074\u662F\u5DF2\u52A0\u5165\u7684\u8AB2\u7A0B\uFF0C\u53F3\u5074\u662F\u5019\u9078\u6C60\u3002\u6BCF\u500B\u6642\u6BB5\u6311\u4E00\u9580\u5019\u9078\uFF0C\u81EA\u52D5\u6392\u5217\u7D44\u5408\u4E0D\u885D\u5802\u65B9\u6848\u3002"), !payload.available && /* @__PURE__ */ React.createElement("div", { className: "app-card p-5 text-[13.5px]", style: { color: "var(--text-muted)" } }, "\u5C1A\u672A\u767B\u5165\u5B78\u751F\u5E33\u865F \u2014 \u8ACB\u5F9E ", /* @__PURE__ */ React.createElement("a", { className: "underline", href: "/login/", style: { color: "var(--primary-700)" } }, "\u767B\u5165\u9801"), "\u767B\u5165\u5F8C\u518D\u56DE\u5230\u9019\u500B\u9801\u9762\u3002"), payload.available && /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gap: 20, gridTemplateColumns: isNarrow ? "1fr" : "1.2fr 1fr" } }, /* @__PURE__ */ React.createElement("div", { className: "space-y-3" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("p", { className: "text-sm font-semibold" }, "\u6211\u7684\u8AB2\u8868"), /* @__PURE__ */ React.createElement("p", { className: "text-xs", style: { color: "var(--text-muted)" } }, "\u5DF2\u52A0\u5165 ", added.length, " \u9580 \xB7 ", totalCredits, " \u5B78\u5206"))), isNarrow ? /* @__PURE__ */ React.createElement(DayScheduleList, { courses: added, onRemove: removeFromAdded }) : /* @__PURE__ */ React.createElement(ScheduleGrid, { courses: added, onRemove: removeFromAdded }), /* @__PURE__ */ React.createElement("p", { className: "text-[11px]", style: { color: "var(--text-soft)" } }, isNarrow ? "\u6309\u5404\u5217\u53F3\u5074\u7684\u300C\u79FB\u9664\u300D\u5373\u53EF\u5F9E\u8AB2\u8868\u79FB\u9664\u8AB2\u7A0B" : IS_COARSE_POINTER ? "\u9EDE\u9078\u8AB2\u7A0B\u5F8C\u6309\u300C\u79FB\u9664\u300D\u5373\u53EF\u5F9E\u8AB2\u8868\u79FB\u9664" : "\u53F3\u9375\uFF08\u6216\u9078\u53D6\u5F8C\u6309 Delete\uFF09\u53EF\u79FB\u9664\u8AB2\u7A0B\u65B9\u584A")), /* @__PURE__ */ React.createElement(
+  return /* @__PURE__ */ React.createElement("div", { style: { minHeight: "100%", background: "var(--bg)" } }, /* @__PURE__ */ React.createElement("div", { style: { maxWidth: 1280, margin: "0 auto", padding: isNarrow ? "16px" : "24px" } }, /* @__PURE__ */ React.createElement("div", { className: "flex items-baseline justify-between mb-1" }, /* @__PURE__ */ React.createElement("h1", { className: "text-[24px] font-bold tracking-tight" }, "\u8AB2\u8868\u7DE8\u8F2F"), payload.student?.name && /* @__PURE__ */ React.createElement("span", { className: "text-xs", style: { color: "var(--text-muted)" } }, payload.student.name)), /* @__PURE__ */ React.createElement("p", { className: "text-sm mb-5", style: { color: "var(--text-muted)" } }, "\u5DE6\u5074\u662F\u5DF2\u52A0\u5165\u7684\u8AB2\u7A0B\uFF0C\u53F3\u5074\u662F\u5019\u9078\u6C60\u3002\u6BCF\u500B\u6642\u6BB5\u6311\u4E00\u9580\u5019\u9078\uFF0C\u81EA\u52D5\u6392\u5217\u7D44\u5408\u4E0D\u885D\u5802\u65B9\u6848\u3002"), !payload.available && /* @__PURE__ */ React.createElement("div", { className: "app-card p-5 text-[13.5px]", style: { color: "var(--text-muted)" } }, "\u5C1A\u672A\u767B\u5165\u5B78\u751F\u5E33\u865F \u2014 \u8ACB\u5F9E ", /* @__PURE__ */ React.createElement("a", { className: "underline", href: "/login/", style: { color: "var(--primary-700)" } }, "\u767B\u5165\u9801"), "\u767B\u5165\u5F8C\u518D\u56DE\u5230\u9019\u500B\u9801\u9762\u3002"), payload.available && /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gap: 20, gridTemplateColumns: isNarrow ? "1fr" : "1.2fr 1fr" } }, /* @__PURE__ */ React.createElement("div", { className: "space-y-3" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("p", { className: "text-sm font-semibold" }, "\u6211\u7684\u8AB2\u8868"), /* @__PURE__ */ React.createElement("p", { className: "text-xs", style: { color: "var(--text-muted)" } }, "\u5DF2\u52A0\u5165 ", added.length, " \u9580 \xB7 ", totalCredits, " \u5B78\u5206"))), isNarrow ? /* @__PURE__ */ React.createElement(DayScheduleList, { courses: added, onRemove: removeFromAdded, pendingIds: droppingCodes }) : /* @__PURE__ */ React.createElement(ScheduleGrid, { courses: added, onRemove: removeFromAdded, pendingIds: droppingCodes }), /* @__PURE__ */ React.createElement("p", { className: "text-[11px]", style: { color: "var(--text-soft)" } }, isNarrow ? "\u6309\u5404\u5217\u53F3\u5074\u7684\u300C\u79FB\u9664\u300D\u53EF\u9000\u9078\u8A72\u8AB2\u7A0B\uFF0C\u9001\u51FA\u524D\u6703\u518D\u78BA\u8A8D\u4E00\u6B21" : IS_COARSE_POINTER ? "\u9EDE\u9078\u8AB2\u7A0B\u5F8C\u6309\u300C\u79FB\u9664\u300D\u53EF\u9000\u9078\u8A72\u8AB2\u7A0B\uFF0C\u9001\u51FA\u524D\u6703\u518D\u78BA\u8A8D\u4E00\u6B21" : "\u9EDE\u9078\u6216\u53F3\u9375\u8AB2\u7A0B\u65B9\u584A\u5F8C\u6309\u300C\u79FB\u9664\u300D\u53EF\u9000\u9078\uFF08\u9078\u53D6\u5F8C\u6309 Delete \u4EA6\u53EF\uFF09\uFF0C\u9001\u51FA\u524D\u6703\u518D\u78BA\u8A8D\u4E00\u6B21"), dropErrors.map((e) => /* @__PURE__ */ React.createElement("p", { key: e.code, className: "text-[11px]", style: { color: "var(--danger-600)" } }, e.code, "\uFF1A", e.message))), /* @__PURE__ */ React.createElement(
       "div",
       { className: "space-y-3" },
       /* @__PURE__ */ React.createElement(
@@ -868,7 +962,11 @@ function PlannerApp() {
       createState.startsWith("error:") && /* @__PURE__ */ React.createElement("p", { className: "text-[11px]", style: { color: "var(--danger-600)" } }, createState.slice(6)),
       payload.candidate_pool_full && /* @__PURE__ */ React.createElement("p", { className: "text-[11px]", style: { color: "var(--danger-600)" } }, "\u5019\u9078\u6C60\u5DF2\u9054\u4E0A\u9650\uFF0C\u90E8\u5206\u5EFA\u8B70\u672A\u52A0\u5165"),
       poolGroups.length === 0 ? /* @__PURE__ */ React.createElement("div", { className: "app-card p-4 text-[12.5px]", style: { color: "var(--text-muted)" } }, "\u5019\u9078\u6C60\u662F\u7A7A\u7684 \u2014 \u7528\u4E0A\u65B9\u6392\u8AB2\u5DE5\u5177\u7684 \u300C", /* @__PURE__ */ React.createElement("a", { className: "underline", href: "/planner/batch-add/", style: { color: "var(--primary-700)" } }, "\u6279\u6B21\u52A0\u5165"), "\u300D\u6311\u8AB2\u52A0\u5165\uFF0C \u6216\u5230\u300C", /* @__PURE__ */ React.createElement("a", { className: "underline", href: "/planner/empty-slots/", style: { color: "var(--primary-700)" } }, "\u7A7A\u5802\u63A8\u85A6"), "\u300D\u770B\u54EA\u4E9B\u8AB2\u585E\u5F97\u9032\u4F60\u7684\u7A7A\u5802\u3002") : /* @__PURE__ */ React.createElement("div", { className: "space-y-3" }, poolGroups.map((g) => {
-        const candidates = g.candidates || [];
+        // A candidate already on the schedule (e.g. just direct-enrolled) is
+        // no longer a candidate — it lives on the left grid now. The server
+        // drops it from the pool on enrollment; this guard keeps a stale pool
+        // from showing it, and the 選 1 / N count follows what is rendered.
+        const visible = (g.candidates || []).filter((cid) => !addedCodes.includes(cid));
         const moveTargets = poolGroups.filter((x) => x.isGroup && x.id !== g.id).map((x) => ({ id: x.id, label: x.label }));
         return /* @__PURE__ */ React.createElement(
           "div",
@@ -877,11 +975,11 @@ function PlannerApp() {
             "div",
             { className: "flex items-center justify-between gap-2 mb-2" },
             /* @__PURE__ */ React.createElement(GroupHeader, { group: g, state: renameStates[g.id] || "", onRename: renameGroup }),
-            /* @__PURE__ */ React.createElement("span", { className: "text-[11px]", style: { color: "var(--text-soft)", flexShrink: 0 } }, "\u9078 1 / ", candidates.length)
+            /* @__PURE__ */ React.createElement("span", { className: "text-[11px]", style: { color: "var(--text-soft)", flexShrink: 0 } }, "\u9078 1 / ", visible.length)
           ),
-          candidates.length === 0 ? /* @__PURE__ */ React.createElement("p", { style: { fontSize: 11.5, color: "var(--text-muted)" } }, "\u7A7A\u7D44\uFF0C\u7528\u5176\u4ED6\u8AB2\u5361\u7684\u300C\u79FB\u5230\u300D\u628A\u8AB2\u79FB\u9032\u4F86") : /* @__PURE__ */ React.createElement("div", { className: "space-y-2" }, candidates.map((cid) => {
+          visible.length === 0 ? /* @__PURE__ */ React.createElement("p", { style: { fontSize: 11.5, color: "var(--text-muted)" } }, "\u7A7A\u7D44\uFF0C\u7528\u5176\u4ED6\u8AB2\u5361\u7684\u300C\u79FB\u5230\u300D\u628A\u8AB2\u79FB\u9032\u4F86") : /* @__PURE__ */ React.createElement("div", { className: "space-y-2" }, visible.map((cid) => {
             const c = lookup[cid];
-            if (!c || addedCodes.includes(cid)) return null;
+            if (!c) return null;
             const conflict = added.some((a) => _isConflict(a, c));
             const status = g.picked === cid ? "selected" : conflict ? "conflict" : "default";
             return /* @__PURE__ */ React.createElement(CandidateChip, {
@@ -898,7 +996,7 @@ function PlannerApp() {
               moveState: moveStates[cid] || ""
             });
           })),
-          g.isGroup && candidates.length > 1 && /* @__PURE__ */ React.createElement(
+          g.isGroup && visible.length > 1 && /* @__PURE__ */ React.createElement(
             "div",
             { style: { marginTop: 8 } },
             /* @__PURE__ */ React.createElement(
