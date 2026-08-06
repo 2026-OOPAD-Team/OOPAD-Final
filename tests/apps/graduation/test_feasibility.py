@@ -1,6 +1,7 @@
 import pytest
 from django.contrib.auth.models import User
 
+from apps.core import semester as current_semester
 from apps.core.models import (
     CourseOffering,
     CourseRecord,
@@ -27,21 +28,43 @@ from apps.graduation.views import (
 pytestmark = pytest.mark.django_db
 
 
+def _term(offset: int) -> str:
+    """The regular term ``offset`` half-years after the configured one.
+
+    Every expectation below used to be a literal derived from a 114-2
+    configuration, so the whole file turned red the morning the term
+    rolled to 115-1 even though the code was right. The tabs are defined
+    relative to 本學期, so the tests say so too.
+    """
+    index = current_semester.YEAR * 2 + (current_semester.TERM - 1) + offset
+    return f"{index // 2}-{index % 2 + 1}"
+
+
+def _tab_semesters(grade: int) -> list[str]:
+    return [tab["semester"] for tab in _compute_feasibility_tabs(grade)]
+
+
 # ---------------------------------------------------------------------------
-# Tester feedback: a "115-3 第三學期" summer suggestion that is not one of
-# the four selectable target tabs read as a numeric error. The suggestion
-# must snap up to the next OFFERED (term 1/2) tab.
+# Tester feedback: a "第三學期" summer suggestion that is not one of the
+# four selectable target tabs read as a numeric error. The suggestion must
+# snap up to the next OFFERED (term 1/2) tab.
 # ---------------------------------------------------------------------------
 
 
 def test_snap_rounds_summer_term_to_next_offered_tab() -> None:
-    # 大二下 student (grade 2): tabs are 115-2 / 116-1 / 116-2 / 117-1.
-    # A raw summer 115-3 must snap up to the first offered tab >= it = 116-1.
-    assert _snap_to_offered_target("115-3", grade=2) == "116-1"
+    # 大二下 student (grade 2): the first tab is at least a year out, so a
+    # raw summer term just before it must snap up to that tab.
+    tabs = _tab_semesters(grade=2)
+    first_year, _ = current_semester.parse_code(tabs[0])
+    raw_summer = f"{first_year - 1}-3"
+
+    assert _snap_to_offered_target(raw_summer, grade=2) == tabs[0]
 
 
 def test_snap_keeps_an_already_offered_semester() -> None:
-    assert _snap_to_offered_target("116-1", grade=2) == "116-1"
+    tabs = _tab_semesters(grade=2)
+
+    assert _snap_to_offered_target(tabs[1], grade=2) == tabs[1]
 
 
 def test_snap_never_returns_a_term_3() -> None:
@@ -55,10 +78,9 @@ def test_snap_none_passthrough() -> None:
 
 
 def test_semesters_until_counts_regular_terms() -> None:
-    # CURRENT_SEMESTER is 114-2.
-    assert _semesters_until("114-2") == 0
-    assert _semesters_until("115-2") == 2
-    assert _semesters_until("116-1") == 3
+    assert _semesters_until(_term(0)) == 0
+    assert _semesters_until(_term(2)) == 2
+    assert _semesters_until(_term(3)) == 3
 
 
 def _setup_feasibility_case() -> None:
@@ -192,7 +214,10 @@ def test_feasibility_page_renders_backend_data(client) -> None:
 
     content = response.content.decode()
     assert response.status_code == 200
-    assert "113-1 畢業不可行" in content
+    # P22: this fixture student holds ONLY a 學程, which no longer sets a
+    # 畢業總學分門檻, so the verdict is an honest 尚無法判定 instead of the
+    # 不可行 the 6-credit 學程 total used to produce.
+    assert "113-1 畢業可行性尚無法判定" in content
     assert "人工智慧" in content
     assert "尚未排入目標畢業前的修課計畫" in content
 
@@ -297,26 +322,32 @@ def test_compute_feasibility_tabs(grade, current_semester, expected) -> None:
 
 
 def test_default_target_semester_skips_past_terms() -> None:
-    # Sophomore: first tab (大三下 = 115-2) is in the future — pick it.
-    assert _default_target_semester(grade=2) == "115-2"
-    # Senior in 114-2: 大三下 (113-2) and 大四上 (114-1) are past;
-    # default lands on 大四下 = 114-2 (current).
-    assert _default_target_semester(grade=4) == "114-2"
+    # Sophomore: every tab (大三下 onwards) is still in the future — the
+    # default is the first of them.
+    assert _default_target_semester(grade=2) == _tab_semesters(grade=2)[0]
+    # Senior: the tabs before 本學期 have already happened, so whichever
+    # tab IS the current term is the first non-past one.
+    assert _default_target_semester(grade=4) == current_semester.CODE
 
 
 def test_build_target_options_marks_active() -> None:
-    options = _build_target_options(target_semester="116-1", grade=2)
+    # Index 1 of the tab set is 大四上 for every configured term.
+    target = _tab_semesters(grade=2)[1]
+
+    options = _build_target_options(target_semester=target, grade=2)
+
     actives = [opt for opt in options if opt["active"]]
     assert len(actives) == 1
-    assert actives[0]["semester"] == "116-1"
+    assert actives[0]["semester"] == target
     assert "大四上" in actives[0]["label"]
 
 
 def test_feasibility_view_uses_grade_driven_default_target(rf) -> None:
     _setup_feasibility_case()
     # No ?target= query string — default should derive from student grade.
-    # The fixture creates a grade=3 student; with CURRENT_SEMESTER=(114,2)
-    # the first non-past tab is 大三下 = 114-2.
+    # The fixture creates a grade=3 student, so 大三下 is 本學年 term 2 and
+    # is never past; the remaining tabs run into the following two years.
+    year = current_semester.YEAR
     request = rf.get("/graduation/feasibility/")
     request.is_mobile = False
     view = FeasibilityView()
@@ -324,16 +355,15 @@ def test_feasibility_view_uses_grade_driven_default_target(rf) -> None:
 
     context = view.get_context_data()
 
-    assert context["target_semester"] == "114-2"
+    assert context["target_semester"] == f"{year}-2"
     labels = [opt["label"] for opt in context["target_options"]]
-    # Tabs must be derived from grade=3 + (114,2): 114-2 / 115-1 / 115-2 / 116-1.
-    assert any("大三下 (114-2)" in label for label in labels)
-    assert any("大四上 (115-1)" in label for label in labels)
-    assert any("大四下 (115-2)" in label for label in labels)
-    assert any("延畢一學期 (116-1)" in label for label in labels)
-    # No stale label from the old hardcoded (112-2, 113-1, 113-2, 114-1).
-    assert not any("112-2" in label for label in labels)
-    assert not any("113-2" in label for label in labels)
+    assert any(f"大三下 ({year}-2)" in label for label in labels)
+    assert any(f"大四上 ({year + 1}-1)" in label for label in labels)
+    assert any(f"大四下 ({year + 1}-2)" in label for label in labels)
+    assert any(f"延畢一學期 ({year + 2}-1)" in label for label in labels)
+    # The tabs are computed from the live term, never from a hardcoded
+    # academic year left behind by an earlier one.
+    assert not any(str(year - 1) in label for label in labels)
 
 
 def test_feasibility_view_anonymous_uses_senior_default_tabs(rf, settings) -> None:
@@ -347,7 +377,9 @@ def test_feasibility_view_anonymous_uses_senior_default_tabs(rf, settings) -> No
 
     context = view.get_context_data()
 
-    # Anonymous fallback: grade=4 senior in 114-2 → tabs span 113-2..115-1.
+    # Anonymous fallback: a grade=4 senior, so the tab span starts one
+    # academic year back (大三下) and ends one year forward (延畢一學期).
+    year = current_semester.YEAR
     labels = [opt["label"] for opt in context["target_options"]]
-    assert any("大三下 (113-2)" in label for label in labels)
-    assert any("延畢一學期 (115-1)" in label for label in labels)
+    assert any(f"大三下 ({year - 1}-2)" in label for label in labels)
+    assert any(f"延畢一學期 ({year + 1}-1)" in label for label in labels)

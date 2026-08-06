@@ -7,10 +7,7 @@ from django.http import HttpResponse, HttpResponseRedirect
 from django.urls import reverse
 
 from apps.core import semester as current_semester
-from apps.core.models import (
-    StudentCourseEnrollmentRecord,
-    StudentRecord,
-)
+from apps.core.models import StudentRecord
 from apps.core.views import MobileAwareView
 from apps.personalization.services import (
     build_console_adapter,
@@ -18,6 +15,7 @@ from apps.personalization.services import (
     current_theme,
     set_theme,
 )
+from apps.planner.services import active_course_codes, active_enrollments
 from domain.personalization.theme import default_store
 from domain.planner.timetable_version import TimetableVersion
 
@@ -37,24 +35,21 @@ def _resolve_student(request) -> StudentRecord | None:
 
 
 def _student_version(student: StudentRecord | None) -> TimetableVersion | None:
-    """Wrap the student's PLANNED + ENROLLED courses as a TimetableVersion."""
+    """Wrap the student's current-term schedule as a TimetableVersion.
+
+    Sourced from ``apps.planner.services.active_course_codes`` — the same
+    definition the planner grid and the home page read. The export anchors
+    every event on THIS term's week-1 Monday
+    (``CalendarSyncView.CURRENT_SEMESTER_START``), so a row from a term
+    that already ended must never reach it: the previous unscoped query
+    replayed two-year-old courses into the student's live calendar as
+    18 weekly events each.
+    """
     if student is None:
         return None
-    codes = list(
-        StudentCourseEnrollmentRecord.objects
-        .filter(
-            student=student,
-            status__in=(
-                StudentCourseEnrollmentRecord.Status.PLANNED,
-                StudentCourseEnrollmentRecord.Status.ENROLLED,
-            ),
-        )
-        .order_by("course__code")
-        .values_list("course__code", flat=True)
-    )
     return TimetableVersion(
         version_id=f"{student.student_id}-current",
-        course_codes=tuple(codes),
+        course_codes=tuple(active_course_codes(student)),
     )
 
 
@@ -70,12 +65,16 @@ def _course_rows(
     ``code__in`` catalog lookup could surface a same-code course from
     another school. Codes without a match fall back to ``name=None``
     so the template renders the bare code instead of crashing.
+
+    Scoped to the same current-term rows the codes came from, so a
+    re-taken course shows the name of the section being taken now rather
+    than whichever historical row the join happened to hit first.
     """
     if version is None or student is None:
         return []
     names = dict(
-        StudentCourseEnrollmentRecord.objects
-        .filter(student=student, course__code__in=version.course_codes)
+        active_enrollments(student)
+        .filter(course__code__in=version.course_codes)
         .values_list("course__code", "course__name")
     )
     return [

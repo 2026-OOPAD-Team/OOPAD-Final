@@ -21,11 +21,26 @@
     </div>
 
     {% if nl_provider == 'llm' or nl_provider == 'hybrid' %}
-      <label class="mt-3 inline-flex items-center gap-2 text-sm text-gray-600 cursor-pointer select-none">
-        <input type="checkbox" name="force_llm" value="1" {% if nl_force_llm %}checked{% endif %}
-               class="w-4 h-4 rounded border-gray-300">
-        強制使用 Claude 模型解析（跳過規則引擎；仍受每小時呼叫上限管制）
-      </label>
+      {% comment %}
+      強制模型解析 skips the cost-saving rule gate, so every use spends
+      one model call from the shared budget. Signed-in visitors only —
+      see NLSearchView._force_llm_requested.
+      {% endcomment %}
+      {% if nl_force_llm_available %}
+        <label class="mt-3 inline-flex items-center gap-2 text-sm text-gray-600 cursor-pointer select-none">
+          <input type="checkbox" name="force_llm" value="1" {% if nl_force_llm %}checked{% endif %}
+                 class="w-4 h-4 rounded border-gray-300">
+          強制使用 Claude 模型解析（跳過規則引擎；仍受每小時呼叫上限管制）
+        </label>
+      {% elif nl_force_llm_denied %}
+        <p class="mt-3 text-sm text-amber-700">
+          已忽略「強制使用 Claude 模型解析」：此選項僅開放登入後使用，本次查詢改由規則引擎解析。
+        </p>
+      {% else %}
+        <p class="mt-3 text-sm text-gray-500">
+          「強制使用 Claude 模型解析」僅開放登入後使用。
+        </p>
+      {% endif %}
     {% endif %}
 
     {% if nl_llm_active %}

@@ -17,6 +17,7 @@ from django.http import (
     JsonResponse,
 )
 from django.urls import reverse
+from django.utils.dateparse import parse_datetime
 from django.utils.http import urlencode
 from django.views import View
 
@@ -27,7 +28,12 @@ from django.views import View
 from apps.core import semester as current_semester
 from apps.core.json_utils import safe_json_for_script
 from apps.core.models import CourseRecord, StudentRecord
-from apps.core.services import course_record_to_domain
+from apps.core.services import course_record_to_domain, course_records_to_domain
+from apps.core.term_schedule import (
+    current_term_index,
+    effective_classroom,
+    effective_timeslots,
+)
 from apps.core.views import MobileAwareView
 from apps.core.views import (
     resolve_authenticated_student as _resolve_student_record,
@@ -117,13 +123,15 @@ def _catalog_react_shape() -> list[dict]:
     2-3 MB. Kept available for places that genuinely need the global
     catalog (the EditView active-course resolver still uses it).
     """
+    records = list(CourseRecord.objects.select_related("teacher").all())
+    index = current_term_index(records)
     return [
         {
-            **_course_react_shape(course_record_to_domain(r)),
+            **_course_react_shape(course_record_to_domain(r, index=index)),
             # Hover info for chips/cells; the display name is clean.
             "annotation": r.name_annotation,
         }
-        for r in CourseRecord.objects.select_related("teacher").all()
+        for r in records
     ]
 
 
@@ -139,37 +147,33 @@ def _catalog_react_shape_for_codes(codes) -> list[dict]:
     code_set = {c for c in codes if c}
     if not code_set:
         return []
+    records = list(
+        CourseRecord.objects.select_related("teacher").filter(code__in=code_set),
+    )
+    index = current_term_index(records)
     return [
         {
-            **_course_react_shape(course_record_to_domain(r)),
+            **_course_react_shape(course_record_to_domain(r, index=index)),
             "annotation": r.name_annotation,
         }
-        for r in CourseRecord.objects.select_related("teacher").filter(
-            code__in=code_set,
-        )
+        for r in records
     ]
 
 
 def _student_enrolled_codes(student_record: StudentRecord | None) -> list[str]:
     """Course codes the student has PLANNED or ENROLLED in the active term.
 
+    The ``semester`` clause is load-bearing, not decoration: without it the
+    docstring was a lie and a PLANNED row left over from a term that ended
+    months ago still rendered on the planner grid and counted toward the
+    credit total, while ``DropView`` (always current-term scoped) refused
+    to remove it — a 移除 button that could only fail.
+
     Empty for anonymous demo sessions or unsaved StudentRecord stubs.
     """
-    from apps.core.models import StudentCourseEnrollmentRecord
+    from apps.planner.services import active_course_codes
 
-    if student_record is None or not student_record.pk:
-        return []
-    return list(
-        StudentCourseEnrollmentRecord.objects.filter(
-            student=student_record,
-            status__in=(
-                StudentCourseEnrollmentRecord.Status.PLANNED,
-                StudentCourseEnrollmentRecord.Status.ENROLLED,
-            ),
-        )
-        .order_by("course__code")
-        .values_list("course__code", flat=True)
-    )
+    return active_course_codes(student_record)
 
 
 # ---------------------------------------------------------------------------
@@ -315,10 +319,12 @@ class PlannerView(MobileAwareView):
         # materializing the full 13K-row catalog.
         slot_request_codes = [entry["code"] for entry in merged_entries]
         slot_course_lookup = {
-            r.code: course_record_to_domain(r)
-            for r in CourseRecord.objects
-            .select_related("teacher")
-            .filter(code__in=slot_request_codes)
+            course.code: course
+            for course in course_records_to_domain(
+                CourseRecord.objects
+                .select_related("teacher")
+                .filter(code__in=slot_request_codes),
+            )
         } if slot_request_codes else {}
         valid_codes: set[str] = set()
         for entry in merged_entries:
@@ -986,14 +992,42 @@ def _resolve_saved_plan(student_record: StudentRecord) -> dict[str, list[str]]:
     record = (
         FuturePlanRecord.objects.filter(student=student_record).first()
     )
-    if record is None or not isinstance(record.plan, dict):
+    if record is None:
+        return {}
+    return _normalized_plan(record.plan)
+
+
+def _normalized_plan(raw: object) -> dict[str, list[str]]:
+    """Coerce a stored ``FuturePlanRecord.plan`` into ``{idx: [codes]}``."""
+    if not isinstance(raw, dict):
         return {}
     cleaned: dict[str, list[str]] = {}
-    for key, codes in record.plan.items():
+    for key, codes in raw.items():
         if not isinstance(codes, list):
             continue
         cleaned[str(key)] = [str(c) for c in codes if c]
     return cleaned
+
+
+def _saved_plan_version(student_record: StudentRecord) -> str | None:
+    """Return the optimistic-concurrency token of the student's plan.
+
+    The token is the stored row's ``updated_at`` in ISO form, or ``None``
+    when nothing has been saved yet. Every page load ships it and every
+    save has to echo it back, which is how ``FuturePlanSaveView`` tells a
+    tab that read the current plan apart from one still holding a
+    snapshot taken before somebody else's save (P4 data loss).
+    """
+    from apps.planner.models import FuturePlanRecord
+
+    if not student_record.pk:
+        return None
+    updated_at = (
+        FuturePlanRecord.objects.filter(student=student_record)
+        .values_list("updated_at", flat=True)
+        .first()
+    )
+    return updated_at.isoformat() if updated_at is not None else None
 
 
 class FuturePlannerView(MobileAwareView):
@@ -1296,6 +1330,10 @@ class FuturePlannerView(MobileAwareView):
             "predictions": predictions,
             "current_plan": current_plan,
             "editable_keys": editable_keys,
+            # Baseline the client has to quote on every save so a tab
+            # that has been sitting open since before someone else's
+            # save cannot overwrite it (see ``_saved_plan_version``).
+            "plan_version": _saved_plan_version(student_record),
             "save_url": reverse("planner:future-save"),
             "search_url": reverse("planner:future-search"),
             "candidate_batch_add_url": reverse(
@@ -1365,6 +1403,63 @@ def _validate_plan_payload(
     return cleaned, None
 
 
+def _plan_version_matches(submitted: object, stored: str | None) -> bool:
+    """Is the caller's baseline token still the stored row's token?
+
+    ``submitted`` comes straight off the JSON body, so it can be missing
+    or any type at all; anything that is not the stored timestamp counts
+    as a stale baseline. ``stored`` is ``None`` when no row exists yet,
+    which only a caller that also read "nothing saved" can match.
+    Timestamps are compared as datetimes so an equivalent-but-differently
+    spelled ISO string (``Z`` vs ``+00:00``) is not mistaken for a
+    conflict.
+    """
+    if stored is None:
+        return submitted is None or submitted == ""
+    if not isinstance(submitted, str) or not submitted:
+        return False
+    if submitted == stored:
+        return True
+    submitted_dt = parse_datetime(submitted)
+    stored_dt = parse_datetime(stored)
+    return (
+        submitted_dt is not None
+        and stored_dt is not None
+        and submitted_dt == stored_dt
+    )
+
+
+def _plan_detail(plan: dict[str, list[str]]) -> dict[str, list[dict]]:
+    """Expand ``{idx: [code]}`` into the chip dicts the front-end renders.
+
+    Deliberately the same shape ``FuturePlannerView`` puts into
+    ``current_plan``, so a client that reconciles from a rejected save
+    lands on exactly the state a page reload would have given it.
+    """
+    codes = {code for bucket in plan.values() for code in bucket}
+    lookup = {
+        record.code: record
+        for record in CourseRecord.objects.filter(code__in=codes)
+    }
+    detail: dict[str, list[dict]] = {}
+    for key, bucket in plan.items():
+        rows = []
+        for code in bucket:
+            record = lookup.get(code)
+            if record is None:
+                # Course pulled from the catalog since the plan was
+                # written; the reload path skips it too.
+                continue
+            rows.append({
+                "code": record.code,
+                "name": record.display_name,
+                "credits": record.credits,
+                "prereqs": record.prereq_codes,
+            })
+        detail[key] = rows
+    return detail
+
+
 class FuturePlanSaveView(View):
     """POST endpoint that upserts the caller's ``FuturePlanRecord``.
 
@@ -1372,10 +1467,16 @@ class FuturePlanSaveView(View):
 
         {"plan": {"4": ["CSIE3220"], "5": ["MATH2010"]}}
 
-    Returns ``{"ok": true, "saved_at": "<ISO>"}`` on success and
-    ``{"ok": false, "error": "..."}`` on validation failure. Anonymous
-    users get HTTP 403 — UC-9 plan persistence is per-student so we
-    refuse to materialize an orphan row.
+    The body also carries ``version``: the ``plan_version`` token the
+    page (or the previous save's response) handed the client. It is the
+    caller's proof that it is overwriting the plan it actually read.
+
+    Returns ``{"ok": true, "saved_at": "<ISO>", "version": "<ISO>"}`` on
+    success, ``{"ok": false, "error": "..."}`` with HTTP 400 on
+    validation failure, and HTTP 409 with ``code: "stale_plan"`` plus the
+    stored plan when the token is behind the row. Anonymous users get
+    HTTP 403 — UC-9 plan persistence is per-student so we refuse to
+    materialize an orphan row.
 
     Django's default CSRF protection applies. The front-end
     (``static/js/future-planner.js``) reads the ``csrftoken`` cookie
@@ -1453,29 +1554,80 @@ class FuturePlanSaveView(View):
         # Keys actually submitted this request — including one explicitly
         # cleared to ``[]`` — still win over whatever was stored before;
         # keys this request never mentioned are left untouched.
+        #
+        # The lock and the merge together are still not enough, because
+        # neither can see that the SUBMITTING tab read a stale plan. A
+        # second tab left open since before the last save re-serializes
+        # its own snapshot on the next autosave and submits a semester
+        # the other tab just filled as ``[]``, which merge-by-key cannot
+        # tell apart from a semester the student genuinely emptied — the
+        # courses were deleted under a green 已儲存 (P4). So the caller
+        # must also quote the ``version`` token it read, and we refuse
+        # the write when the row has moved on since.
         submitted_keys = {str(k) for k in raw_plan}
         plan_payload = {key: cleaned.get(key, []) for key in submitted_keys}
+        stale_plan: dict[str, list[str]] | None = None
+        stored_version: str | None = None
+        saved_version = ""
+        merged_plan: dict[str, list[str]] = {}
         with transaction.atomic():
-            record, _created = (
+            record, created = (
                 FuturePlanRecord.objects.select_for_update().get_or_create(
                     student=student_record,
                     defaults={"plan": plan_payload},
                 )
             )
-            existing_plan = (
-                record.plan if isinstance(record.plan, dict) else {}
+            # A row this request just inserted has no prior state, so its
+            # baseline is "nothing saved" — the same token a client that
+            # rendered before any save is holding.
+            normalized_existing = (
+                {} if created else _normalized_plan(record.plan)
             )
-            normalized_existing = {
-                str(key): [str(c) for c in codes if c]
-                for key, codes in existing_plan.items()
-                if isinstance(codes, list)
-            }
-            merged_plan = {**normalized_existing, **plan_payload}
-            record.plan = merged_plan
-            record.save(update_fields=["plan", "updated_at"])
+            stored_version = (
+                None if created else record.updated_at.isoformat()
+            )
+            if _plan_version_matches(body.get("version"), stored_version):
+                merged_plan = {**normalized_existing, **plan_payload}
+                record.plan = merged_plan
+                record.save(update_fields=["plan", "updated_at"])
+                # Read the timestamp back instead of trusting the value
+                # ``auto_now`` left on the instance: the next save is
+                # compared against what the column actually stored, and
+                # any precision the backend drops would otherwise turn
+                # every later save from this tab into a false conflict.
+                record.refresh_from_db(fields=["updated_at"])
+                saved_version = record.updated_at.isoformat()
+            else:
+                # Drop the row ``get_or_create`` may have just inserted:
+                # a rejected write must leave no trace. No query may run
+                # inside the block after this, so the response body is
+                # assembled below.
+                transaction.set_rollback(True)
+                stale_plan = normalized_existing
+
+        if stale_plan is not None:
+            logger.warning(
+                "UC-9 refused a stale future plan save for student %s "
+                "(client version %r, stored %r)",
+                student_record.student_id,
+                body.get("version"),
+                stored_version,
+            )
+            return JsonResponse({
+                "ok": False,
+                "code": "stale_plan",
+                "error": "plan was changed elsewhere",
+                "version": stored_version,
+                "plan": stale_plan,
+                # Expanded rows so the client can re-render the columns
+                # from the server's copy instead of its own snapshot.
+                "plan_detail": _plan_detail(stale_plan),
+            }, status=409)
+
         return JsonResponse({
             "ok": True,
-            "saved_at": record.updated_at.isoformat(),
+            "saved_at": saved_version,
+            "version": saved_version,
             "plan": merged_plan,
         })
 
@@ -1708,7 +1860,9 @@ def _merge_query_params(url: str, params: dict[str, str]) -> str:
     return urlunsplit(parts._replace(query=_urlencode(query)))
 
 
-def _occupied_slot_map(active_rows, exclude_code: str | None = None) -> dict[tuple, str]:
+def _occupied_slot_map(
+    active_rows, exclude_code: str | None = None, *, index=None,
+) -> dict[tuple, str]:
     """Map ``(day, period) -> course name`` for PLANNED/ENROLLED rows.
 
     ``exclude_code`` drops every slot contributed by that course so a
@@ -1716,19 +1870,31 @@ def _occupied_slot_map(active_rows, exclude_code: str | None = None) -> dict[tup
     clashing with itself. Shared by the 直接選課 (EnrollView) and 套用方案
     (ApplyVersionView) conflict checks so the UC-2 timeslot gate lives in
     exactly one place.
+
+    Slots are this TERM's (``apps.core.term_schedule``): gating a new
+    enrolment against the times the student attended last year both
+    blocks courses that do not actually clash and waves through ones
+    that do. Callers that check several courses in a row should build
+    one ``index`` and pass it in rather than paying for one per course.
     """
+    rows = [
+        e for e in active_rows
+        if exclude_code is None or e.course.code != exclude_code
+    ]
+    if index is None:
+        index = current_term_index([e.course for e in rows])
     occupied: dict[tuple, str] = {}
-    for e in active_rows:
-        if exclude_code is not None and e.course.code == exclude_code:
-            continue
-        for slot in (e.course.timeslots or []):
+    for e in rows:
+        for slot in effective_timeslots(e.course, index=index):
             occupied[(slot.get("day"), slot.get("period"))] = e.course.name
     return occupied
 
 
-def _first_conflict(record: CourseRecord, occupied: dict[tuple, str]) -> str | None:
+def _first_conflict(
+    record: CourseRecord, occupied: dict[tuple, str], *, index=None,
+) -> str | None:
     """Return the name of the first course ``record`` clashes with, or None."""
-    for slot in (record.timeslots or []):
+    for slot in effective_timeslots(record, index=index):
         clash = occupied.get((slot.get("day"), slot.get("period")))
         if clash:
             return clash
@@ -1751,6 +1917,48 @@ def _write_enrolled(student_record: StudentRecord, record: CourseRecord) -> None
         semester=current_semester.CODE,
         defaults={"status": StudentCourseEnrollmentRecord.Status.ENROLLED},
     )
+
+
+def _gate_and_enroll(
+    student_record: StudentRecord, record: CourseRecord,
+) -> str | None:
+    """Run the F16 gates and the ENROLLED write as one locked step.
+
+    The 容量 gate is a check-then-write: ``_eligibility_gate`` counts this
+    term's ENROLLED rows for the course, then ``_write_enrolled`` adds one.
+    Neither half held a lock and ``ATOMIC_REQUESTS`` is unset, so with three
+    gunicorn workers two students posting 直接選課 for the last seat both
+    counted a free seat, both passed and both wrote — the course ended up
+    over capacity while the UI kept promising 名額已滿 (P20). Locking the
+    ``CourseRecord`` row, which is the row that owns ``capacity``, for the
+    whole count-then-write pair serializes the contenders: the loser
+    re-counts only after the winner's row is committed and gets exactly the
+    message a sequential run would have produced.
+
+    The lock covers one course and is released when this block exits, so
+    ``ApplyVersionView`` calls it once per course inside its loop without
+    holding anything across unrelated courses. ``select_related`` is
+    deliberately not used — the join would extend ``FOR UPDATE`` to the
+    teacher row and serialize every other course that teacher offers.
+
+    Returns the user-facing 中文 block reason, or ``None`` once written.
+    """
+    with transaction.atomic():
+        # Re-read under the lock so the gate counts against the row we hold.
+        # A course deleted between the caller's lookup and this lock has no
+        # row left to lock; fall back to the caller's copy so the gates still
+        # run rather than the write slipping through ungated.
+        locked = (
+            CourseRecord.objects
+            .select_for_update()
+            .filter(pk=record.pk)
+            .first()
+        ) or record
+        gate_error = EnrollView._eligibility_gate(locked, student_record)
+        if gate_error is not None:
+            return gate_error
+        _write_enrolled(student_record, locked)
+    return None
 
 
 class EnrollView(View):
@@ -1814,17 +2022,25 @@ class EnrollView(View):
             StudentCourseEnrollmentRecord.Status.PLANNED,
             StudentCourseEnrollmentRecord.Status.ENROLLED,
         ]
+        # P18: scoped to the CURRENT term. Unscoped, an active row from any
+        # past semester answered "already enrolled" below, so the offering /
+        # prereq / capacity gates never ran and no current-term row was ever
+        # written; the same rows also made a course finished months ago
+        # collide with this term's picks in the conflict gate.
         active = (
             StudentCourseEnrollmentRecord.objects
-            .filter(student=student_record, status__in=active_statuses)
+            .filter(
+                student=student_record,
+                semester=current_semester.CODE,
+                status__in=active_statuses,
+            )
             .select_related("course")
         )
         # F07-3 planned→enrolled transition. A matching row that is a
         # CURRENT-TERM PLANNED pick (候選/計畫) is UPGRADED to ENROLLED
         # (已選上) further down — the same lifecycle the model docstring
-        # promises but the view never performed. Any OTHER already-active
-        # match (already ENROLLED this term, or an active row in a different
-        # term) stays an idempotent no-op success, preserving the prior
+        # promises but the view never performed. An already-ENROLLED match
+        # this term stays an idempotent no-op success, preserving the prior
         # contract. The upgrade still clears the conflict + F16 eligibility
         # gates below, because turning a plan into this term's real
         # enrollment must pass the same checks a fresh 選課 does — otherwise
@@ -1833,8 +2049,7 @@ class EnrollView(View):
         current_planned = next(
             (
                 e for e in matching
-                if e.semester == current_semester.CODE
-                and e.status == StudentCourseEnrollmentRecord.Status.PLANNED
+                if e.status == StudentCourseEnrollmentRecord.Status.PLANNED
             ),
             None,
         )
@@ -1863,18 +2078,33 @@ class EnrollView(View):
         # the place to resolve that. ``exclude_code`` skips the same course
         # when upgrading a PLANNED row (F07-3), so it can never be reported
         # as clashing with itself.
-        occupied = _occupied_slot_map(active, exclude_code=record.code)
-        clash = _first_conflict(record, occupied)
+        term_index = current_term_index(
+            [e.course for e in active] + [record],
+        )
+        occupied = _occupied_slot_map(
+            active, exclude_code=record.code, index=term_index,
+        )
+        clash = _first_conflict(record, occupied, index=term_index)
         if clash:
             return fail(f"與「{clash}」衝堂，無法直接選課", 409)
 
-        # F16 eligibility gates. These run only for a genuinely NEW
+        # F16 eligibility gates + the write, as one locked step (P20 — see
+        # ``_gate_and_enroll``). These run only for a genuinely NEW
         # enrollment — an already-active course short-circuited above as
         # an idempotent no-op, so a repeat 選課 is never blocked here.
         # Each blocked attempt is logged server-side (never silently
         # swallowed). 409 Conflict marks a state that the student must
         # resolve before enrolling.
-        gate_error = self._eligibility_gate(record, student_record)
+        #
+        # The write is update_or_create, not get_or_create: the (student,
+        # course, semester) unique key means a course previously DROPPED this
+        # term already has a row. get_or_create would find that DROPPED row
+        # and return it unchanged, so the view answered ok:true while the DB
+        # stayed dropped — a silent false success. update_or_create flips the
+        # existing row (DROPPED here, since PLANNED/ENROLLED short-circuited
+        # above as idempotent) to ENROLLED, so the state matches the ok
+        # response.
+        gate_error = _gate_and_enroll(student_record, record)
         if gate_error is not None:
             logger.info(
                 "enroll gate blocked student=%s course=%s: %s",
@@ -1883,16 +2113,6 @@ class EnrollView(View):
                 gate_error,
             )
             return fail(gate_error, 409)
-
-        # update_or_create, not get_or_create: the (student, course,
-        # semester) unique key means a course previously DROPPED this term
-        # already has a row. get_or_create would find that DROPPED row and
-        # return it unchanged, so the view answered ok:true while the DB
-        # stayed dropped — a silent false success. update_or_create flips the
-        # existing row (DROPPED here, since PLANNED/ENROLLED short-circuited
-        # above as idempotent) to ENROLLED, so the state matches the ok
-        # response.
-        _write_enrolled(student_record, record)
         # An enrolled course is not a candidate any more — keep the two sets
         # disjoint server-side and hand the fresh pool back so the client
         # re-renders without a reload.
@@ -2170,10 +2390,14 @@ class ApplyVersionView(View):
             )
         }
 
+        # P18: same current-term scope EnrollView uses, so 套用方案 measures
+        # 衝堂 against this term's schedule only — a course finished in a
+        # past semester used to veto the slot it once occupied.
         active = list(
             StudentCourseEnrollmentRecord.objects
             .filter(
                 student=student_record,
+                semester=current_semester.CODE,
                 status__in=[
                     StudentCourseEnrollmentRecord.Status.PLANNED,
                     StudentCourseEnrollmentRecord.Status.ENROLLED,
@@ -2183,8 +2407,7 @@ class ApplyVersionView(View):
         )
         enrolled_this_term = {
             e.course.code for e in active
-            if e.semester == current_semester.CODE
-            and e.status == StudentCourseEnrollmentRecord.Status.ENROLLED
+            if e.status == StudentCourseEnrollmentRecord.Status.ENROLLED
         }
         # Slots claimed by courses applied earlier in THIS batch, so the
         # plan's courses are checked against each other as well as the
@@ -2194,6 +2417,13 @@ class ApplyVersionView(View):
         applied: list[str] = []
         already: list[str] = []
         rejected: list[dict[str, str]] = []
+
+        # One term index for the whole batch: the plan's courses and the
+        # existing schedule are all resolved from it, so a 10-course plan
+        # does not rebuild the same index 20 times.
+        term_index = current_term_index(
+            [e.course for e in active] + list(records_by_code.values()),
+        )
 
         for code in codes:
             record = records_by_code.get(code)
@@ -2208,9 +2438,9 @@ class ApplyVersionView(View):
 
             # Conflict gate — existing PLANNED/ENROLLED (minus this same
             # course) plus courses already applied in this batch.
-            occupied = _occupied_slot_map(active, exclude_code=code)
+            occupied = _occupied_slot_map(active, exclude_code=code, index=term_index)
             occupied.update(applied_slots)
-            clash = _first_conflict(record, occupied)
+            clash = _first_conflict(record, occupied, index=term_index)
             if clash:
                 rejected.append({
                     "code": code, "name": record.name,
@@ -2218,8 +2448,12 @@ class ApplyVersionView(View):
                 })
                 continue
 
-            # F16 eligibility gates — reuse EnrollView's gate verbatim.
-            gate_error = EnrollView._eligibility_gate(record, student_record)
+            # F16 eligibility gates + the write, through the same locked
+            # helper 直接選課 uses (P20), so 套用方案 cannot overfill a course
+            # either. One lock per course, taken and released inside this
+            # iteration: the plan's other courses are never held hostage to
+            # a contended one.
+            gate_error = _gate_and_enroll(student_record, record)
             if gate_error is not None:
                 logger.info(
                     "apply gate blocked student=%s version=%s course=%s: %s",
@@ -2231,10 +2465,9 @@ class ApplyVersionView(View):
                 })
                 continue
 
-            _write_enrolled(student_record, record)
             applied.append(code)
             enrolled_this_term.add(code)
-            for slot in (record.timeslots or []):
+            for slot in effective_timeslots(record, index=term_index):
                 applied_slots[(slot.get("day"), slot.get("period"))] = record.name
 
         # Same disjointness invariant EnrollView keeps: a course that is now
@@ -3470,10 +3703,7 @@ class EmptySlotsView(MobileAwareView):
         )
 
         def _fitting(queryset) -> list:
-            courses = [
-                course_record_to_domain(r)
-                for r in queryset.select_related("teacher")
-            ]
+            courses = course_records_to_domain(queryset.select_related("teacher"))
             recommender = SlotRecommender(course_catalog=courses)
             return recommender.recommend(planner.student, empty_slots)
 
@@ -3747,6 +3977,10 @@ class EmailView(MobileAwareView):  # UC-15
         context["student_name"] = student_record.name
         context["student_id"] = student_record.student_id
         context["course"] = target_record
+        # The room for THIS term (the catalog column is only the
+        # fallback), so the 加簽 letter does not send the student to the
+        # room the course used last year.
+        context["course_classroom"] = effective_classroom(target_record)
         # CourseRecord.teacher is a nullable FK — guard before deref so an
         # instructor-less course doesn't 500 the email-petition page.
         _t = target_record.teacher
@@ -3779,11 +4013,11 @@ def _category_label(category: str) -> str:
     }.get(category, category or "—")
 
 
-def _slot_summary_for_record(record) -> str:
-    """Compact slot string for a CourseRecord row."""
+def _slot_summary_for_record(record, *, index=None) -> str:
+    """Compact slot string for a CourseRecord row, for the current term."""
     day_map = {1: "一", 2: "二", 3: "三", 4: "四", 5: "五", 6: "六", 7: "日"}
     parts = []
-    for ts in record.timeslots or []:
+    for ts in effective_timeslots(record, index=index):
         day = ts.get("day")
         period_code = ts.get("period_code") or ts.get("period")
         if day is None or period_code is None:
@@ -3803,12 +4037,19 @@ def _slot_summary_for_domain(course) -> str:
 
 
 def _resolve_enrolled_rows(student_record):
-    """Return the student's PLANNED+ENROLLED rows joined with CourseRecord."""
+    """The student's current-term PLANNED+ENROLLED rows, joined with CourseRecord.
+
+    Backs the my-schedules grid, its 本學期 credit totals and its conflict
+    pairs, so it must return exactly the set ``_student_enrolled_codes``
+    and ``DropView`` operate on (P18). Past terms belong in the 歷年學期
+    section below, which reads every past-term row separately.
+    """
     from apps.core.models import StudentCourseEnrollmentRecord
     rows = (
         StudentCourseEnrollmentRecord.objects
         .filter(
             student=student_record,
+            semester=current_semester.CODE,
             status__in=[
                 StudentCourseEnrollmentRecord.Status.PLANNED,
                 StudentCourseEnrollmentRecord.Status.ENROLLED,
@@ -3817,6 +4058,54 @@ def _resolve_enrolled_rows(student_record):
         .select_related("course__teacher")
     )
     return list(rows)
+
+
+def _semester_sort_key(semester: str) -> tuple[int, int]:
+    """``"113-2"`` -> ``(113, 2)``; an unparseable code sorts oldest.
+
+    String ordering is wrong for these codes — ``"99-1"`` sorts after
+    ``"113-2"`` but is seven years older — so 歷年學期 has to compare and
+    sort them numerically. A code the parser rejects is data this view
+    cannot place on the timeline; it is logged and sorted to the bottom
+    rather than crashing the page or being dropped silently.
+    """
+    try:
+        return current_semester.parse_code(semester)
+    except ValueError:
+        logger.warning(
+            "Enrollment row carries an unparseable semester %r; 歷年學期 "
+            "cannot order it and lists it last",
+            semester,
+        )
+        return (-1, -1)
+
+
+def _resolve_past_term_rows(student_record):
+    """Every enrollment row of a term already behind us, whatever its status.
+
+    The 歷年學期 panel used to read COMPLETED rows alone, and that made the
+    page go blank the morning after a term rollover. 當前課表 is
+    current-term scoped (P18), so last term's rows correctly leave the
+    grid; but nothing in the repo ever moved an ENROLLED row to COMPLETED
+    (that is what the ``close_term`` command now does), so the panel had
+    nothing to show and rendered 尚無歷史學期紀錄 for a student whose rows
+    were all still in the database.
+
+    Reading every status makes the panel true whether or not an operator
+    has run ``close_term`` yet. Future-term rows (F26 plans) are NOT past
+    and stay out.
+    """
+    from apps.core.models import StudentCourseEnrollmentRecord
+    rows = (
+        StudentCourseEnrollmentRecord.objects
+        .filter(student=student_record)
+        .exclude(semester=current_semester.CODE)
+        .select_related("course")
+    )
+    return [
+        row for row in rows
+        if _semester_sort_key(row.semester) < current_semester.TUPLE
+    ]
 
 
 def _grid_cells_from_courses(domain_courses) -> dict:
@@ -3844,6 +4133,34 @@ def _grid_cells_from_courses(domain_courses) -> dict:
     return cells
 
 
+def _grid_rows_from_cells(cells: dict, days, period_labels) -> list[dict]:
+    """Flatten the cell map into ``[{label, period, cells: [...]}]`` rows.
+
+    ``_grid_cells_from_courses`` keys on the ``(day, period)`` tuple, which a
+    Django template cannot look up, so the big timetable had no renderable
+    shape and my_schedules.html showed an empty 當前課表 card (P17). One row
+    per period with a fixed-width day list (``None`` where nothing meets)
+    renders with a plain nested ``{% for %}``; the cell dicts are passed
+    through untouched so the conflict marking and colour index computed
+    above survive into the markup.
+
+    Row N carries domain period N (1..10 then A..E == 11..15), the same
+    label-index-to-period mapping the UC-10 grid uses client-side.
+    """
+    rows = []
+    for period, label in enumerate(period_labels, start=1):
+        rows.append({
+            "period": period,
+            "label": label,
+            "cells": [
+                dict(cells[(day, period)], day=day)
+                if (day, period) in cells else None
+                for day in days
+            ],
+        })
+    return rows
+
+
 class MySchedulesView(MobileAwareView):  # supporting
     """UC-5 supporting — overview of student's saved timetable versions.
 
@@ -3866,13 +4183,20 @@ class MySchedulesView(MobileAwareView):  # supporting
             context["grid_days"] = list(range(1, 6))
             context["grid_periods"] = list(range(1, 16))
             context["period_labels"] = _PERIOD_LABELS
+            context["grid_rows"] = _grid_rows_from_cells(
+                {}, context["grid_days"], _PERIOD_LABELS,
+            )
             context["saved_versions"] = []
             context["stats"] = {}
             return context
 
         enrollment_rows = _resolve_enrolled_rows(student_record)
+        # One term index for the whole page: the grid, the conflict pairs
+        # and the per-row 時段 column must all read the same schedule.
+        term_index = current_term_index([row.course for row in enrollment_rows])
         domain_courses = [
-            course_record_to_domain(row.course) for row in enrollment_rows
+            course_record_to_domain(row.course, index=term_index)
+            for row in enrollment_rows
         ]
 
         # Compute conflict pairs over the current schedule.
@@ -3887,7 +4211,7 @@ class MySchedulesView(MobileAwareView):  # supporting
         enrolled_rows = []
         for row in enrollment_rows:
             course = row.course
-            slot_label = _slot_summary_for_record(course)
+            slot_label = _slot_summary_for_record(course, index=term_index)
             avg_rating = 0.0  # placeholder until reviews-driven rating lands
             enrolled_rows.append({
                 "code": course.code,
@@ -3954,34 +4278,59 @@ class MySchedulesView(MobileAwareView):  # supporting
                 "updated_at": v.updated_at,
             })
 
-        # Past semesters — completed enrollments grouped by semester
-        # string. Real GPA tracking lives in a future Grade record
-        # type; for now we surface the credit totals so the section
-        # is real even if rating data lags.
+        # Past semesters — every row of every finished term, grouped by
+        # semester, NOT just the COMPLETED ones. A term that has ended
+        # but has not been closed by ``close_term`` still carries
+        # ENROLLED rows; they left the grid with the term scoping, so if
+        # they are not surfaced here the student sees nothing at all.
+        # Real GPA tracking lives in a future Grade record type; for now
+        # we surface the credit totals so the section is real even if
+        # rating data lags.
         from apps.core.models import StudentCourseEnrollmentRecord
-        completed = (
-            StudentCourseEnrollmentRecord.objects
-            .filter(
-                student=student_record,
-                status=StudentCourseEnrollmentRecord.Status.COMPLETED,
-            )
-            .select_related("course")
-        )
+        status_choices = StudentCourseEnrollmentRecord.Status
         past_semesters: dict[str, dict[str, int]] = {}
-        for row in completed:
-            entry = past_semesters.setdefault(
-                row.semester, {"count": 0, "credits": 0},
-            )
+        for row in _resolve_past_term_rows(student_record):
+            entry = past_semesters.setdefault(row.semester, {
+                "count": 0, "credits": 0,
+                "pending": 0, "dropped": 0, "planned": 0,
+            })
+            if row.status == status_choices.DROPPED:
+                entry["dropped"] += 1
+                continue
+            if row.status == status_choices.PLANNED:
+                # Planned but never enrolled in a term that is over: the
+                # student did not take it, so it earns no credit here.
+                entry["planned"] += 1
+                continue
+            # COMPLETED, plus the ENROLLED rows a finished term left
+            # behind — the student sat the course either way. Only
+            # ENROLLED is flagged 尚未結算, so the panel never claims a
+            # completion the database has not recorded.
             entry["count"] += 1
-            entry["credits"] += row.course.credits
-        past_rows = sorted(
-            (
-                {"semester": semester, **vals}
-                for semester, vals in past_semesters.items()
-            ),
-            key=lambda r: r["semester"],
+            entry["credits"] += (
+                row.credits_earned
+                if row.credits_earned is not None
+                else row.course.credits
+            )
+            if row.status == status_choices.ENROLLED:
+                entry["pending"] += 1
+
+        past_rows = []
+        for semester, vals in sorted(
+            past_semesters.items(),
+            key=lambda item: _semester_sort_key(item[0]),
             reverse=True,
-        )
+        ):
+            notes = []
+            if vals["count"]:
+                notes.append(f"{vals['count']} 門 · {vals['credits']} 學分")
+            if vals["pending"]:
+                notes.append(f"{vals['pending']} 門尚未結算")
+            if vals["dropped"]:
+                notes.append(f"{vals['dropped']} 門已退選")
+            if vals["planned"]:
+                notes.append(f"{vals['planned']} 門未選課")
+            past_rows.append({"semester": semester, "notes": notes, **vals})
 
         # Grid cells.
         grid_cells = _grid_cells_from_courses(domain_courses)
@@ -4023,6 +4372,11 @@ class MySchedulesView(MobileAwareView):  # supporting
         context["grid_days"] = list(range(1, 6))
         context["grid_periods"] = list(range(1, 16))
         context["period_labels"] = _PERIOD_LABELS
+        # Template-renderable view of the same cells (P17) — the tuple-keyed
+        # map above stays for callers that want the raw lookup.
+        context["grid_rows"] = _grid_rows_from_cells(
+            grid_cells, context["grid_days"], _PERIOD_LABELS,
+        )
         return context
 
 
@@ -4057,7 +4411,6 @@ class BatchAddView(MobileAwareView):  # supporting
 
         from django.core.paginator import Paginator
 
-        from apps.core.models import StudentCourseEnrollmentRecord
         from apps.courses.views import (
             _annotated_courses_with_stats,
             apply_catalog_filters,
@@ -4074,24 +4427,16 @@ class BatchAddView(MobileAwareView):  # supporting
             context["page_obj"] = None
             return context
 
-        # Only PLANNED/ENROLLED count as "already on the schedule" — the
-        # same active_statuses EnrollView (line ~1706) and the UC-1 search
-        # page (BaseCourseView._get_student_domain) use. Filtering on every
-        # status regardless used to hide DROPPED/COMPLETED courses here
-        # while the search page and 直接選課 both still let the student
-        # re-add them directly, which made this page silently disagree
-        # with the rest of the app about what "already taken" means.
-        already_codes = set(
-            StudentCourseEnrollmentRecord.objects
-            .filter(
-                student=student_record,
-                status__in=[
-                    StudentCourseEnrollmentRecord.Status.PLANNED,
-                    StudentCourseEnrollmentRecord.Status.ENROLLED,
-                ],
-            )
-            .values_list("course__code", flat=True)
-        )
+        # Only this term's PLANNED/ENROLLED count as "already on the
+        # schedule" — the same set EnrollView, DropView and the UC-1
+        # search page read. Filtering on every status regardless used to
+        # hide DROPPED/COMPLETED courses here while the search page and
+        # 直接選課 both still let the student re-add them directly, which
+        # made this page silently disagree with the rest of the app about
+        # what "already taken" means. Dropping the semester clause on top
+        # of that removed a course finished in a past term from the
+        # addable catalog, so it could never be retaken from this page.
+        already_codes = set(_student_enrolled_codes(student_record))
 
         # Hydrate the student's existing courses for conflict checks.
         from apps.planner.services import _student_with_enrollments
@@ -4197,9 +4542,9 @@ class ConflictResolverView(MobileAwareView):  # supporting
             return context
 
         enrollment_rows = _resolve_enrolled_rows(student_record)
-        domain_courses = [
-            course_record_to_domain(row.course) for row in enrollment_rows
-        ]
+        domain_courses = course_records_to_domain(
+            row.course for row in enrollment_rows
+        )
 
         # Find conflict pairs.
         pair_data = []
@@ -4249,17 +4594,18 @@ _PERIOD_LABELS = [
 
 def _alternates_for(course, limit: int = 5) -> list[dict]:
     """Courses sharing the same name but different (teacher, timeslots)."""
-    matches = (
+    matches = list(
         CourseRecord.objects
         .filter(name=course.name)
         .exclude(code=course.code)
         .select_related("teacher")[:limit]
     )
+    index = current_term_index(matches)
     return [
         {
             "code": m.code,
             "teacher": m.teacher.name if m.teacher else "—",
-            "slot_label": _slot_summary_for_record(m),
+            "slot_label": _slot_summary_for_record(m, index=index),
             "capacity": m.capacity,
         }
         for m in matches

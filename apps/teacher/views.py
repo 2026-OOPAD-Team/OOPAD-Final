@@ -9,7 +9,7 @@ import re
 from collections import Counter
 
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
 from django.http import Http404, HttpResponseRedirect
 from django.shortcuts import get_object_or_404
@@ -22,6 +22,12 @@ from apps.core.models import (
     TeacherRecord,
 )
 from apps.core.services import get_period_window
+from apps.core.term_schedule import (
+    SOURCE_CATALOG,
+    effective_schedule,
+    slot_keys,
+    sync_teacher_override,
+)
 from apps.core.views import MobileAwareView
 from apps.reviews.models import GradeDistributionRecord, ReviewRecord
 from apps.reviews.services import aggregate_ratings
@@ -43,6 +49,20 @@ logger = logging.getLogger(__name__)
 # centralised in ``apps.core.semester`` so we only update one constant
 # at term rollover.
 _CURRENT_SEMESTER = current_semester.CODE
+
+# Shared filter for every "how many students are on this course" count in
+# this file. Course-level counts are current-term only: they are rendered
+# against ``CourseRecord.capacity`` (a per-term number) and they drive the
+# 公告 recipient count, which is about who is being taught NOW. Counting
+# every term made a course that still had seats read as 60/50 and told the
+# teacher the announcement would reach students who graduated years ago.
+_LIVE_ENROLLMENT_FILTER = Q(
+    enrollments__semester=_CURRENT_SEMESTER,
+    enrollments__status__in=[
+        StudentCourseEnrollmentRecord.Status.PLANNED,
+        StudentCourseEnrollmentRecord.Status.ENROLLED,
+    ],
+)
 
 # Synthetic email suffix produced by ``tools.scrapers`` when the NTNU
 # course page does not expose a real address. Treat these as missing in
@@ -358,13 +378,7 @@ class TeacherDashboardView(TeacherOnlyMixin, MobileAwareView):  # UC-20
             CourseRecord.objects
             .filter(id__in=owned_course_ids)
             .annotate(
-                live_enrolled=Count(
-                    "enrollments",
-                    filter=Q(enrollments__status__in=[
-                        StudentCourseEnrollmentRecord.Status.PLANNED,
-                        StudentCourseEnrollmentRecord.Status.ENROLLED,
-                    ]),
-                ),
+                live_enrolled=Count("enrollments", filter=_LIVE_ENROLLMENT_FILTER),
             )
             .values_list("id", "live_enrolled"),
         )
@@ -581,13 +595,31 @@ class EditCourseView(TeacherOnlyMixin, MobileAwareView):  # UC-18
         context["course"] = course_record
         context["course_code"] = course_record.code
         context["semester_label"] = _CURRENT_SEMESTER
-        context["form_values"] = _course_form_values(course_record)
+        # Show the schedule the STUDENTS see this term, not the catalog
+        # row: those differ whenever the term's own offering carries the
+        # meeting times (which is the normal case after a rollover), and
+        # a form pre-filled with last year's grid invites the teacher to
+        # "correct" their class back to a time nobody is teaching. The
+        # room is pre-filled from the SAME resolved schedule as the grid,
+        # never from the catalog row on its own — a page showing this
+        # term's hours next to another term's room is the one state
+        # ``apps.core.term_schedule`` exists to prevent, and it is what
+        # the teacher would then be asked to confirm.
+        schedule = effective_schedule(course_record)
+        form_values = _course_form_values(course_record)
+        form_values["classroom"] = schedule.classroom
+        context["form_values"] = form_values
+        # Both fields are pre-filled with values the teacher never typed
+        # whenever the term's own data answered, so the form says where
+        # they came from. ``post`` treats them as "not edited" for
+        # exactly as long as they come back unchanged.
+        context["schedule_from_term"] = schedule.source != SOURCE_CATALOG
         # The template feeds this straight into TimeSlotGrid, which only
         # understands the ``{d, p}`` shape — stored slots are canonical
         # ``{day, period}`` so they must be converted or the grid shows
         # nothing (the prod bug where existing slots never rendered).
         context["timeslots_json"] = json.dumps(
-            timeslots_to_grid(course_record.timeslots),
+            timeslots_to_grid(list(schedule.timeslots)),
         )
         return context
 
@@ -615,6 +647,15 @@ class EditCourseView(TeacherOnlyMixin, MobileAwareView):  # UC-18
             self.teacher, self.kwargs["course_code"],
         )
 
+        # What the edit page put in front of the teacher: this term's
+        # schedule, which is the catalog row only when nothing else
+        # answered. Both halves of the form are compared against it
+        # below, because a value that comes back exactly as rendered is
+        # not an edit — it is the teacher agreeing with the imported
+        # data, and it must reach neither the catalog row nor the
+        # students' notification feed.
+        rendered = effective_schedule(course_record)
+
         # Validate the timeslots blob *before* mutating the row — a bad
         # JSON shape used to be silently swallowed (the row was saved
         # with the previous list), which masked client-side bugs and
@@ -622,13 +663,17 @@ class EditCourseView(TeacherOnlyMixin, MobileAwareView):  # UC-18
         raw_timeslots = request.POST.get("timeslots")
         if raw_timeslots is None:
             # The edit form disables the hidden ``timeslots`` input while
-            # the grid matches its baseline, so "field absent" reliably
-            # means "grid untouched" — keep the stored slots (and their
-            # wall-clock metadata) exactly as they are.
+            # the grid matches its baseline, so "field absent" means
+            # "grid untouched" — keep the stored slots (and their
+            # wall-clock metadata) exactly as they are. What the
+            # untouched grid was showing is this term's schedule rather
+            # than the catalog row: editing only the classroom must not
+            # silently re-file the meeting times.
             timeslots = course_record.timeslots
+            submitted_slots = list(rendered.timeslots)
         else:
             try:
-                timeslots = _merge_slot_metadata(
+                submitted_slots = _merge_slot_metadata(
                     validate_timeslots_json(raw_timeslots),
                     course_record.timeslots,
                     school=course_record.school or "ntnu",
@@ -637,6 +682,16 @@ class EditCourseView(TeacherOnlyMixin, MobileAwareView):  # UC-18
                 return self._form_error(
                     request, f"上課時間格式不正確：{exc}", **kwargs,
                 )
+            # Same rule, for the browsers that post the field anyway (the
+            # input is only disabled by JavaScript). Slots identical to
+            # the ones rendered say nothing new, so the catalog row keeps
+            # its own — copying the term's meetings into it would file
+            # this term's hours as the course's permanent schedule.
+            timeslots = (
+                course_record.timeslots
+                if slot_keys(submitted_slots) == rendered.slot_keys()
+                else submitted_slots
+            )
 
         # Everything else goes through the ModelForm so max_length,
         # choices, EmailField and the smallint bounds are enforced
@@ -646,7 +701,10 @@ class EditCourseView(TeacherOnlyMixin, MobileAwareView):  # UC-18
             "english_name": "",
             "credits": str(course_record.credits),
             "category": course_record.category,
-            "classroom": course_record.classroom,
+            # "absent" means "keep what the page was showing", the same
+            # convention the hidden timeslots input relies on — so the
+            # default is the rendered room, not the catalog's.
+            "classroom": rendered.classroom,
             "capacity": "0",
             "reserved_capacity": "0",
             "external_capacity": "0",
@@ -669,6 +727,15 @@ class EditCourseView(TeacherOnlyMixin, MobileAwareView):  # UC-18
 
         new_values = dict(form.cleaned_data)
         new_values["timeslots"] = timeslots
+        # The room the teacher submitted, which drives the override for
+        # this term whether or not the catalog row moves.
+        submitted_classroom = new_values["classroom"]
+        if submitted_classroom == rendered.classroom:
+            # Handed back exactly as rendered: not an edit. Writing it
+            # would stamp the term's room onto a catalog row that still
+            # holds another term's meeting times, and would make every
+            # untouched save look like a change to the students.
+            new_values["classroom"] = course_record.classroom
         changed = any(
             getattr(course_record, field) != value
             for field, value in new_values.items()
@@ -676,7 +743,27 @@ class EditCourseView(TeacherOnlyMixin, MobileAwareView):  # UC-18
         for field, value in new_values.items():
             setattr(course_record, field, value)
 
-        course_record.save(update_fields=list(new_values))
+        # The catalog row and the term override are one edit: a crash
+        # between them would leave students looking at a schedule the
+        # teacher never approved.
+        with transaction.atomic():
+            course_record.save(update_fields=list(new_values))
+            # The catalog row is only the fallback source of a course's
+            # schedule; when this term's offering carries the meeting
+            # times, saving the row alone would leave the teacher's
+            # change invisible to every student. The override below is
+            # what makes the edit win for THIS term, and it is the one
+            # place ``import_term_offerings`` cannot overwrite.
+            override = sync_teacher_override(
+                course_record,
+                timeslots=submitted_slots,
+                classroom=submitted_classroom,
+            )
+        if override != "unchanged":
+            logger.info(
+                "Course %s schedule override for %s: %s (teacher %s)",
+                course_record.code, _CURRENT_SEMESTER, override, self.teacher.pk,
+            )
 
         # UC-18 main flow step 3 — only notify when something actually
         # changed; a no-op save must not spam enrolled students.
@@ -699,9 +786,13 @@ class SyllabusView(TeacherOnlyMixin, MobileAwareView):  # UC-19
         context["course_code"] = course_record.code
         context["semester_label"] = _CURRENT_SEMESTER
         # Real recipient count — the template used to hardcode
-        # "95 名學生" / "95 收件人" regardless of actual enrolment.
+        # "95 名學生" / "95 收件人" regardless of actual enrolment. Scoped
+        # to ``_CURRENT_SEMESTER`` because a syllabus announcement is
+        # delivered to the students taking the course this term, not to
+        # everyone who ever took it.
         context["enrolled_count"] = StudentCourseEnrollmentRecord.objects.filter(
             course=course_record,
+            semester=_CURRENT_SEMESTER,
             status__in=[
                 StudentCourseEnrollmentRecord.Status.PLANNED,
                 StudentCourseEnrollmentRecord.Status.ENROLLED,
@@ -811,10 +902,6 @@ class DeptCatalogView(TeacherOnlyMixin, MobileAwareView):  # supporting
     template_name = "teacher/dept_catalog.html"
 
     def get_context_data(self, **kwargs):
-        from django.db.models import Count, Q
-
-        from apps.core.models import StudentCourseEnrollmentRecord
-
         context = super().get_context_data(**kwargs)
         department = self.teacher.department or ""
 
@@ -823,13 +910,7 @@ class DeptCatalogView(TeacherOnlyMixin, MobileAwareView):  # supporting
             .select_related("teacher")
             .filter(teacher__department=department)
             .annotate(
-                live_enrolled=Count(
-                    "enrollments",
-                    filter=Q(enrollments__status__in=[
-                        StudentCourseEnrollmentRecord.Status.PLANNED,
-                        StudentCourseEnrollmentRecord.Status.ENROLLED,
-                    ]),
-                ),
+                live_enrolled=Count("enrollments", filter=_LIVE_ENROLLMENT_FILTER),
             )
             .order_by("category", "code")[:200]
         )
@@ -909,13 +990,7 @@ class CourseListView(TeacherOnlyMixin, MobileAwareView):  # UC-18
             CourseRecord.objects
             .filter(teacher=teacher_record)
             .annotate(
-                live_enrolled=Count(
-                    "enrollments",
-                    filter=Q(enrollments__status__in=[
-                        StudentCourseEnrollmentRecord.Status.PLANNED,
-                        StudentCourseEnrollmentRecord.Status.ENROLLED,
-                    ]),
-                ),
+                live_enrolled=Count("enrollments", filter=_LIVE_ENROLLMENT_FILTER),
             )
             .order_by("category", "code")
         )

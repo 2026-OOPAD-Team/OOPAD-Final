@@ -1,0 +1,26 @@
+{% comment %}
+P24 double-submit guard, shared by the 身分別 / 學程 forms on the four
+graduation pages. Every one of those POSTs rewrites the student's whole
+credit-bucket table, so two quick submits used to race the delete +
+rewrite into an IntegrityError 500.
+
+Same idiom as reviews/write.html: the button is disabled on a 0ms timeout
+so this submit still serialises normally, and the defaultPrevented check
+keeps a form whose confirm() was cancelled fully live.
+{% endcomment %}
+<script data-submit-once-script>
+(function () {
+  document.querySelectorAll('form[data-submit-once]').forEach(function (form) {
+    form.addEventListener('submit', function (event) {
+      window.setTimeout(function () {
+        if (event.defaultPrevented) return;
+        form.querySelectorAll('button[type="submit"]').forEach(function (button) {
+          button.disabled = true;
+          button.style.opacity = '.5';
+          button.style.cursor = 'not-allowed';
+        });
+      }, 0);
+    });
+  });
+})();
+</script>

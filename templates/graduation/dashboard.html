@@ -18,14 +18,22 @@
     <h1 class="text-[24px] font-bold tracking-tight">畢業規劃</h1>
   </div>
   <p class="text-sm mb-2" style="color: var(--text-muted)">主修、雙主修與學程的畢業進度一覽。</p>
-  {% if identity_progress %}
+  {% comment %}
+  P15: gated on is_student, not identity_progress — the view already has the
+  總學分 for a student who hasn't joined an identity yet, and hiding it there
+  was a silent data loss. P22: a 學程 / 輔系 never sets the 畢業門檻, so with
+  no 主修 there is no number to show.
+  {% endcomment %}
+  {% if is_student %}
     <p class="text-sm mb-5" style="color: var(--text-muted)">
       已修總學分
       <strong style="color: var(--text); font-variant-numeric: tabular-nums">{{ total_completed_credits }}</strong>
       {% if total_required_credits %}
         / 應修畢業門檻 <strong style="color: var(--text); font-variant-numeric: tabular-nums">{{ total_required_credits }}</strong> 學分
+      {% elif has_degree_identity %}
+        （主修規則未登錄畢業總學分門檻）
       {% else %}
-        （尚未設定身分別畢業門檻）
+        （尚未設定主修或雙主修，暫無畢業總學分門檻）
       {% endif %}
     </p>
   {% endif %}
@@ -59,6 +67,7 @@
             <span class="text-[11px] font-mono" style="color: var(--text-soft)">{{ item.code }}</span>
             {% if request.user.is_authenticated %}
               <form method="post" action="{% url 'graduation:identity-leave' %}" class="inline m-0"
+                    data-submit-once
                     onsubmit="return confirm('確定要移除「{{ item.name }}」身分別？進度追蹤將停止，已修課程不受影響。');">
                 {% csrf_token %}
                 <input type="hidden" name="requirement_code" value="{{ item.code }}">
@@ -90,7 +99,7 @@
       </div>
     {% endfor %}
     <!-- CTA -->
-    {% if request.user.is_authenticated and identity_progress %}
+    {% if is_student and identity_progress %}
       <a class="app-card p-5 flex flex-col justify-between hot" data-hot="cta-plan-next" href="{% url 'planner:planner' %}"
          style="background: var(--primary-700); color: #fff; border-color: var(--primary-700)">
         <div>
@@ -109,18 +118,33 @@
         </div>
       </a>
     {% else %}
+      {% comment %}
+      P15: three honest states instead of one. A signed-in student who has
+      not joined an identity is neither a visitor nor a teacher — telling
+      them to log in while the 設定身分別 form sits directly below was the
+      bug; point them at that form instead.
+      {% endcomment %}
       <div class="app-card p-5 flex flex-col justify-between"
+           data-identity-state="{% if not request.user.is_authenticated %}anonymous{% elif not is_student %}not-student{% else %}no-identity{% endif %}"
            style="background: var(--bg-subtle); border-style: dashed;">
         <div>
           <span class="text-xs font-semibold" style="color: var(--text-muted); letter-spacing: .04em;">建議下一步</span>
-          <p class="text-[15px] font-semibold mt-2 leading-snug">請以學生身分登入後才能看到畢業建議</p>
-          <p class="text-xs mt-1" style="color: var(--text-muted)">教師與訪客頁面不會顯示學生個人化的下一步建議。</p>
+          {% if not request.user.is_authenticated %}
+            <p class="text-[15px] font-semibold mt-2 leading-snug">請以學生身分登入後才能看到畢業建議</p>
+            <p class="text-xs mt-1" style="color: var(--text-muted)">訪客頁面不會顯示學生個人化的下一步建議。</p>
+          {% elif not is_student %}
+            <p class="text-[15px] font-semibold mt-2 leading-snug">目前帳號不是學生身分</p>
+            <p class="text-xs mt-1" style="color: var(--text-muted)">教師與管理帳號沒有畢業進度可追蹤，因此不顯示個人化的下一步建議。</p>
+          {% else %}
+            <p class="text-[15px] font-semibold mt-2 leading-snug">尚未加入任何畢業身分別</p>
+            <p class="text-xs mt-1" style="color: var(--text-muted)">在下方選擇主修、雙主修或輔修即可開始追蹤畢業進度；學程請至「學程推薦」頁加入。</p>
+          {% endif %}
         </div>
         <div class="mt-3">
-          {% if request.user.is_authenticated %}
-            <span class="text-xs" style="color: var(--text-muted)">目前帳號不是學生身分</span>
-          {% else %}
+          {% if not request.user.is_authenticated %}
             <a class="btn btn-primary btn-sm" href="{% url 'core:login' %}">登入</a>
+          {% elif is_student and available_identity_requirements %}
+            <a class="btn btn-primary btn-sm" href="#identity-join">前往選擇身分別</a>
           {% endif %}
         </div>
       </div>
@@ -128,14 +152,15 @@
   </div>
 
   {% if request.user.is_authenticated and available_identity_requirements %}
-    <div class="app-card p-5 mb-6" data-hot="identity-join">
+    <div class="app-card p-5 mb-6" id="identity-join" data-hot="identity-join">
       <div class="flex items-baseline justify-between mb-2">
         <h2 class="text-[15px] font-semibold">設定身分別</h2>
       </div>
       <p class="text-xs mb-3" style="color: var(--text-muted)">
         選擇主修、雙主修或輔修的畢業規則，系統會分別追蹤各身分別的學分完成度。學程請至「<a href="{% url 'graduation:programs' %}" style="color: var(--primary-700)">學程推薦</a>」頁加入。
       </p>
-      <form method="post" action="{% url 'graduation:identity-join' %}" class="flex items-center gap-2 flex-wrap">
+      <form method="post" action="{% url 'graduation:identity-join' %}" class="flex items-center gap-2 flex-wrap"
+            data-submit-once>
         {% csrf_token %}
         <select name="requirement_code" class="btn btn-sm" style="border: 1.5px solid var(--border); background: var(--bg-elevated); min-width: 260px;">
           {% for req in available_identity_requirements %}
@@ -240,6 +265,7 @@
 {% endblock %}
 
 {% block extra_scripts %}
+{% include "graduation/_submit_once.html" %}
 <script>
 (function () {
   function paintArrows() {

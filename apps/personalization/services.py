@@ -16,7 +16,7 @@ from datetime import date
 
 from apps.core import semester as current_semester
 from apps.core.models import CourseRecord
-from apps.core.services import course_record_to_domain
+from apps.core.services import course_records_to_domain
 from domain.personalization.calendar_sync import (
     ConsoleCalendarSyncAdapter,
     IcsExportAdapter,
@@ -72,11 +72,16 @@ def build_course_lookup() -> dict:
     """Hydrate every CourseRecord into a domain BaseCourse for adapter use.
 
     Returns a dict keyed by course code so adapter sync loops can look
-    courses up without N+1 queries.
+    courses up without N+1 queries. The meeting times are the CURRENT
+    term's (``apps.core.term_schedule``), which is the whole point for
+    UC-16: the exported .ics anchors every event on this term's week-1
+    Monday, so it must carry this term's weekdays and periods too.
     """
     return {
-        record.code: course_record_to_domain(record)
-        for record in CourseRecord.objects.select_related("teacher").all()
+        course.code: course
+        for course in course_records_to_domain(
+            CourseRecord.objects.select_related("teacher").all(),
+        )
     }
 
 
@@ -93,9 +98,20 @@ def build_ics_adapter(
     # Anchor calendar export at the active NTNU semester (sourced from
     # apps.core.semester) week-1 Monday by default. Override via kwarg
     # when re-using this builder for other semesters.
+    #
+    # The fallback used to be a hardcoded 114-1 anchor that no longer
+    # matched anything and never moved at rollover (and was itself a week
+    # late: 114-1 began 2025-09-01, not 2025-09-08).
+    # It fired whenever the POSTed ``semester_start`` failed to parse, so
+    # a malformed form value silently exported the current term's courses
+    # onto dates from a different academic year. Both branches now read
+    # the same constant every other page reads.
     return IcsExportAdapter(
         course_lookup=build_course_lookup(),
         semester_label=semester_label,
-        semester_start_monday=semester_start_monday or date(2025, 9, 8),
+        semester_start_monday=(
+            semester_start_monday
+            or date.fromisoformat(current_semester.START_MONDAY)
+        ),
         week_count=week_count,
     )

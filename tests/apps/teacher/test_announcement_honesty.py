@@ -17,6 +17,7 @@ import pytest
 from django.contrib.auth.models import User
 from django.urls import reverse
 
+from apps.core import semester as current_semester
 from apps.core.models import (
     CourseRecord,
     StudentCourseEnrollmentRecord,
@@ -111,7 +112,12 @@ def test_notifications_reach_current_takers_not_completed(
             student_id=sid, name=f"S{sid}", department="CSIE", grade=3,
         )
         StudentCourseEnrollmentRecord.objects.create(
-            student=student, course=course, semester="113-1", status=status,
+            # The audience is the students on the course THIS term, the
+            # same rule the teacher-side 收件 count applies, so the row
+            # has to carry the configured term. A hardcoded literal made
+            # the test assert delivery to a finished term's roster.
+            student=student, course=course,
+            semester=current_semester.CODE, status=status,
         )
         User.objects.create_user(username=sid, password="pw")
         client.force_login(User.objects.get(username=sid))

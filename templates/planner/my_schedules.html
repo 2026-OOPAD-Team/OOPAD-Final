@@ -3,11 +3,26 @@
 {% block title %}我的課表總覽 · NTNU CourseHub{% endblock %}
 {% block extra_head %}
 <style>
-  /* Mobile-only: give the enrolled table a real min width so .table-scroll
-     (mobile.css) can scroll it horizontally instead of crushing columns.
-     Desktop keeps the natural w-full layout; an unconditional min-width
-     would be clipped by the outer overflow-hidden wrapper there. */
+  /* Weekly grid — same .gs family the UC-10 空堂推薦 page uses, so the two
+     timetables read identically. Rendered server-side from ``grid_rows``
+     (no JS on this page). */
+  .gs { display: grid; grid-template-columns: 34px repeat(5, 1fr); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--bg-elevated); }
+  /* There is no my_schedules_m.html, so this is the phone render too: the
+     6-column grid scrolls horizontally instead of crushing into slivers. */
+  .gs-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .gs-cell { border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); min-height: 38px; padding: 2px; position: relative; }
+  .gs-cell:last-child { border-right: none; }
+  .gs-head { background: var(--bg-subtle); font-size: 10.5px; font-weight: 600; color: var(--text-muted); display: flex; align-items: center; justify-content: center; }
+  .gs-block { font-size: 10.5px; font-weight: 600; padding: 3px 4px; border-radius: 3px; line-height: 1.2; height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; overflow: hidden; }
+  .gs-conflict { background: var(--danger-50, #fef2f2); color: var(--danger-700); border: 1px solid var(--danger-500); }
+  [data-theme="dark"] .gs-conflict { background: rgba(220,80,80,.14); border-color: rgba(220,80,80,.4); }
+  .gs-flag { font-size: 9.5px; font-weight: 700; letter-spacing: .04em; }
   @media (max-width: 767px) {
+    .gs { min-width: 520px; }
+    /* Mobile-only: give the enrolled table a real min width so .table-scroll
+       (mobile.css) can scroll it horizontally instead of crushing columns.
+       Desktop keeps the natural w-full layout; an unconditional min-width
+       would be clipped by the outer overflow-hidden wrapper there. */
     .enrolled-table { min-width: 640px; }
   }
 </style>
@@ -78,7 +93,39 @@
           </div>
         </div>
 
-        {% if not enrolled_courses %}
+        {% if enrolled_courses %}
+          {% comment %}
+          UC-5 weekly grid, rendered from the view's ``grid_rows`` (rows =
+          periods 1-10 + A-E, columns = 週一..週五). A cell holding more than
+          one course carries the 衝堂 flag and names every course in it, so
+          the clash the stats line counts is visible where it happens. This
+          is the page 套用到課表 redirects to, so the card must show the
+          resulting timetable rather than an empty body.
+          {% endcomment %}
+          <div class="gs-scroll">
+            <div class="gs">
+              <div class="gs-cell gs-head"></div>
+              <div class="gs-cell gs-head">週一</div>
+              <div class="gs-cell gs-head">週二</div>
+              <div class="gs-cell gs-head">週三</div>
+              <div class="gs-cell gs-head">週四</div>
+              <div class="gs-cell gs-head">週五</div>
+              {% for row in grid_rows %}
+                <div class="gs-cell gs-head">{{ row.label }}</div>
+                {% for cell in row.cells %}
+                  <div class="gs-cell">
+                    {% if cell %}
+                      <div class="gs-block {% if cell.is_conflict %}gs-conflict{% else %}course-c{{ cell.color_index }}{% endif %}" data-slot="{{ cell.day }}-{{ row.period }}" title="{{ cell.names|join:'、' }}">
+                        <span>{% if cell.is_conflict %}{{ cell.names|join:'、' }}{% else %}{{ cell.course_name }}{% endif %}</span>
+                        {% if cell.is_conflict %}<span class="gs-flag">衝堂</span>{% endif %}
+                      </div>
+                    {% endif %}
+                  </div>
+                {% endfor %}
+              {% endfor %}
+            </div>
+          </div>
+        {% else %}
           <p class="text-sm" style="color: var(--text-muted)">
             目前沒有已加入的課程。先到 <a href="{% url 'courses:search' %}" style="color: var(--primary-700)">課程搜尋</a> 加幾門。
           </p>
@@ -193,9 +240,9 @@
         {% if past_semesters %}
           <ul class="space-y-2 text-[13px]">
             {% for past in past_semesters %}
-              <li class="flex justify-between items-center">
+              <li class="flex justify-between items-start gap-3">
                 <strong>{{ past.semester }}</strong>
-                <span class="text-xs" style="color: var(--text-muted)">{{ past.count }} 門 · {{ past.credits }} 學分</span>
+                <span class="text-xs text-right" style="color: var(--text-muted)">{{ past.notes|join:" · " }}</span>
               </li>
             {% endfor %}
           </ul>

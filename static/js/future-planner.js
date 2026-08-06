@@ -55,6 +55,13 @@
     searchUrl: payload.search_url || '/planner/future/search/',
     candidateBatchAddUrl: payload.candidate_batch_add_url || '/planner/candidates/batch-add/',
     available: payload.available !== false,
+    // Optimistic-concurrency token for the saved plan: the ISO
+    // updated_at of the row this page rendered, or null when nothing is
+    // saved yet. We hydrate ONCE and never poll, so a tab left open
+    // while another one saves is holding a stale snapshot; the token is
+    // what lets the server refuse that tab's write instead of letting
+    // it overwrite the newer plan (see doSave / applyServerPlan).
+    planVersion: payload.plan_version || null,
   };
 
   // Catalog search results (raw rows from /planner/future/search/).
@@ -586,6 +593,51 @@
     saveTimer = setTimeout(doSave, 500);
   }
 
+  function applyServerPlan(detail) {
+    // Replace the editable columns with the server's copy of the plan.
+    // `detail` is {"4": [{code,name,credits,prereqs}, ...], ...} — the
+    // same shape the page payload's current_plan carries, so the result
+    // is what a reload would have rendered. Past / current columns hold
+    // real enrollment data that never lives in the saved record, so
+    // they are left alone.
+    if (!detail || typeof detail !== 'object') return;
+    const dropped = [];
+    Object.keys(detail).forEach(key => {
+      const idxStr = String(key);
+      if (!isEditableSemester(Number(idxStr))) return;
+      // Remember what this tab had here so a chip it placed does not
+      // just evaporate — anything the server does not know about goes
+      // back to the tray, ready to be re-placed.
+      (state.plan[idxStr] || []).forEach(c => dropped.push(c));
+      state.plan[idxStr] = (detail[idxStr] || []).map(c => ({
+        code: c.code,
+        name: c.name,
+        credits: c.credits || 0,
+        category: c.category || '',
+        prereqs: c.prereqs || [],
+      }));
+    });
+    const placed = new Set();
+    Object.values(state.plan).forEach(list => list.forEach(c => placed.add(c.code)));
+    state.recommendations = state.recommendations.filter(c => !placed.has(c.code));
+    dropped.forEach(course => {
+      if (placed.has(course.code)) return;
+      if (state.recommendations.some(c => c.code === course.code)) return;
+      const original = (payload.predictions || []).find(p => p.code === course.code);
+      state.recommendations.push({
+        code: course.code,
+        name: course.name,
+        annotation: original ? (original.annotation || '') : '',
+        credits: course.credits || 0,
+        category: course.category || '',
+        reason: original ? (original.reason || '') : '',
+        is_required: original ? !!original.is_required : false,
+        prereqs: course.prereqs || [],
+      });
+    });
+    rerender();
+  }
+
   function setStatus(text, kind) {
     const el = document.getElementById('future-save-status');
     if (!el) return;
@@ -623,7 +675,7 @@
     if (!state.available) return;
     inflight = true;
     setStatus('儲存中…', 'info');
-    const body = JSON.stringify({ plan: planForSave() });
+    const body = JSON.stringify({ plan: planForSave(), version: state.planVersion });
     fetch(state.saveUrl, {
       method: 'POST',
       credentials: 'same-origin',
@@ -637,10 +689,27 @@
       .then(({ status, data }) => {
         inflight = false;
         if (status === 200 && data && data.ok) {
+          // Move our baseline forward, otherwise the NEXT save from this
+          // tab would quote the token the server just superseded.
+          state.planVersion = data.version || data.saved_at || state.planVersion;
           const ts = new Date();
           const hh = String(ts.getHours()).padStart(2, '0');
           const mm = String(ts.getMinutes()).padStart(2, '0');
           setStatus(`已儲存 ${hh}:${mm}`, 'ok');
+        } else if (status === 409 && data && data.code === 'stale_plan') {
+          // Somebody else (another tab, another device) saved after this
+          // page loaded, so our snapshot is older than the stored plan
+          // and this write would have erased their courses. The server
+          // refused it and sent its copy back: take that, and say
+          // plainly that the last change did not persist. Never paint
+          // 已儲存 here, and do not re-send — a retry would re-apply the
+          // very edit that was just rejected.
+          console.warn('UC-9: future plan save refused as stale, reloading server copy');
+          clearTimeout(saveTimer);
+          state.planVersion = data.version || null;
+          applyServerPlan(data.plan_detail);
+          setStatus('未儲存：計畫已在其他地方更新', 'err');
+          showToast('這份計畫已在其他分頁或裝置更新過，畫面已換成最新版本，剛才的調整沒有儲存，請重新安排。', 'err');
         } else {
           const msg = (data && data.error) || `HTTP ${status}`;
           setStatus(`儲存失敗：${msg}`, 'err');

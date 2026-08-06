@@ -12,6 +12,7 @@ import re
 
 import pytest
 
+from apps.core import semester as current_semester
 from apps.core.models import (
     CourseRecord,
     StudentCourseEnrollmentRecord,
@@ -67,7 +68,11 @@ def test_course_detail_view_counts_live_enrollments(client) -> None:
     StudentCourseEnrollmentRecord.objects.create(
         student=student,
         course=course,
-        semester="2026-1",
+        # The count is current-term only (it is rendered over the
+        # per-term ``capacity``), so a row meant to be counted has to
+        # carry the configured term rather than a literal that goes
+        # stale at the next rollover.
+        semester=current_semester.CODE,
         status=StudentCourseEnrollmentRecord.Status.ENROLLED,
     )
     response = client.get(f"/reviews/{course.code}/")
@@ -81,7 +86,7 @@ def test_course_detail_view_drops_dropped_enrollments(client) -> None:
     StudentCourseEnrollmentRecord.objects.create(
         student=student,
         course=course,
-        semester="2026-1",
+        semester=current_semester.CODE,
         status=StudentCourseEnrollmentRecord.Status.DROPPED,
     )
     response = client.get(f"/reviews/{course.code}/")

@@ -169,13 +169,15 @@ def test_credit_buckets_derive_from_completed_timeline() -> None:
     assert buckets == {"CSU": 9, "01UG": 6}
 
 
-def test_current_term_enrollments_are_114_2() -> None:
+def test_current_term_enrollments_follow_the_configured_term() -> None:
     call_command("seed_data", stdout=io.StringIO())
     enrolled = StudentCourseEnrollmentRecord.objects.filter(
         status=StudentCourseEnrollmentRecord.Status.ENROLLED,
     )
     assert enrolled.exists()
-    assert set(enrolled.values_list("semester", flat=True)) == {"114-2"}
+    assert set(enrolled.values_list("semester", flat=True)) == {
+        current_semester.CODE,
+    }
 
 
 def test_seed_creates_core_offering_for_current_term_courses() -> None:
@@ -186,20 +188,241 @@ def test_seed_creates_core_offering_for_current_term_courses() -> None:
     term, or the gate 409s every legitimate enroll on a seeded DB.
     """
     call_command("seed_data", stdout=io.StringIO())
-    # CSU0018 (演算法) runs 114-2 in COURSE_OFFERINGS — it must have a
-    # current-term core.CourseOffering so the gate lets it through.
+    if current_semester.TERM == 3:
+        pytest.skip("暑修 seeds the whole catalog; see the 114-3 test below")
+    # CSU0011 (離散數學) has only ever run in a spring term and CSU0013
+    # (資料結構) only in an autumn one, so exactly one of them belongs to
+    # the configured term — whichever half it is. Both are COMPLETED for
+    # every demo student who took them, so no current-term enrollment
+    # overrides their half (see the two 半 tests below).
+    spring_only, autumn_only = "CSU0011", "CSU0013"
+    offered, withheld = (
+        (autumn_only, spring_only) if current_semester.TERM == 1
+        else (spring_only, autumn_only)
+    )
     assert CourseOffering.objects.filter(
-        course_code="CSU0018",
+        course_code=offered,
         year=current_semester.YEAR,
         term=current_semester.TERM,
-    ).exists()
-    # CSU0013 (資料結構) is an autumn-only course (114-1, never 114-2);
-    # it correctly gets NO current-term offering.
+    ).exists(), f"{offered} has no {current_semester.CODE} offering to enroll into"
     assert not CourseOffering.objects.filter(
-        course_code="CSU0013",
+        course_code=withheld,
         year=current_semester.YEAR,
         term=current_semester.TERM,
+    ).exists(), f"{withheld} does not run in term {current_semester.TERM}"
+
+
+def _configure_term(monkeypatch, code: str) -> None:
+    """Point the seeder at ``code`` the way an operator's rollover does."""
+    year, term = current_semester.parse_code(code)
+    monkeypatch.setattr(current_semester, "CODE", code)
+    monkeypatch.setattr(current_semester, "YEAR", year)
+    monkeypatch.setattr(current_semester, "TERM", term)
+
+
+@pytest.mark.parametrize("code", ["114-2", "115-1", "115-2", "114-3", "116-1"])
+def test_a_seeded_db_has_current_term_offerings_whatever_the_term(
+    monkeypatch, code: str,
+) -> None:
+    """The runbook's own rule: a term never becomes current without offerings.
+
+    ``_seed_current_offerings`` used to pick rows by matching the
+    configured semester string against ``COURSE_OFFERINGS``, whose
+    timelines stop at 114-2. The moment the operator rolled the term
+    forward the seeder created zero ``core.CourseOffering`` rows, so
+    every demo / dev / CI database answered 本學期未開課，無法選課 for
+    every course.
+    """
+    _configure_term(monkeypatch, code)
+    call_command("seed_data", stdout=io.StringIO())
+
+    assert CourseOffering.objects.filter(
+        year=current_semester.YEAR, term=current_semester.TERM,
+    ).exists(), f"no current-term offering seeded for {code}"
+
+
+def test_the_demo_timeline_overrides_the_offering_half(monkeypatch) -> None:
+    """Where the two rules disagree, the demo timeline is the one that wins.
+
+    演算法 (CSU0018) was authored as a spring course, but re-anchoring the
+    timeline seats three demo students in it at 115-1. Picking the roster
+    by half alone left them enrolled in a course the same database called
+    未開課: dropping it could not be undone (409 本學期未開課，無法選課)
+    and it was missing from 批次加課. Which half a demo course is filed
+    under is fiction; the demo flows working is the point.
+    """
+    _configure_term(monkeypatch, "115-1")
+    call_command("seed_data", stdout=io.StringIO())
+
+    assert StudentCourseEnrollmentRecord.objects.filter(
+        course__code="CSU0018", semester="115-1",
+        status=StudentCourseEnrollmentRecord.Status.ENROLLED,
     ).exists()
+    assert CourseOffering.objects.filter(
+        course_code="CSU0018", year=115, term=1,
+    ).exists()
+    # 資料結構 is an autumn course and belongs in an autumn term anyway.
+    assert CourseOffering.objects.filter(
+        course_code="CSU0013", year=115, term=1,
+    ).exists()
+
+
+def test_a_course_no_demo_student_sits_in_still_follows_its_half(
+    monkeypatch,
+) -> None:
+    """The half pattern still shapes the rest of the roster.
+
+    資料結構 (CSU0013) has only ever run in term 1 and every demo row for
+    it is COMPLETED, so nothing overrides the pattern in a spring term.
+    """
+    _configure_term(monkeypatch, "115-2")
+    call_command("seed_data", stdout=io.StringIO())
+
+    assert not StudentCourseEnrollmentRecord.objects.filter(
+        course__code="CSU0013", semester="115-2",
+    ).exists()
+    assert not CourseOffering.objects.filter(
+        course_code="CSU0013", year=115, term=2,
+    ).exists()
+    # ...while the spring half of the catalog is offered as before.
+    assert CourseOffering.objects.filter(
+        course_code="CSU0018", year=115, term=2,
+    ).exists()
+
+
+@pytest.mark.parametrize("code", ["114-2", "115-1", "115-2", "114-3", "116-1"])
+def test_a_seeded_db_puts_the_demo_student_in_the_configured_term(
+    monkeypatch, code: str,
+) -> None:
+    """The other half of the rollover: offerings alone are not a demo.
+
+    The offering pass already followed the configured term, but the
+    per-student timeline was a table of literal 114-2 strings. With the
+    active-schedule queries scoped to 本學期 those rows stopped being
+    merely stale and became invisible: a database seeded at 115-1 gave
+    the headline demo account zero current-term enrollments, so 當前課表
+    was blank, the ICS export carried no events and the planner had
+    nothing to plan.
+    """
+    _configure_term(monkeypatch, code)
+    call_command("seed_data", stdout=io.StringIO())
+
+    rows = StudentCourseEnrollmentRecord.objects.filter(
+        student__student_id="41143203s", semester=code,
+    )
+    assert rows.filter(
+        status=StudentCourseEnrollmentRecord.Status.ENROLLED,
+    ).count() >= 2, f"no current-term enrollments seeded for {code}"
+    assert rows.filter(
+        status=StudentCourseEnrollmentRecord.Status.PLANNED,
+    ).exists(), f"no current-term planned rows seeded for {code}"
+
+
+@pytest.mark.parametrize("code", ["114-2", "115-1", "115-2", "114-3", "116-1"])
+def test_every_seeded_active_enrollment_is_offered_this_term(
+    monkeypatch, code: str,
+) -> None:
+    """The two halves of the seeder must agree about the current term.
+
+    ``rebase_semester`` files every demo enrollment under the configured
+    term, but the offering roster was picked from the autumn/spring half
+    of the original hardcoded timeline. At an autumn term the two
+    disagree, and a course a demo student is sitting in has no
+    ``core.CourseOffering``: 退選 then 選課 answers 409 本學期未開課，
+    無法選課 and the course is missing from 批次加課.
+    """
+    _configure_term(monkeypatch, code)
+    call_command("seed_data", stdout=io.StringIO())
+
+    active = list(
+        StudentCourseEnrollmentRecord.objects.filter(
+            semester=code,
+            status__in=(
+                StudentCourseEnrollmentRecord.Status.ENROLLED,
+                StudentCourseEnrollmentRecord.Status.PLANNED,
+            ),
+        ).select_related("course")
+    )
+    assert len(active) >= 12, f"the demo timeline did not land in {code}"
+
+    year, term = current_semester.parse_code(code)
+    offered = set(
+        CourseOffering.objects.filter(year=year, term=term).values_list(
+            "course_code", flat=True,
+        )
+    )
+    missing = sorted({row.course.code for row in active} - offered)
+    assert not missing, (
+        f"{len(missing)} course(s) a demo student is sitting in have no "
+        f"{code} offering, so the 選課 gate 409s them: {missing}"
+    )
+
+
+def test_the_seeded_history_stays_strictly_behind_the_configured_term(
+    monkeypatch,
+) -> None:
+    """Re-anchoring must SHIFT the timeline, not relabel it.
+
+    A COMPLETED row stamped with the current term would hand the
+    graduation tracker credits the student is still sitting in, and a
+    student cannot have finished a course this term on day one.
+    """
+    _configure_term(monkeypatch, "115-1")
+    call_command("seed_data", stdout=io.StringIO())
+
+    completed = set(
+        StudentCourseEnrollmentRecord.objects
+        .filter(status=StudentCourseEnrollmentRecord.Status.COMPLETED)
+        .values_list("semester", flat=True)
+    )
+    assert completed
+    for code in completed:
+        assert current_semester.parse_code(code) < (115, 1), (
+            f"COMPLETED row filed under {code}, which is not in the past"
+        )
+
+
+def test_a_redeploy_after_a_rollover_never_rewrites_real_enrollments(
+    monkeypatch,
+) -> None:
+    """F03: the demo timeline is user-mutable data.
+
+    seed_data runs on every deploy. Re-anchoring must not turn the next
+    deploy after a term rollover into a rewrite of whatever students
+    actually enrolled in — the skip-if-populated guard still owns that.
+    """
+    call_command("seed_data", stdout=io.StringIO())
+    before = set(
+        StudentCourseEnrollmentRecord.objects.values_list(
+            "student__student_id", "course__code", "semester",
+        )
+    )
+
+    _configure_term(monkeypatch, "116-1")
+    out = io.StringIO()
+    call_command("seed_data", stdout=out)
+
+    assert "demo timeline: skipped" in out.getvalue()
+    assert not StudentCourseEnrollmentRecord.objects.filter(
+        semester="116-1",
+    ).exists()
+    assert set(
+        StudentCourseEnrollmentRecord.objects.values_list(
+            "student__student_id", "course__code", "semester",
+        )
+    ) == before
+
+
+def test_a_summer_term_falls_back_to_the_whole_catalog_and_says_so(
+    monkeypatch,
+) -> None:
+    """No seeded course has a 暑修 timeline, and an empty term is worse."""
+    _configure_term(monkeypatch, "114-3")
+    out = io.StringIO()
+    call_command("seed_data", stdout=out)
+
+    assert CourseOffering.objects.filter(year=114, term=3).exists()
+    assert "no seeded course" in out.getvalue()
 
 
 def test_seeded_current_term_course_can_be_enrolled(client) -> None:
@@ -227,6 +450,45 @@ def test_seeded_current_term_course_can_be_enrolled(client) -> None:
     assert StudentCourseEnrollmentRecord.objects.filter(
         student__student_id="41143205s",
         course__code="01UG004",
+        status=StudentCourseEnrollmentRecord.Status.ENROLLED,
+    ).exists()
+
+
+def test_a_dropped_demo_course_can_be_selected_again(client) -> None:
+    """The user-visible shape of the two halves disagreeing.
+
+    41143203s is seeded ENROLLED in 演算法 (CSU0018) this term, whichever
+    term that is. 退選 then 選課 again is the headline planner demo, and
+    it answered 409 本學期未開課，無法選課 on every freshly seeded demo,
+    dev or CI instance whose configured term was an autumn one, because
+    the offering roster followed the half 演算法 was authored in instead
+    of the term its enrollment had been re-anchored onto.
+    """
+    import json
+
+    from django.contrib.auth.models import User
+
+    call_command("seed_data", stdout=io.StringIO())
+    client.force_login(User.objects.get(username="41143203s"))
+
+    dropped = client.post(
+        "/planner/drop/",
+        data=json.dumps({"course_code": "CSU0018"}),
+        content_type="application/json",
+    )
+    assert dropped.status_code == 200, dropped.content
+
+    response = client.post(
+        "/planner/enroll/",
+        data=json.dumps({"course_code": "CSU0018"}),
+        content_type="application/json",
+    )
+    assert response.status_code == 200, response.content
+    assert response.json()["ok"] is True
+    assert StudentCourseEnrollmentRecord.objects.filter(
+        student__student_id="41143203s",
+        course__code="CSU0018",
+        semester=current_semester.CODE,
         status=StudentCourseEnrollmentRecord.Status.ENROLLED,
     ).exists()
 

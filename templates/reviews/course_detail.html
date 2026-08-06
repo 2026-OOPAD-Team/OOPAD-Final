@@ -105,7 +105,13 @@
           {% endif %}
         </div>
         <h1 class="text-[26px] font-bold tracking-tight"{% if course_annotation %} title="{{ course_annotation }}"{% endif %}>{{ course.name }}</h1>
-        <p class="text-sm mt-1" style="color: var(--text-muted)">{{ course.teacher.name }} {{ course.teacher.title }} · {{ course.credits }} 學分 · {{ course_record.classroom|default:"教室未定" }}</p>
+        {% comment %}
+        course_classroom is the term-resolved room (apps.core.term_schedule),
+        the same source the 時段 line below reads. Taking the room off
+        course_record.classroom printed this term's hours next to whatever
+        room the catalog row was last written with.
+        {% endcomment %}
+        <p class="text-sm mt-1" style="color: var(--text-muted)">{{ course.teacher.name }} {{ course.teacher.title }} · {{ course.credits }} 學分 · {{ course_classroom|default:"教室未定" }}</p>
         <div class="detail-meta flex items-center gap-4 mt-3 text-sm">
           <span class="inline-flex items-center gap-1.5"><span style="color: var(--accent-500)" id="cal-icon"></span>{{ timeslots_display|default:"時段未定" }}</span>
           <span class="detail-meta-enroll inline-flex items-center gap-1.5"><span style="color: var(--text-muted)" id="user-icon"></span>{{ enrolled_count }} / {{ course_record.capacity|default:"--" }} 人</span>

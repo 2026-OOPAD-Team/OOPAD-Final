@@ -11,6 +11,7 @@ from __future__ import annotations
 import pytest
 from django.urls import reverse
 
+from apps.core import semester as current_semester
 from apps.core.models import (
     CourseOffering,
     CourseRecord,
@@ -47,8 +48,11 @@ def _seed(num_ge: int = 2) -> StudentRecord:
         code="AAA0000", name="已選課程", credits=3, teacher=teacher,
         category="required", timeslots=[{"day": 1, "period": 1}], capacity=40,
     )
+    # The already-enrolled row only excludes AAA0000 while it sits in the
+    # term the page is scoped to, so it must follow the configured term
+    # rather than a literal that goes stale at the next rollover.
     StudentCourseEnrollmentRecord.objects.create(
-        student=student, course=enrolled, semester="114-2",
+        student=student, course=enrolled, semester=current_semester.CODE,
         status=StudentCourseEnrollmentRecord.Status.ENROLLED,
     )
     CourseRecord.objects.create(

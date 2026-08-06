@@ -160,6 +160,58 @@ class CourseOffering(models.Model):
         return f"[{self.school} {self.year}-{self.term}] {self.serial_number} {self.name}"
 
 
+class CourseTermScheduleOverride(models.Model):
+    """A teacher's per-term correction of when / where a course meets.
+
+    Scheduling data belongs to a term, not to the catalog: readers take
+    it from that term's ``CourseOffering`` (see
+    ``apps.core.term_schedule``). A teacher editing UC-18 must still be
+    able to move their own class, and that edit must survive a re-import
+    of the same term — ``import_term_offerings._sync_timeslots``
+    rewrites ``CourseOfferingTimeSlot`` wholesale, so writing the edit
+    onto the offering would be reverted the next time the operator ran
+    the importer. This table is the one place neither importer touches,
+    which is why the override lives here instead of on the offering.
+
+    The row is written only while the teacher's schedule differs from
+    what the term's own data says; editing the time back to the
+    offering's deletes it, so an override never outlives the
+    disagreement that created it. ``CourseRecord.timeslots`` keeps
+    carrying the edit as well (the portal's own form reads it, and it is
+    the fallback for terms that have no offering), so nothing here is
+    the sole copy of a teacher's work.
+
+    Keyed by course + term rather than by offering because enrolment,
+    the catalog and the portal are all per course code: one term can
+    list the same code under several 開課序號, and the portal edits the
+    course, not a section.
+    """
+
+    course = models.ForeignKey(
+        CourseRecord,
+        on_delete=models.CASCADE,
+        related_name="schedule_overrides",
+    )
+    year = models.PositiveSmallIntegerField()
+    term = models.PositiveSmallIntegerField()
+    # Same JSON shape as ``CourseRecord.timeslots`` so both go through
+    # ``apps.core.services._timeslot_from_dict`` unchanged.
+    timeslots = models.JSONField(default=list, blank=True)
+    classroom = models.CharField(max_length=512, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["course", "year", "term"],
+                name="unique_course_term_schedule_override",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"[{self.year}-{self.term}] {self.course.code} schedule override"
+
+
 class SchoolPeriodSchedule(models.Model):
     """定義各校與各校區節次與時間的對應關係。"""
     school = models.CharField(max_length=16)

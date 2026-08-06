@@ -8,11 +8,17 @@ from __future__ import annotations
 from datetime import time
 from functools import lru_cache
 
+from django.db.models import Q
+
 from apps.core.models import (
     CourseRecord,
     SchoolPeriodSchedule,
-    StudentRecord,
     TeacherRecord,
+)
+from apps.core.term_schedule import (
+    TermScheduleIndex,
+    current_term_index,
+    effective_timeslots,
 )
 from domain.core.course import (
     BaseCourse,
@@ -20,7 +26,6 @@ from domain.core.course import (
     GeneralEduCourse,
     RequiredCourse,
 )
-from domain.core.student import Student
 from domain.core.teacher import Teacher
 from domain.core.timeslot import TimeSlot, WeekParity
 
@@ -112,9 +117,24 @@ _CATEGORY_MAP = {
 }
 
 
-def course_record_to_domain(record: CourseRecord) -> BaseCourse:
+def course_record_to_domain(
+    record: CourseRecord, *, index: TermScheduleIndex | None = None,
+) -> BaseCourse:
+    """Hydrate one catalog row, with the CURRENT term's meeting times.
+
+    The times come from ``apps.core.term_schedule`` rather than straight
+    off ``record.timeslots``: this term's offering (or the teacher's
+    override for it) speaks for the schedule, and the catalog row is the
+    fallback. Without that, every reader downstream of this function —
+    the grid, conflict detection, the search time filters, the ICS
+    export — renders whatever term the catalog row was last written in.
+
+    Pass ``index`` (from ``current_term_index``) when hydrating more
+    than one row; each call without it resolves with its own queries.
+    """
     cls = _CATEGORY_MAP[record.category]
     school = getattr(record, "school", "ntnu") or "ntnu"
+    slots = effective_timeslots(record, index=index)
     # Domain courses carry the display name; the 通識 admission-cohort
     # annotation stays on the ORM row (``CourseRecord.name_annotation``)
     # and surfaces as hover info where the UI wants it.
@@ -122,10 +142,22 @@ def course_record_to_domain(record: CourseRecord) -> BaseCourse:
         code=record.code,
         name=record.display_name,
         credits=record.credits,
-        timeslots=tuple(_timeslot_from_dict(d, default_school=school) for d in record.timeslots),
+        timeslots=tuple(_timeslot_from_dict(d, default_school=school) for d in slots),
         prereqs=tuple(record.prereq_codes),
         teacher=teacher_record_to_domain(record.teacher),
     )
+
+
+def course_records_to_domain(records) -> list[BaseCourse]:
+    """Hydrate many catalog rows against ONE shared term index.
+
+    The bulk form matters: ``build_course_lookup`` / ``list_all_courses``
+    and the search page hydrate the whole 13K-row catalog, and resolving
+    the term per row would put three queries behind each one.
+    """
+    records = list(records)
+    index = current_term_index(records)
+    return [course_record_to_domain(record, index=index) for record in records]
 
 
 def get_period_window(
@@ -185,29 +217,34 @@ def school_period_map(school: str, campus: str = "") -> dict[str, tuple[time, ti
     return {code: (start, end) for code, start, end in rows}
 
 
-def current_term_courses(student: StudentRecord) -> list[BaseCourse]:
-    """Return BaseCourse domain objects the student is currently enrolled in."""
-    # Local import to avoid circular dependency at module load time.
-    from apps.core.models import StudentCourseEnrollmentRecord  # noqa: PLC0415
-    enrollments = (
-        StudentCourseEnrollmentRecord.objects
-        .filter(student=student, status=StudentCourseEnrollmentRecord.Status.ENROLLED)
-        .select_related("course__teacher")
-    )
-    return [course_record_to_domain(e.course) for e in enrollments]
+def live_enrollment_filter() -> Q:
+    """``Q`` matching a course's CURRENT-TERM on-schedule enrollment rows.
 
+    The course-side counterpart of
+    ``apps.planner.services.active_enrollments``, which answers the same
+    question for one student. Written against the ``CourseRecord``
+    reverse accessor, so it drops straight into
+    ``Count("enrollments", filter=live_enrollment_filter())``.
 
-def student_record_to_domain(record: StudentRecord) -> Student:
-    """Convert StudentRecord ORM to domain Student.
+    Every 「N / M 人」 in the product is this numerator over
+    ``CourseRecord.capacity``, and capacity is a per-term number that
+    ``EnrollView._eligibility_gate`` compares against current-term rows
+    only. An all-time count therefore renders 60/50 beside a course that
+    still has free seats, and told a teacher an announcement would reach
+    students who graduated years ago. The same rule decides who receives
+    that announcement, so publish side and read side agree.
 
-    enrolled_courses is populated from StudentCourseEnrollmentRecord rows
-    with status=ENROLLED. Past completed courses live in the same table
-    with status=COMPLETED — query them directly when needed.
+    ``ACTIVE_ENROLLMENT_STATUSES`` is imported inside the function on
+    purpose: ``apps.planner.services`` imports this module at module
+    load, so taking it at the top would close an import cycle. Sourcing
+    the pair from there rather than restating it keeps ONE definition of
+    "on the timetable right now" for the student-side and course-side
+    readers alike.
     """
-    return Student(
-        student_id=record.student_id,
-        name=record.name,
-        department=record.department,
-        grade=record.grade,
-        enrolled_courses=current_term_courses(record),
+    from apps.core import semester as current_semester  # noqa: PLC0415
+    from apps.planner.services import ACTIVE_ENROLLMENT_STATUSES  # noqa: PLC0415
+
+    return Q(
+        enrollments__semester=current_semester.CODE,
+        enrollments__status__in=ACTIVE_ENROLLMENT_STATUSES,
     )

@@ -15,6 +15,7 @@ import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
+from apps.core import semester as current_semester
 from apps.core.models import (
     CourseRecord,
     StudentCourseEnrollmentRecord,
@@ -60,13 +61,13 @@ def _seed_student_with_two_courses() -> StudentRecord:
     StudentCourseEnrollmentRecord.objects.create(
         student=student,
         course=course_a,
-        semester="2026-1",
+        semester=current_semester.CODE,
         status=StudentCourseEnrollmentRecord.Status.ENROLLED,
     )
     StudentCourseEnrollmentRecord.objects.create(
         student=student,
         course=course_b,
-        semester="2026-1",
+        semester=current_semester.CODE,
         status=StudentCourseEnrollmentRecord.Status.PLANNED,
     )
     # Add an unrelated catalog row that the trim must NOT bleed into the

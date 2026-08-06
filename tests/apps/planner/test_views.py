@@ -12,6 +12,7 @@ import json
 
 import pytest
 
+from apps.core import semester as current_semester
 from apps.core.models import (
     CourseRecord,
     StudentCourseEnrollmentRecord,
@@ -56,13 +57,13 @@ def _seed_student_with_courses() -> StudentRecord:
     StudentCourseEnrollmentRecord.objects.create(
         student=student,
         course=course_a,
-        semester="2026-1",
+        semester=current_semester.CODE,
         status=StudentCourseEnrollmentRecord.Status.ENROLLED,
     )
     StudentCourseEnrollmentRecord.objects.create(
         student=student,
         course=course_b,
-        semester="2026-1",
+        semester=current_semester.CODE,
         status=StudentCourseEnrollmentRecord.Status.PLANNED,
     )
     return student
@@ -716,7 +717,7 @@ def test_empty_slots_view_payload_lists_occupied_cells(client) -> None:
     StudentCourseEnrollmentRecord.objects.create(
         student=student,
         course=sustainability,
-        semester="2026-1",
+        semester=current_semester.CODE,
         status=StudentCourseEnrollmentRecord.Status.ENROLLED,
     )
     response = client.get("/planner/empty-slots/")

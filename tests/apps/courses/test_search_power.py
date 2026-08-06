@@ -16,6 +16,7 @@ import json
 import logging
 
 import pytest
+from django.contrib.auth.models import User
 from django.urls import reverse
 
 from apps.core.models import CourseRecord, StudentRecord, TeacherRecord
@@ -68,6 +69,15 @@ def catalog():
     course("NET001", "網路安全實務", 3)
     course("MISC01", "哲學概論", 4)
     return teacher
+
+
+@pytest.fixture
+def signed_in(client):
+    """強制模型解析 is a signed-in-only control, so the rerank path needs
+    an authenticated client."""
+    user = User.objects.create_user(username="sp001", password="testpass123")
+    client.force_login(user)
+    return user
 
 
 def _search(client, monkeypatch, query, llm_json, **params):
@@ -167,7 +177,7 @@ def test_reranker_parses_order_and_pads_omissions() -> None:
         junk.rerank("q", ["a"])
 
 
-def test_force_llm_reranks_results(client, catalog, monkeypatch):
+def test_force_llm_reranks_results(client, catalog, monkeypatch, signed_in):
     monkeypatch.setattr(
         "apps.courses.views._anthropic_rerank_call",
         lambda prompt: "[2, 1]",
@@ -184,7 +194,7 @@ def test_force_llm_reranks_results(client, catalog, monkeypatch):
     assert "結果已由模型依相關性重新排序" in response.content.decode("utf-8")
 
 
-def test_rerank_skipped_without_force_llm(client, catalog, monkeypatch):
+def test_rerank_skipped_without_force_llm(client, catalog, monkeypatch, signed_in):
     calls: list[str] = []
     monkeypatch.setattr(
         "apps.courses.views._anthropic_rerank_call",
@@ -198,7 +208,7 @@ def test_rerank_skipped_without_force_llm(client, catalog, monkeypatch):
     assert calls == []
 
 
-def test_rerank_failure_keeps_bm25_order(client, catalog, monkeypatch):
+def test_rerank_failure_keeps_bm25_order(client, catalog, monkeypatch, signed_in):
     def boom(prompt):
         raise RuntimeError("api down")
 
@@ -213,7 +223,7 @@ def test_rerank_failure_keeps_bm25_order(client, catalog, monkeypatch):
     assert codes[0] == "ZSEC02"
 
 
-def test_rerank_failure_is_logged(client, catalog, monkeypatch, caplog):
+def test_rerank_failure_is_logged(client, catalog, monkeypatch, caplog, signed_in):
     # F19: the fallback must stay (nl_reranked False) but the swallowed
     # exception must no longer be silent — it needs a WARNING with the
     # traceback so a broken reranker is diagnosable in prod logs.

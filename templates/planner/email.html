@@ -43,8 +43,8 @@
         <p class="text-xs font-semibold mb-2" style="color: var(--text-muted); letter-spacing: .04em;">加簽課程</p>
         <p class="text-[15px] font-semibold">{{ course.name }}</p>
         <p class="text-[12px] mt-0.5" style="color: var(--text-muted)">{{ course.code }} · {{ teacher_name }} · {{ course.credits }} 學分</p>
-        {% if course.classroom %}
-          <p class="text-[12px] mt-1" style="color: var(--text-muted)">教室：{{ course.classroom }}</p>
+        {% if course_classroom %}
+          <p class="text-[12px] mt-1" style="color: var(--text-muted)">教室：{{ course_classroom }}</p>
         {% endif %}
         <a href="{% url 'reviews:detail' course_code=course.code %}" class="btn btn-secondary btn-sm w-full mt-3">課程詳情 →</a>
       </section>

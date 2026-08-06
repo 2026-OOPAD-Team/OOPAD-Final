@@ -11,6 +11,7 @@ from django.contrib.auth.models import User
 from django.test import Client
 from django.urls import reverse
 
+from apps.core import semester as current_semester
 from apps.core.models import (
     CourseOffering,
     CourseRecord,
@@ -70,18 +71,23 @@ def test_feasibility_uses_core_offering_history_not_hand_written_records():
     # 沒有可用開課紀錄. The heuristic also projects the yearly staple forward
     # to a future target year.
     student, staple, never = _major_with_two_required_courses()
-    for year in (111, 112, 113):
+    # The staple has to sit inside the heuristic's recent-years window,
+    # which is anchored on 本學期 — literal academic years stop being
+    # "recent" the moment the term rolls forward.
+    year_now = current_semester.YEAR
+    for year in (year_now - 3, year_now - 2, year_now - 1):
         CourseOffering.objects.create(
             school="ntnu", year=year, term=1, serial_number=f"S{year}",
             course_code="CSU0001", name="程式設計（一）", credits=3,
             category="required",
         )
+    target = f"{year_now + 2}-1"
 
-    plan = build_graduation_plan(student, target_semester="116-1")
+    plan = build_graduation_plan(student, target_semester=target)
 
     # Heuristic ran: the yearly-staple term-1 course is projected forward
-    # through the target year 116.
-    assert "116-1" in plan.course_offering_semesters["CSU0001"]
+    # through the target year.
+    assert target in plan.course_offering_semesters["CSU0001"]
     # The never-offered course has no history at all.
     assert "CSU9999" not in plan.course_offering_semesters
 
@@ -97,8 +103,8 @@ def test_feasibility_uses_core_offering_history_not_hand_written_records():
 
 
 def test_build_offering_semesters_drops_stopped_ancient_offering():
-    # Offered a single time long ago (105-1, strictly before the current
-    # 114-2 term) and never since → not a recent staple, and the stale row is
+    # Offered a single time long ago (105-1, strictly before whatever term
+    # is current) and never since → not a recent staple, and the stale row is
     # NOT takeable, so the projection window drops it to an empty tuple. The
     # domain then correctly reports 沒有可用開課紀錄 instead of mistaking the
     # ancient row for availability.

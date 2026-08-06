@@ -61,7 +61,7 @@
     <p class="text-[12px] mb-3" style="color:var(--text-muted)">
       選擇主修、雙主修或輔修的畢業規則，系統會分別追蹤各身分別的學分完成度。學程請至「<a href="{% url 'graduation:programs' %}" style="color: var(--primary-700)">學程推薦</a>」頁加入。
     </p>
-    <form method="post" action="{% url 'graduation:identity-join' %}">
+    <form method="post" action="{% url 'graduation:identity-join' %}" data-submit-once>
       {% csrf_token %}
       <select name="requirement_code" class="w-full mb-2" style="border: 1.5px solid var(--border); border-radius: 10px; background: var(--bg-elevated); color: var(--text); min-height: 44px; font-size: 16px; padding: 0 12px;">
         {% for req in available_identity_requirements %}
@@ -80,6 +80,7 @@
       <span class="inline-flex items-center gap-2">
         <span class="text-[10px]" style="color:var(--text-muted)">{{ item.academic_year }} 學年度</span>
         <form method="post" action="{% url 'graduation:identity-leave' %}" class="inline m-0"
+              data-submit-once
               onsubmit="return confirm('確定要移除「{{ item.name }}」身分別？進度追蹤將停止，已修課程不受影響。');">
           {% csrf_token %}
           <input type="hidden" name="requirement_code" value="{{ item.code }}">
@@ -137,6 +138,7 @@
 {% endblock %}
 
 {% block extra_scripts %}
+{% include "graduation/_submit_once.html" %}
 <script>
 document.querySelectorAll('[data-progress-width]').forEach((bar) => {
   bar.style.width = `${bar.dataset.progressWidth}%`;
