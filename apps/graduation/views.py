@@ -11,6 +11,7 @@ from apps.graduation.services import (
     build_graduation_plan,
     compute_feasibility_tabs,
     default_target_semester,
+    has_degree_identity,
     load_student_taken_credits,
     load_student_total_completed_credits,
     recommend_programs_for_student,
@@ -40,6 +41,17 @@ _IDENTITY_ORDER = {
 _compute_feasibility_tabs = compute_feasibility_tabs
 _default_target_semester = default_target_semester
 _semesters_until = semesters_until
+
+
+def _is_student_request(request, student: StudentRecord | None) -> bool:
+    """Whether this request is a signed-in student (P15 state 2 vs 3).
+
+    ``getattr`` on ``user`` mirrors ``resolve_authenticated_student``: a bare
+    ``RequestFactory`` request carries no ``user`` and must read as "not a
+    student" rather than raising.
+    """
+    user = getattr(request, "user", None)
+    return bool(user is not None and user.is_authenticated and student is not None)
 
 
 # 計算進度條 已修學分 / 需求學分 * 100
@@ -179,6 +191,11 @@ class DashboardView(MobileAwareView):  # UC-6
         context["left_name"] = self.request.GET.get("left", "")
 
         student = resolve_authenticated_student(self.request)
+        # P15: the template needs the three identity states apart — anonymous
+        # visitor, signed-in non-student account, and student with no identity
+        # joined yet. ``is_student`` is the second axis; the third falls out of
+        # an empty ``identity_progress``.
+        context["is_student"] = _is_student_request(self.request, student)
         if student is None:
             context["identity_progress"] = []
             context["deficit_items"] = []
@@ -188,9 +205,11 @@ class DashboardView(MobileAwareView):  # UC-6
             context["available_identity_requirements"] = []
             context["total_completed_credits"] = 0
             context["total_required_credits"] = 0
+            context["has_degree_identity"] = False
             return context
 
         identity_progress, deficit_items = _build_identity_progress(student)
+        context["has_degree_identity"] = has_degree_identity(student)
 
         # F31 canonical 已修/應修總學分 — the same pair the course home, UC-9
         # planner and UC-7 feasibility show, so the numbers agree across pages.
@@ -247,6 +266,8 @@ class FeasibilityView(MobileAwareView):  # UC-7
             "target",
             _default_target_semester(default_grade),
         )
+        # P15: same three-state split the dashboard uses.
+        context["is_student"] = _is_student_request(self.request, student)
 
         if student is None:
             context["target_semester"] = target_semester
@@ -322,6 +343,7 @@ class FeasibilityView(MobileAwareView):  # UC-7
             grade=student.grade,
             total_completed_credits=plan.total_completed_credits,
             total_required_credits=plan.total_required_credits,
+            has_degree_identity=has_degree_identity(student),
         )
 
         return context
@@ -546,6 +568,7 @@ def _empty_feasibility_summary(target_semester: str) -> dict:
         "completion_percent": 0.0,
         "mobile_ring_offset": "251.3",
         "suggested_semester": target_semester,
+        "threshold_missing": True,
     }
 
 
@@ -579,23 +602,42 @@ def _build_feasibility_summary(
     grade: int = 4,
     total_completed_credits: int | None = None,
     total_required_credits: int | None = None,
+    has_degree_identity: bool = False,
 ) -> dict:
     # F10: prefer the real 總學分 numbers (all completed credits vs the
     # graduation minimum 含自由選修) over the sum of the three rule buckets,
-    # which understates both. Falls back to the bucket sums when the caller
-    # can't supply them (anonymous / legacy call sites).
-    if total_completed_credits is not None and total_required_credits:
+    # which understates both. Falls back to the bucket sums only when the
+    # caller can't supply them (legacy call sites) — a supplied threshold of 0
+    # is a real answer (P22: no 主修/雙主修 means no graduation bar), not a
+    # missing argument, so it must not slip into the fallback.
+    if total_completed_credits is not None:
         total_earned = total_completed_credits
-        total_required = total_required_credits
+        total_required = total_required_credits or 0
     else:
         total_earned = sum(item["earned_credits"] for item in identity_progress)
         total_required = sum(item["required_credits"] for item in identity_progress)
+    # P22: with no threshold there is nothing to measure the student against.
+    # ``_progress_percent`` answers 100% for a 0 denominator, which drew a full
+    # ring, and the F10 gate passes vacuously, which used to read 畢業可行.
+    threshold_missing = total_required == 0
     total_deficit = max(0, total_required - total_earned)
     blocker_count = len(risks) + len(credit_deficits)
-    completion_percent = _progress_percent(total_earned, total_required)
+    completion_percent = (
+        0.0 if threshold_missing else _progress_percent(total_earned, total_required)
+    )
     semesters_to_target = _semesters_until(target_semester)
 
-    if report.feasible:
+    if threshold_missing:
+        status_title = f"{target_semester} 畢業可行性尚無法判定"
+        status_detail = (
+            "主修或雙主修的畢業規則未登錄總學分門檻，無法檢查總學分是否達標。"
+            if has_degree_identity
+            else (
+                "尚未設定主修或雙主修，沒有畢業總學分門檻可檢查；"
+                "學程與輔系不決定畢業門檻。請先至畢業規劃頁設定身分別。"
+            )
+        )
+    elif report.feasible:
         status_title = f"{target_semester} 畢業可行"
         status_detail = (
             f"距今約 {semesters_to_target} 個學期。"
@@ -610,7 +652,7 @@ def _build_feasibility_summary(
 
     return {
         "target_semester": target_semester,
-        "feasible": report.feasible,
+        "feasible": report.feasible and not threshold_missing,
         "status_title": status_title,
         "status_detail": status_detail,
         "blocker_count": blocker_count,
@@ -624,6 +666,7 @@ def _build_feasibility_summary(
             or target_semester
         ),
         "semesters_to_target": semesters_to_target,
+        "threshold_missing": threshold_missing,
     }
 
 
@@ -633,8 +676,13 @@ def _mobile_ring_offset(percent: float) -> str:
 
 
 def _build_student_summary(student: StudentRecord, identity_progress: list[dict]) -> dict:
-    earned_credits = sum(item["earned_credits"] for item in identity_progress)
-    required_credits = sum(item["required_credits"] for item in identity_progress)
+    # F31 canonical pair, the same one the dashboard / home / planner /
+    # feasibility read. Summing ``identity_progress`` here (P21) put a
+    # different number on this page than on the dashboard: 已修 double counted
+    # every course F32 per-identity attribution files into two buckets, and
+    # 應修 was Σ of each identity's rule minimums instead of the graduation
+    # threshold — wrong even for a single-major student.
+    earned_credits, required_credits = student_credit_totals(student)
     joined_programs = [
         item["name"]
         for item in identity_progress

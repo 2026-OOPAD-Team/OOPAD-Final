@@ -1,3 +1,5 @@
+from django.db import transaction
+
 from apps.core import semester as current_semester
 from apps.core.models import (
     CourseOffering,
@@ -265,20 +267,58 @@ def load_student_total_completed_credits(student: StudentRecord) -> int:
     return sum(load_student_taken_credits(student).values())
 
 
+# P22 畢業門檻來源: only a degree-granting identity sets the graduation bar.
+# A 輔系 / 學程 is an add-on — nothing forces a student to declare a 主修
+# before joining one — and its ``total_required_credits`` counts that add-on
+# alone (a seeded 學程 stores 9). Taking the maximum across ALL identities
+# therefore handed a program-only student a 9 學分 畢業門檻 on the home page,
+# dashboard, planner and feasibility summary, and made the F10 total-credit
+# gate pass trivially.
+DEGREE_IDENTITY_TYPES: tuple[str, ...] = (
+    GraduationRequirementRecord.IdentityType.MAJOR,
+    GraduationRequirementRecord.IdentityType.DOUBLE_MAJOR,
+)
+
+
+def has_degree_identity(student: StudentRecord) -> bool:
+    """Whether the student holds a 主修 / 雙主修 at all.
+
+    Lets a caller tell the two threshold-less states apart: no degree
+    identity joined yet, versus one joined whose 課程架構 import stored 0 in
+    ``total_required_credits`` (``import_structure_entry`` falls back to 0
+    when the PDF yields no 畢業最低學分). Both must render 尚未設定 rather
+    than a number, but they are different problems to the student.
+    """
+    if not student.pk:
+        return False
+    return (
+        StudentIdentityRecord.objects
+        .filter(
+            student=student,
+            requirement__identity_type__in=DEGREE_IDENTITY_TYPES,
+        )
+        .exists()
+    )
+
+
 def graduation_credit_threshold(student: StudentRecord) -> int:
-    """Binding graduation minimum across the student's joined identities.
+    """Binding graduation minimum across the student's degree identities.
 
     Each identity carries its own ``total_required_credits``; the largest
-    (the 主修's 128-style figure dwarfs a 20-credit 輔系) is the overall
-    graduation bar the F10 total-credit gate checks against. Returns 0 for an
-    unsaved student or one whose identities all store 0 (legacy rows), which
-    makes the gate a no-op there rather than a false negative.
+    across the student's 主修 / 雙主修 is the overall graduation bar the F10
+    total-credit gate checks against. 輔系 and 學程 rows are excluded — see
+    ``DEGREE_IDENTITY_TYPES``. Returns 0 for an unsaved student, one with no
+    degree identity, or one whose degree rows all store 0 (legacy / partial
+    imports); the caller renders that as 尚未設定 instead of a number.
     """
     if not student.pk:
         return 0
     values = (
         StudentIdentityRecord.objects
-        .filter(student=student)
+        .filter(
+            student=student,
+            requirement__identity_type__in=DEGREE_IDENTITY_TYPES,
+        )
         .values_list("requirement__total_required_credits", flat=True)
     )
     return max(values, default=0)
@@ -292,10 +332,11 @@ def student_credit_totals(student: StudentRecord) -> tuple[int, int]:
     — reads this one function so the same student never sees four different
     numbers. 已修 counts every completed credit once
     (``load_student_total_completed_credits``); 應修 is the binding graduation
-    minimum across the student's identities
-    (``graduation_credit_threshold``), NOT a hardcoded 128. The threshold is
-    0 for a student with no identity, which the caller renders as
-    「尚未設定身分別」 rather than inventing a fake target.
+    minimum across the student's 主修 / 雙主修
+    (``graduation_credit_threshold``), NOT a hardcoded 128 and never a 學程's
+    own credit count. The threshold is 0 for a student with no degree
+    identity, which the caller renders as 「尚未設定身分別」 rather than
+    inventing a fake target.
     """
     return (
         load_student_total_completed_credits(student),
@@ -703,13 +744,32 @@ def sync_credit_buckets_from_completions(student: StudentRecord) -> None:
         for bucket in buckets:
             totals[bucket] = totals.get(bucket, 0) + credits
 
-    StudentCreditBucketRecord.objects.filter(student=student).delete()
-    StudentCreditBucketRecord.objects.bulk_create([
-        StudentCreditBucketRecord(
-            student=student, code_prefix=prefix, earned_credits=earned,
+    # P24: the delete + rewrite is ONE unit. Every caller is a user-triggered
+    # form POST, so two quick submits used to interleave (A delete, B delete,
+    # B create, A create) and blow the (student, code_prefix) unique
+    # constraint into a raw 500, while a request dying between the two
+    # statements left the student with zero bucket rows and an all-zero
+    # dashboard until the next successful sync. ``atomic`` makes the wipe
+    # impossible; the row lock serialises concurrent syncs for this student
+    # (a no-op on SQLite, real on production Postgres); ``update_conflicts``
+    # keeps the write itself an upsert so an interleave that slips past the
+    # lock still lands on the recomputed value instead of raising.
+    with transaction.atomic():
+        # Hold the student row for the rest of the block; the return value is
+        # deliberately unused, the lock is the point.
+        StudentRecord.objects.select_for_update().filter(pk=student.pk).first()
+        StudentCreditBucketRecord.objects.filter(student=student).delete()
+        StudentCreditBucketRecord.objects.bulk_create(
+            [
+                StudentCreditBucketRecord(
+                    student=student, code_prefix=prefix, earned_credits=earned,
+                )
+                for prefix, earned in sorted(totals.items())
+            ],
+            update_conflicts=True,
+            update_fields=["earned_credits"],
+            unique_fields=["student", "code_prefix"],
         )
-        for prefix, earned in sorted(totals.items())
-    ])
 
 
 def import_structure_entry(

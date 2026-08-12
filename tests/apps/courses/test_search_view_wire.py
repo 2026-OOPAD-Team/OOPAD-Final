@@ -18,6 +18,7 @@ from __future__ import annotations
 import pytest
 from django.test import Client
 
+from apps.core import semester as current_semester
 from apps.core.models import (
     CourseOffering,
     CourseRecord,
@@ -158,6 +159,9 @@ def test_sort_by_enrolled_descending(teacher_csie: TeacherRecord) -> None:
             StudentCourseEnrollmentRecord.objects.create(
                 student=student,
                 course=course,
+                # 人數 is a current-term count (it is shown against the
+                # per-term capacity), so the rows have to carry the term.
+                semester=current_semester.CODE,
                 status=StudentCourseEnrollmentRecord.Status.ENROLLED,
             )
 

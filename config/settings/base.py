@@ -75,6 +75,18 @@ STATICFILES_DIRS = [BASE_DIR / "static"]
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
+# --- trusted proxies ---------------------------------------------------------
+# Addresses / CIDR ranges (comma-separated in DJANGO_TRUSTED_PROXY_IPS) whose
+# forwarded client-IP headers may be believed. Anything else that sends
+# ``CF-Connecting-IP`` is just a client typing a header, so the per-IP LLM
+# rate limiter keys on REMOTE_ADDR instead (see
+# apps.courses.services.llm_throttle.get_client_ip). Empty default = trust
+# nothing, so an unconfigured deployment cannot be spoofed.
+TRUSTED_PROXY_IPS = [
+    p.strip() for p in os.environ.get("DJANGO_TRUSTED_PROXY_IPS", "").split(",")
+    if p.strip()
+]
+
 # --- logging (observability, review F19) -------------------------------------
 # Prod runs DEBUG=False, where Django's default console handler is gated
 # behind ``require_debug_true`` and ``mail_admins`` no-ops without ADMINS —

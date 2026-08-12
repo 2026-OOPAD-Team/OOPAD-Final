@@ -35,20 +35,28 @@
             stroke-dasharray="251.3" stroke-dashoffset="{{ feasibility_summary.mobile_ring_offset }}" stroke-linecap="round"/>
         </svg>
         <div class="ring-num">
-          <span class="text-[20px] font-bold">{{ feasibility_summary.completion_percent }}%</span>
+          <span class="text-[20px] font-bold">{% if feasibility_summary.threshold_missing %}—{% else %}{{ feasibility_summary.completion_percent }}%{% endif %}</span>
           <span class="text-[10px]" style="color:var(--text-muted)">已修</span>
         </div>
       </div>
       <div class="flex-1">
         <p class="text-[13px] font-semibold">目標：{{ target_semester }} 畢業</p>
-        <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">距離畢業還剩 <strong>{{ feasibility_summary.total_deficit_credits }} 學分</strong></p>
+        {% comment %}
+        P22: with no 主修/雙主修 there is no 畢業總學分門檻, so 「還剩 0 學分」
+        would read as "already done". Say so instead.
+        {% endcomment %}
+        {% if feasibility_summary.threshold_missing %}
+          <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">尚未設定主修或雙主修，無畢業總學分門檻可計算</p>
+        {% else %}
+          <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">距離畢業還剩 <strong>{{ feasibility_summary.total_deficit_credits }} 學分</strong></p>
+        {% endif %}
         <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">已規劃 <strong>{{ planned_course_count|default:0 }} 門</strong>、必修要求 <strong>{{ required_course_count|default:0 }} 門</strong></p>
       </div>
     </div>
   </div>
 
   <div class="rounded-[8px] p-3 mb-3 {% if feasibility_summary.feasible %}verdict-ok{% else %}verdict-risk{% endif %}">
-    <p class="text-[12.5px] font-semibold">{% if feasibility_summary.feasible %}可行{% else %}不可行{% endif %} · {{ feasibility_summary.status_title }}</p>
+    <p class="text-[12.5px] font-semibold">{% if feasibility_summary.threshold_missing %}尚無法判定{% elif feasibility_summary.feasible %}可行{% else %}不可行{% endif %} · {{ feasibility_summary.status_title }}</p>
     <p class="text-[11px] mt-1">{{ feasibility_summary.status_detail }}</p>
   </div>
 

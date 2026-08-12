@@ -20,7 +20,11 @@
     <p class="text-[11px]" style="color:var(--text-muted)">學生身份</p>
     {% if student_summary %}
       <p class="text-[14px] font-semibold mt-0.5">{{ student_summary.department }} · {{ student_summary.grade }} 年級</p>
-      <p class="text-[11px] mt-1" style="color:var(--text-muted)">已修 {{ student_summary.earned_credits }} / {{ student_summary.required_credits }} 學分 · {{ student_summary.joined_program_label }}</p>
+      {% comment %}
+      P21/P22: canonical 已修/應修 pair; 應修 is omitted when no 主修/雙主修
+      sets a 畢業門檻 rather than printing a 0.
+      {% endcomment %}
+      <p class="text-[11px] mt-1" style="color:var(--text-muted)">已修 {{ student_summary.earned_credits }}{% if student_summary.required_credits %} / {{ student_summary.required_credits }}{% endif %} 學分{% if not student_summary.required_credits %}（尚未設定畢業門檻）{% endif %} · {{ student_summary.joined_program_label }}</p>
     {% else %}
       <p class="text-[14px] font-semibold mt-0.5">尚無學生資料</p>
       <p class="text-[11px] mt-1" style="color:var(--text-muted)">建立學生與畢業規則後即可推薦學程。</p>
@@ -62,7 +66,7 @@
           {% if program.is_joined %}
             <a href="{% url 'graduation:dashboard' %}" class="btn btn-secondary w-full" style="min-height: 44px;">查看進度</a>
           {% else %}
-            <form method="post" action="{% url 'graduation:programs' %}" class="m-0">
+            <form method="post" action="{% url 'graduation:programs' %}" class="m-0" data-submit-once>
               {% csrf_token %}
               <input type="hidden" name="program_code" value="{{ program.code }}">
               <button type="submit" class="btn btn-primary w-full" style="min-height: 44px;">加入規劃</button>
@@ -78,4 +82,8 @@
     {% endfor %}
   </div>
 </div>
+{% endblock %}
+
+{% block extra_scripts %}
+{% include "graduation/_submit_once.html" %}
 {% endblock %}

@@ -22,7 +22,11 @@
       <div class="flex items-center gap-6">
         <div>
           <p class="text-[11px]" style="color: var(--text-muted)">我的累積學分</p>
-          <p class="text-[28px] font-bold" style="font-variant-numeric: tabular-nums">{{ student_summary.earned_credits }} <span class="text-[14px] font-normal" style="color: var(--text-muted)">/ {{ student_summary.required_credits }}</span></p>
+          {% comment %}
+          P21/P22: the F31 canonical 已修/應修 pair, the same one the dashboard
+          shows. 應修 is blank rather than 0 when no 主修/雙主修 sets a 門檻.
+          {% endcomment %}
+          <p class="text-[28px] font-bold" style="font-variant-numeric: tabular-nums">{{ student_summary.earned_credits }} <span class="text-[14px] font-normal" style="color: var(--text-muted)">{% if student_summary.required_credits %}/ {{ student_summary.required_credits }}{% else %}· 尚未設定畢業門檻{% endif %}</span></p>
         </div>
         <div class="h-8" style="border-left: 1px solid var(--border)"></div>
         <div>
@@ -105,7 +109,7 @@
               <a href="{% url 'graduation:dashboard' %}" class="btn btn-ghost btn-sm flex-1">查看進度</a>
               <button class="btn btn-secondary btn-sm flex-1" disabled style="opacity:.55; cursor:default">✓ 已加入</button>
             {% else %}
-              <form method="post" action="{% url 'graduation:programs' %}" class="flex-1 m-0">
+              <form method="post" action="{% url 'graduation:programs' %}" class="flex-1 m-0" data-submit-once>
                 {% csrf_token %}
                 <input type="hidden" name="program_code" value="{{ program.code }}">
                 <button type="submit" class="btn btn-primary btn-sm w-full">加入規劃</button>
@@ -122,4 +126,8 @@
     </div>
   {% endif %}
 </div>
+{% endblock %}
+
+{% block extra_scripts %}
+{% include "graduation/_submit_once.html" %}
 {% endblock %}

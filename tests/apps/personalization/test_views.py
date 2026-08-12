@@ -12,6 +12,7 @@ import pytest
 from django.contrib.auth.models import User
 from django.urls import reverse
 
+from apps.core import semester as current_semester
 from apps.core.models import (
     CourseRecord,
     StudentCourseEnrollmentRecord,
@@ -34,7 +35,13 @@ def teacher() -> TeacherRecord:
 
 @pytest.fixture
 def student_user(teacher) -> tuple[StudentRecord, User]:
-    """Build a logged-in student with one PLANNED + one ENROLLED course."""
+    """Build a logged-in student with one PLANNED + one ENROLLED course.
+
+    Both rows sit in the CURRENT term: ``_student_version`` exports the
+    student's active schedule, which is current-term only (see
+    ``apps.planner.services.active_enrollments``). The fixture used to
+    hardcode ``114-1``, which stopped being the current term long ago.
+    """
     student = StudentRecord.objects.create(
         student_id="41143203s",
         name="黃以謙",
@@ -61,13 +68,13 @@ def student_user(teacher) -> tuple[StudentRecord, User]:
     StudentCourseEnrollmentRecord.objects.create(
         student=student,
         course=course_a,
-        semester="114-1",
+        semester=current_semester.CODE,
         status=StudentCourseEnrollmentRecord.Status.ENROLLED,
     )
     StudentCourseEnrollmentRecord.objects.create(
         student=student,
         course=course_b,
-        semester="114-1",
+        semester=current_semester.CODE,
         status=StudentCourseEnrollmentRecord.Status.PLANNED,
     )
     return student, user
@@ -201,7 +208,7 @@ def test_calendar_post_ics_returns_calendar_attachment(client, student_user) -> 
     client.force_login(user)
     response = client.post(
         reverse("personalization:calendar"),
-        {"adapter": "ics", "semester": "114-1", "semester_start": "2025-09-08"},
+        {"adapter": "ics", "semester": "114-1", "semester_start": "2025-09-01"},
     )
     assert response.status_code == 200
     assert response["Content-Type"] == "text/calendar"

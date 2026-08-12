@@ -179,6 +179,15 @@
           <div>
             <label class="field-label">教室 *</label>
             <input class="form-input w-full" name="classroom" value="{{ form_values.classroom }}"/>
+            {% comment %}
+            The grid and this box are both filled from the term's own
+            data, so say so: otherwise a teacher sees a room they never
+            typed and cannot tell whose it is. Handing it back unchanged
+            writes nothing; typing over it wins for this term.
+            {% endcomment %}
+            {% if schedule_from_term %}
+              <p class="field-help">教室與上課時間皆依 {{ semester_label }} 開課資料顯示；改寫後以你填的版本為準。</p>
+            {% endif %}
             {% if form_field_errors.classroom %}<p class="field-error">{{ form_field_errors.classroom }}</p>{% endif %}
             <label class="field-label mt-3">已選時段摘要</label>
             <div class="space-y-1.5" id="ts-summary"></div>

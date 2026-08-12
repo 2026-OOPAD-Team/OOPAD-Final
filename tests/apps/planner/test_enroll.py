@@ -100,12 +100,16 @@ def test_enroll_creates_current_semester_record(client):
 
 
 def test_enroll_is_idempotent_for_active_courses(client):
+    # "Active" means active THIS term (P18). The row used to sit in
+    # ``114-1`` and still short-circuit here, which is precisely the bug:
+    # a past-term pick bought a free pass past the F16 gates. The
+    # cross-term case now has its own coverage in test_semester_scope.py.
     teacher = _teacher()
     course = _course(teacher, "CSU0018", "演算法", [{"day": 1, "period": 3}])
     student = _student_logged_in(client)
     StudentCourseEnrollmentRecord.objects.create(
-        student=student, course=course, semester="114-1",
-        status=StudentCourseEnrollmentRecord.Status.PLANNED,
+        student=student, course=course, semester=current_semester.CODE,
+        status=StudentCourseEnrollmentRecord.Status.ENROLLED,
     )
     response = _post_json(client, "CSU0018")
     assert response.status_code == 200

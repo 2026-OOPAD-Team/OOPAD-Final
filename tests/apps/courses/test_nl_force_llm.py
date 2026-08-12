@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 
 import pytest
+from django.contrib.auth.models import User
 from django.urls import reverse
 
 from apps.core.models import CourseRecord, TeacherRecord
@@ -57,13 +58,23 @@ def llm_env(monkeypatch):
     return calls
 
 
-def test_hybrid_skips_model_when_rules_suffice(client, catalog, llm_env):
+@pytest.fixture
+def signed_in(client):
+    """force_llm is a signed-in-only control (it skips the cost gate)."""
+    user = User.objects.create_user(username="s001", password="testpass123")
+    client.force_login(user)
+    return user
+
+
+def test_hybrid_skips_model_when_rules_suffice(client, catalog, llm_env, signed_in):
     response = client.get(reverse("courses:search-nl"), {"q": RULE_PARSABLE_QUERY})
     assert response.context["nl_source"] == "rule_high_confidence"
     assert llm_env == []
 
 
-def test_force_llm_calls_model_even_when_rules_suffice(client, catalog, llm_env):
+def test_force_llm_calls_model_even_when_rules_suffice(
+    client, catalog, llm_env, signed_in,
+):
     response = client.get(
         reverse("courses:search-nl"),
         {"q": RULE_PARSABLE_QUERY, "force_llm": "1"},
@@ -74,7 +85,31 @@ def test_force_llm_calls_model_even_when_rules_suffice(client, catalog, llm_env)
     assert [c.code for c in response.context["results"]] == ["CSU0001"]
 
 
-def test_force_llm_ignored_on_rules_only_deployment(client, catalog, monkeypatch):
+def test_force_llm_ignored_for_anonymous_visitor(client, catalog, llm_env):
+    """The endpoint needs no login, so an anonymous client could otherwise
+    burn one model call plus one rerank per request just by appending
+    ``&force_llm=1``. The flag is dropped and the page says so."""
+    response = client.get(
+        reverse("courses:search-nl"),
+        {"q": RULE_PARSABLE_QUERY, "force_llm": "1"},
+    )
+    assert response.context["nl_source"] == "rule_high_confidence"
+    assert llm_env == []
+    assert response.context["nl_force_llm"] is False
+    assert response.context["nl_force_llm_denied"] is True
+    assert "強制使用 Claude 模型解析" in response.content.decode("utf-8")
+
+
+def test_force_llm_checkbox_hidden_from_anonymous_visitor(client, catalog, llm_env):
+    body = client.get(
+        reverse("courses:search-nl"), {"q": RULE_PARSABLE_QUERY},
+    ).content.decode("utf-8")
+    assert 'name="force_llm"' not in body
+
+
+def test_force_llm_ignored_on_rules_only_deployment(
+    client, catalog, monkeypatch, signed_in,
+):
     monkeypatch.setenv("DJANGO_NL_PROVIDER", "rules")
     monkeypatch.delenv("DJANGO_ENABLE_ML_SEARCH", raising=False)
     calls: list[str] = []
@@ -92,7 +127,7 @@ def test_force_llm_ignored_on_rules_only_deployment(client, catalog, monkeypatch
     assert 'name="force_llm"' not in response.content.decode("utf-8")
 
 
-def test_checkbox_renders_and_persists_state(client, catalog, llm_env):
+def test_checkbox_renders_and_persists_state(client, catalog, llm_env, signed_in):
     unchecked = client.get(
         reverse("courses:search-nl"), {"q": RULE_PARSABLE_QUERY},
     ).content.decode("utf-8")

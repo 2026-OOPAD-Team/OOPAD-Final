@@ -201,6 +201,9 @@ def test_program_only_course_never_touches_dept_bucket():
 def _link_shared_course_in_both(order: str) -> tuple[StudentRecord, str, str]:
     """Same student/course/identities; only the link INSERT order differs."""
     suffix = order
+    # StudentRecord.student_id is max_length=16 (enforced by Postgres, not by
+    # SQLite), so the per-case student id uses a short suffix.
+    short = "maj" if order == "major_first" else "prg"
     major = GraduationRequirementRecord.objects.create(
         identity_type=GraduationRequirementRecord.IdentityType.MAJOR,
         code=f"SU47-{suffix}", name="資訊工程學系",
@@ -220,7 +223,7 @@ def _link_shared_course_in_both(order: str) -> tuple[StudentRecord, str, str]:
         code_prefix=program_key, min_credits=9,
     )
     student = StudentRecord.objects.create(
-        student_id=f"det-{suffix}", name="多身分學生", department="CSIE", grade=4,
+        student_id=f"det-{short}", name="多身分學生", department="CSIE", grade=4,
     )
     StudentIdentityRecord.objects.create(student=student, requirement=major)
     StudentIdentityRecord.objects.create(student=student, requirement=program)

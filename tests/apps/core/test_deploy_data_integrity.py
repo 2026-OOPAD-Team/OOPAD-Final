@@ -25,6 +25,7 @@ from pathlib import Path
 import pytest
 from django.core.management import call_command
 
+from apps.core.management.commands.seed_data import rebase_semester
 from apps.core.models import (
     CourseRecord,
     StudentCourseEnrollmentRecord,
@@ -33,6 +34,11 @@ from apps.core.models import (
 from apps.graduation.models import GraduationRequirementRecord
 
 pytestmark = pytest.mark.django_db
+
+# The seeded demo timeline is authored relative to the configured term,
+# so the oldest COMPLETED row moves with it; asking for a literal
+# semester here would only find it while that term happened to be live.
+OLDEST_COMPLETED_TERM = rebase_semester("113-1")
 
 
 def _make_gz_fixture(tmp_path: Path, objects: list[dict]) -> Path:
@@ -118,7 +124,7 @@ def test_deploy_sequence_preserves_courserecord_and_enrollment() -> None:
 
     student = StudentRecord.objects.get(student_id="41143203s")
     enrollment = StudentCourseEnrollmentRecord.objects.get(
-        student=student, course__code="CSU0001", semester="113-1",
+        student=student, course__code="CSU0001", semester=OLDEST_COMPLETED_TERM,
     )
     enrollment.grade = "Z"
     enrollment.credits_earned = 99
@@ -141,7 +147,7 @@ def test_seed_force_reseeds_demo_timeline() -> None:
     call_command("seed_data", stdout=io.StringIO(), stderr=io.StringIO())
     student = StudentRecord.objects.get(student_id="41143203s")
     enrollment = StudentCourseEnrollmentRecord.objects.get(
-        student=student, course__code="CSU0001", semester="113-1",
+        student=student, course__code="CSU0001", semester=OLDEST_COMPLETED_TERM,
     )
     enrollment.grade = "Z"
     enrollment.save(update_fields=["grade"])

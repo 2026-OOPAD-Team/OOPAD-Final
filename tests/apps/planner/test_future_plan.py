@@ -13,6 +13,9 @@ Pins the cross-semester planner save endpoint to:
   - Serialize concurrent saves through ``select_for_update`` inside a
     transaction so two parallel POSTs from the same student do not
     interleave into a last-write-wins clobber.
+  - Reject a write whose ``version`` token no longer matches the stored
+    row with HTTP 409, so a browser tab holding a pre-save snapshot
+    cannot erase what a newer save persisted (P4).
 
 Plus the GET-side: ``FuturePlannerView`` must hydrate the saved plan
 into its ``planner_payload`` JSON so a reload of /planner/future/
@@ -59,6 +62,15 @@ def _make_course(code: str, name: str = "Test Course") -> CourseRecord:
         category="elective",
         teacher=teacher,
     )
+
+
+def _plan_version(student: StudentRecord) -> str:
+    """The optimistic-concurrency token a fresh page load would carry.
+
+    Every save must echo back the token of the row it read; the endpoint
+    refuses writes whose token is behind the stored row.
+    """
+    return FuturePlanRecord.objects.get(student=student).updated_at.isoformat()
 
 
 def _login(client, student: StudentRecord) -> User:
@@ -122,10 +134,13 @@ def test_save_updates_existing_record_in_place(client):
     )
     response = client.post(
         reverse("planner:future-save"),
-        data=json.dumps({"plan": {"5": ["MATH2010"]}}),
+        data=json.dumps({
+            "plan": {"5": ["MATH2010"]},
+            "version": _plan_version(student),
+        }),
         content_type="application/json",
     )
-    assert response.status_code == 200
+    assert response.status_code == 200, response.content
 
     assert FuturePlanRecord.objects.count() == 1
     record = FuturePlanRecord.objects.get(student=student)
@@ -162,7 +177,10 @@ def test_save_preserves_locked_semester_after_grade_advances(client):
 
     response = client.post(
         reverse("planner:future-save"),
-        data=json.dumps({"plan": {"6": ["CSIE4000"]}}),
+        data=json.dumps({
+            "plan": {"6": ["CSIE4000"]},
+            "version": _plan_version(student),
+        }),
         content_type="application/json",
     )
     assert response.status_code == 200, response.content
@@ -189,7 +207,7 @@ def test_save_clears_semester_when_payload_sends_empty_list(client):
     )
     response = client.post(
         reverse("planner:future-save"),
-        data=json.dumps({"plan": {"5": []}}),
+        data=json.dumps({"plan": {"5": []}, "version": _plan_version(student)}),
         content_type="application/json",
     )
     assert response.status_code == 200, response.content
@@ -490,6 +508,10 @@ def test_concurrent_saves_keep_record_consistent(client):
     two sequential saves with the same student and confirm the row
     count + plan invariants survive — the same invariants the
     transactional path guarantees under contention in Postgres.
+
+    The second save carries the token the first one returned, which is
+    exactly what the client does: a tab that saw the previous write is
+    allowed to overwrite it, unlike the stale tab further down.
     """
     student = _make_student(grade=2)
     _login(client, student)
@@ -502,17 +524,193 @@ def test_concurrent_saves_keep_record_consistent(client):
         data=json.dumps({"plan": {"5": ["CSIE3220"]}}),
         content_type="application/json",
     )
+    assert r1.status_code == 200, r1.content
     r2 = client.post(
         url,
-        data=json.dumps({"plan": {"5": ["MATH2010"]}}),
+        data=json.dumps({
+            "plan": {"5": ["MATH2010"]},
+            "version": r1.json()["version"],
+        }),
         content_type="application/json",
     )
-    assert r1.status_code == 200
-    assert r2.status_code == 200
+    assert r2.status_code == 200, r2.content
     assert FuturePlanRecord.objects.filter(student=student).count() == 1
     assert FuturePlanRecord.objects.get(student=student).plan == {
         "5": ["MATH2010"],
     }
+
+
+def test_stale_tab_save_does_not_erase_a_newer_semester(client):
+    """P4 data-loss repro: a second tab that loaded the page BEFORE the
+    last save still holds the old snapshot. Its debounced autosave
+    serializes the whole editable window (``planForSave`` in
+    ``future-planner.js``), so it submits the semester the first tab
+    just filled as ``[]``.
+
+    Merge-by-key cannot tell that apart from a semester the student
+    genuinely emptied, so the write used to land and silently delete
+    three courses while the tab painted a green 已儲存. The stored row's
+    ``updated_at`` token now has to come back with the write; a token
+    that is behind the row is refused with HTTP 409 plus the current
+    plan for the client to reconcile from.
+    """
+    student = _make_student(grade=2)
+    _login(client, student)
+    _make_course("CSIE3220", "演算法")
+    _make_course("MATH2010", "離散數學")
+    _make_course("CSIE4000", "編譯器")
+
+    url = reverse("planner:future-save")
+    # Both tabs rendered the page before anything was saved, so both
+    # carry the same (empty) token.
+    stale_version = json.loads(
+        client.get(reverse("planner:future")).context["planner_payload"]
+    ).get("plan_version")
+
+    tab_a = client.post(
+        url,
+        data=json.dumps({
+            "plan": {"5": ["CSIE3220", "MATH2010", "CSIE4000"]},
+            "version": stale_version,
+        }),
+        content_type="application/json",
+    )
+    assert tab_a.status_code == 200, tab_a.content
+
+    tab_b = client.post(
+        url,
+        data=json.dumps({"plan": {"5": []}, "version": stale_version}),
+        content_type="application/json",
+    )
+
+    record = FuturePlanRecord.objects.get(student=student)
+    assert record.plan["5"] == ["CSIE3220", "MATH2010", "CSIE4000"], (
+        "a stale tab's autosave erased a semester the newer save filled"
+    )
+
+    assert tab_b.status_code == 409, tab_b.content
+    body = tab_b.json()
+    assert body["ok"] is False
+    assert body["code"] == "stale_plan"
+
+    # The rejection has to carry everything the client needs to re-render
+    # from the server's copy instead of assuming its own snapshot won.
+    assert body["version"] == _plan_version(student)
+    assert body["plan"]["5"] == ["CSIE3220", "MATH2010", "CSIE4000"]
+    assert [c["code"] for c in body["plan_detail"]["5"]] == [
+        "CSIE3220", "MATH2010", "CSIE4000",
+    ]
+    assert body["plan_detail"]["5"][0]["name"] == "演算法"
+
+    # Re-submitting with the token from the rejection succeeds, so the
+    # student is not locked out of saving after reconciling.
+    retry = client.post(
+        url,
+        data=json.dumps({
+            "plan": {"5": ["CSIE3220"]},
+            "version": body["version"],
+        }),
+        content_type="application/json",
+    )
+    assert retry.status_code == 200, retry.content
+    assert FuturePlanRecord.objects.get(student=student).plan["5"] == [
+        "CSIE3220",
+    ]
+
+
+def test_stale_save_rejection_leaves_no_orphan_row(client):
+    """The 409 path runs after ``get_or_create`` has already taken the
+    row lock, so the rollback must remove a row this request inserted —
+    a caller quoting a token for a plan that does not exist must not end
+    up creating one as a side effect of being rejected.
+    """
+    student = _make_student(grade=2)
+    _login(client, student)
+    _make_course("CSIE3220")
+
+    response = client.post(
+        reverse("planner:future-save"),
+        data=json.dumps({
+            "plan": {"5": ["CSIE3220"]},
+            "version": "2020-01-01T00:00:00+00:00",
+        }),
+        content_type="application/json",
+    )
+    assert response.status_code == 409, response.content
+    assert response.json()["code"] == "stale_plan"
+    assert FuturePlanRecord.objects.filter(student=student).count() == 0
+
+
+def test_save_with_current_version_still_clears_an_emptied_semester(client):
+    """The staleness guard must not undo the intentional behaviour that
+    a semester the student genuinely emptied is persisted as empty.
+    """
+    student = _make_student(grade=2)
+    _login(client, student)
+    _make_course("CSIE3220")
+    _make_course("MATH2010")
+
+    FuturePlanRecord.objects.create(
+        student=student, plan={"5": ["CSIE3220"], "6": ["MATH2010"]},
+    )
+    response = client.post(
+        reverse("planner:future-save"),
+        data=json.dumps({"plan": {"5": []}, "version": _plan_version(student)}),
+        content_type="application/json",
+    )
+    assert response.status_code == 200, response.content
+
+    record = FuturePlanRecord.objects.get(student=student)
+    assert record.plan["5"] == []
+    assert record.plan["6"] == ["MATH2010"]
+
+
+def test_future_plan_view_exposes_the_plan_version_token(client):
+    """The page has to hand the client the token of the row it rendered,
+    otherwise no save can prove it read the current state.
+    """
+    student = _make_student(grade=2)
+    _login(client, student)
+    _make_course("CSIE3220")
+
+    empty = json.loads(
+        client.get(reverse("planner:future")).context["planner_payload"]
+    )
+    assert empty["plan_version"] is None
+
+    FuturePlanRecord.objects.create(student=student, plan={"5": ["CSIE3220"]})
+    saved = json.loads(
+        client.get(reverse("planner:future")).context["planner_payload"]
+    )
+    assert saved["plan_version"] == _plan_version(student)
+
+
+def test_future_planner_js_sends_and_reconciles_the_version_token():
+    """The endpoint's guard is only worth anything if the shipped client
+    actually participates: it must send the token, and it must stop
+    painting 已儲存 over a rejected write.
+    """
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parents[3]
+    source = (repo_root / "static" / "js" / "future-planner.js").read_text(
+        encoding="utf-8",
+    )
+
+    assert "planVersion" in source, (
+        "future-planner.js does not track the plan version token"
+    )
+    assert "version: state.planVersion" in source, (
+        "future-planner.js does not send the version token with a save"
+    )
+    assert "stale_plan" in source, (
+        "future-planner.js does not handle the HTTP 409 stale-write "
+        "rejection, so a refused save still reports success"
+    )
+    assert "applyServerPlan" in source, (
+        "future-planner.js never reconciles its state from the server "
+        "response after a rejected save"
+    )
 
 
 def test_recommended_courses_excluded_from_tray_if_already_placed(client):

@@ -20,6 +20,10 @@ redeploy:
 - DJANGO_NL_LLM_GLOBAL_HOURLY (default 500)
 - DJANGO_NL_LLM_GLOBAL_DAILY  (default 2000)
 
+The per-IP key depends on which peers the operator declared trustworthy
+via DJANGO_TRUSTED_PROXY_IPS (see ``settings.TRUSTED_PROXY_IPS`` and
+:func:`get_client_ip`); with none declared the socket address is used.
+
 Backend note: uses Django's default cache. Railway's Hobby plan runs a
 single instance so LocMemCache is fine.  Multi-instance deployments
 should configure Redis (or any shared cache); the API surface here
@@ -27,11 +31,19 @@ doesn't change.
 """
 from __future__ import annotations
 
+import ipaddress
+import logging
 import os
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import lru_cache
 
+from django.conf import settings
 from django.core.cache import cache
+
+logger = logging.getLogger(__name__)
+
+_IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
 
 
 def _hour_bucket() -> str:
@@ -64,28 +76,71 @@ class ThrottleDecision:
     used: int = 0
 
 
-def get_client_ip(request) -> str:
-    """Trusted client IP behind Cloudflare / Railway.
+@lru_cache(maxsize=8)
+def _parse_proxy_networks(entries: tuple[str, ...]) -> tuple[_IPNetwork, ...]:
+    """Parse trusted-proxy entries into networks; drop what won't parse.
 
-    The naive "leftmost X-Forwarded-For entry" is the ORIGINAL client
-    only when no hop in the chain is hostile — but that leftmost value
-    is fully attacker-controlled (a client can send any
-    ``X-Forwarded-For`` it likes), so keying the per-IP rate-limit on it
-    lets one client rotate the header and defeat the cap entirely.
-
-    Cloudflare sits in front of this deployment and sets
-    ``CF-Connecting-IP`` to the real client address, overwriting any
-    client-supplied value, so we trust that first. When it's absent
-    (local dev, or a request that didn't transit Cloudflare) we fall
-    back to ``REMOTE_ADDR`` — behind a proxy that collapses every
-    client to the proxy's own address, which makes the per-IP cap
-    behave like a stricter shared cap rather than something bypassable.
-    The spoofable leftmost-XFF path is deliberately NOT used.
+    Entries may be a bare address (``198.51.100.7``, treated as a /32)
+    or a CIDR block (``173.245.48.0/20``) since Cloudflare publishes
+    ranges. A typo must not take the endpoint down, so an unparseable
+    entry is logged and skipped — the effect is that the header from
+    that peer is not believed, which is the safe direction.
+    Cached on the raw tuple so the warning fires once per distinct
+    configuration rather than once per request.
     """
-    cf_ip = request.META.get("HTTP_CF_CONNECTING_IP", "").strip()
-    if cf_ip:
-        return cf_ip
-    return request.META.get("REMOTE_ADDR", "") or "unknown"
+    networks: list[_IPNetwork] = []
+    for entry in entries:
+        try:
+            networks.append(ipaddress.ip_network(entry, strict=False))
+        except ValueError:
+            logger.warning(
+                "Ignoring unparseable TRUSTED_PROXY_IPS entry %r; requests "
+                "from that peer will be keyed on REMOTE_ADDR.", entry,
+            )
+    return tuple(networks)
+
+
+def _is_trusted_proxy(remote_addr: str) -> bool:
+    """Whether ``remote_addr`` is one of the declared reverse proxies."""
+    raw = getattr(settings, "TRUSTED_PROXY_IPS", ()) or ()
+    networks = _parse_proxy_networks(
+        tuple(str(entry).strip() for entry in raw if str(entry).strip()),
+    )
+    if not networks:
+        return False
+    try:
+        addr = ipaddress.ip_address(remote_addr)
+    except ValueError:
+        return False
+    return any(addr in network for network in networks)
+
+
+def get_client_ip(request) -> str:
+    """Client IP to key the per-IP quota on.
+
+    Every forwarded client-IP header is just a string the peer typed,
+    including ``CF-Connecting-IP``: Cloudflare overwrites it, but the
+    Railway origin is directly reachable and the Cloudflare custom
+    domain is optional, so a request that never transited Cloudflare can
+    carry any value it likes. Believing it unconditionally let one
+    client rotate the header and mint a fresh quota bucket per request,
+    draining the shared LLM budget and pushing everyone else onto the
+    regex fallback.
+
+    So the header is honoured only when the request actually arrived
+    from a proxy the operator declared in ``settings.TRUSTED_PROXY_IPS``
+    (env ``DJANGO_TRUSTED_PROXY_IPS``). With nothing declared — the
+    default — we key on ``REMOTE_ADDR``. Behind a proxy that collapses
+    every client to one address that makes the per-IP cap behave like a
+    stricter shared cap, which is the safe failure mode. The spoofable
+    leftmost-XFF path is deliberately NOT used either way.
+    """
+    remote_addr = (request.META.get("REMOTE_ADDR", "") or "").strip()
+    if _is_trusted_proxy(remote_addr):
+        cf_ip = (request.META.get("HTTP_CF_CONNECTING_IP", "") or "").strip()
+        if cf_ip:
+            return cf_ip
+    return remote_addr or "unknown"
 
 
 def check(request) -> ThrottleDecision:

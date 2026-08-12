@@ -18,8 +18,9 @@ from typing import TYPE_CHECKING
 
 from django.db import transaction
 
+from apps.core import semester as current_semester
 from apps.core.models import CourseRecord, StudentCourseEnrollmentRecord, StudentRecord
-from apps.core.services import course_record_to_domain
+from apps.core.services import course_records_to_domain
 from apps.graduation.services import (
     load_student_bucket_overrides,
     load_student_identities,
@@ -48,34 +49,68 @@ _DAYS = range(1, 6)
 _PERIODS = range(1, 16)
 
 
+# The two statuses that mean "on the timetable right now". COMPLETED is
+# history and DROPPED is a withdrawal, so neither belongs on a schedule.
+ACTIVE_ENROLLMENT_STATUSES = (
+    StudentCourseEnrollmentRecord.Status.PLANNED,
+    StudentCourseEnrollmentRecord.Status.ENROLLED,
+)
+
+
+def active_enrollments(student_record: StudentRecord | None):
+    """The student's CURRENT-TERM on-schedule enrollment rows.
+
+    One definition of "the student's active schedule" for every reader:
+    the home page's 本學期 stats, UC-10's occupied slots, UC-5's planner
+    payload, UC-1's 不衝堂 filter, 批次加課 and UC-16's calendar export all
+    go through this (directly or via ``_student_with_enrollments`` /
+    ``active_course_codes``).
+
+    The ``semester`` clause is the whole point. Without it a PLANNED row
+    left behind by a term that ended months ago still counted as "on this
+    term's schedule": the home page doubled 本學期學分, 空堂推薦 refused a
+    slot that was genuinely free, 批次加課 hid a course the student was
+    entitled to retake, and the ICS export anchored a two-year-old course
+    on this term's week-1 Monday. It matters far more at rollover, when
+    every student's whole previous timetable becomes a past term at once.
+
+    Callers that legitimately read the full history (graduation credit
+    accrual over COMPLETED rows, the 歷年學期 card) must NOT use this.
+
+    Visitors and unsaved ``StudentRecord`` mocks have no PK and therefore
+    no rows; they get an empty queryset rather than a crash.
+    """
+    if student_record is None or not student_record.pk:
+        return StudentCourseEnrollmentRecord.objects.none()
+    return StudentCourseEnrollmentRecord.objects.filter(
+        student=student_record,
+        semester=current_semester.CODE,
+        status__in=ACTIVE_ENROLLMENT_STATUSES,
+    )
+
+
+def active_course_codes(student_record: StudentRecord | None) -> list[str]:
+    """Course codes on the student's current-term schedule, ordered by code."""
+    return list(
+        active_enrollments(student_record)
+        .order_by("course__code")
+        .values_list("course__code", flat=True)
+    )
+
+
 def _student_with_enrollments(student_record: StudentRecord) -> Student:
     """Hydrate a domain Student with currently-on-schedule courses.
 
-    PLANNED + ENROLLED rows are treated as "on schedule" so conflict checks
-    cover both this term's confirmed courses and the student's draft picks.
+    "On schedule" is ``active_enrollments``: this term's PLANNED +
+    ENROLLED rows, so conflict checks cover both confirmed courses and
+    draft picks without dragging a finished term along.
     """
-    # Visitor / unsaved mocks have no PK and therefore no enrollment rows.
-    if not student_record.pk:
-        return Student(
-            student_id=student_record.student_id,
-            name=student_record.name,
-            department=student_record.department,
-            grade=student_record.grade,
-            enrolled_courses=[],
+    enrolled_courses = course_records_to_domain(
+        e.course
+        for e in active_enrollments(student_record).select_related(
+            "course__teacher",
         )
-
-    enrollments = (
-        StudentCourseEnrollmentRecord.objects
-        .filter(
-            student=student_record,
-            status__in=[
-                StudentCourseEnrollmentRecord.Status.PLANNED,
-                StudentCourseEnrollmentRecord.Status.ENROLLED,
-            ],
-        )
-        .select_related("course__teacher")
     )
-    enrolled_courses = [course_record_to_domain(e.course) for e in enrollments]
     return Student(
         student_id=student_record.student_id,
         name=student_record.name,
@@ -128,8 +163,10 @@ def build_planner_for_student(student_record: StudentRecord) -> TimetablePlanner
     """
     student = _student_with_enrollments(student_record)
     course_lookup = {
-        record.code: course_record_to_domain(record)
-        for record in CourseRecord.objects.select_related("teacher").all()
+        course.code: course
+        for course in course_records_to_domain(
+            CourseRecord.objects.select_related("teacher").all(),
+        )
     }
     tracker = SimpleGraduationTracker(
         identities=load_student_identities(student_record),
@@ -155,11 +192,11 @@ def graduation_impact_for_codes(
     if not identities:
         return {"per_identity": {}, "available": False}
     lookup = {
-        record.code: course_record_to_domain(record)
-        for record in (
+        course.code: course
+        for course in course_records_to_domain(
             CourseRecord.objects
             .filter(code__in=course_codes)
-            .select_related("teacher")
+            .select_related("teacher"),
         )
     }
     tracker = SimpleGraduationTracker(
@@ -176,10 +213,9 @@ def graduation_impact_for_codes(
 
 def list_all_courses() -> list[BaseCourse]:
     """Return all CourseRecord rows as domain BaseCourse objects."""
-    return [
-        course_record_to_domain(record)
-        for record in CourseRecord.objects.select_related("teacher").all()
-    ]
+    return course_records_to_domain(
+        CourseRecord.objects.select_related("teacher").all(),
+    )
 
 
 def empty_slots_for_student(student: Student) -> list[TimeSlot]:

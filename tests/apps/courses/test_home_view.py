@@ -11,6 +11,7 @@ import json
 
 import pytest
 
+from apps.core import semester as current_semester
 from apps.core.models import (
     CourseRecord,
     StudentCourseEnrollmentRecord,
@@ -46,7 +47,7 @@ def _seed_student_with_one_course() -> StudentRecord:
     StudentCourseEnrollmentRecord.objects.create(
         student=student,
         course=course,
-        semester="2026-1",
+        semester=current_semester.CODE,
         status=StudentCourseEnrollmentRecord.Status.ENROLLED,
     )
     return student
@@ -129,7 +130,7 @@ def test_payload_flags_conflicts_in_alert_card(client) -> None:
     )
     for course in (course_a, course_b):
         StudentCourseEnrollmentRecord.objects.create(
-            student=student, course=course, semester="2026-1",
+            student=student, course=course, semester=current_semester.CODE,
             status=StudentCourseEnrollmentRecord.Status.ENROLLED,
         )
 
@@ -239,7 +240,7 @@ def test_home_candidate_pool_zero_when_no_pool_record(client) -> None:
         category="elective", timeslots=[{"day": 5, "period": 6}], capacity=40,
     )
     StudentCourseEnrollmentRecord.objects.create(
-        student=student, course=other, semester="2026-1",
+        student=student, course=other, semester=current_semester.CODE,
         status=StudentCourseEnrollmentRecord.Status.PLANNED,
     )
     response = client.get("/")
@@ -253,31 +254,141 @@ def test_home_candidate_pool_zero_when_no_pool_record(client) -> None:
 
 
 def test_key_dates_mid_semester_shows_a_mix_of_past_and_upcoming() -> None:
-    """Loading the dashboard mid-114-2 (e.g. 2026-05-21) should surface at
-    least a couple of upcoming entries — the page used to render every
-    row as '已結束' because the constant only listed 113-2 dates that
-    are all in the past by then."""
-    from datetime import date
+    """Loading the dashboard mid-term should surface both halves of the
+    term — the page used to render every row as '已結束' because the
+    constant only listed the PREVIOUS term's dates, all past by then."""
+    from datetime import date, timedelta
 
     from apps.courses.views import _build_key_dates
 
-    rows = _build_key_dates(date(2026, 5, 21))
+    # Eight weeks in: past the add-drop deadlines, short of the finals.
+    mid_term = date.fromisoformat(current_semester.START_MONDAY) + timedelta(weeks=8)
+    rows = _build_key_dates(mid_term)
+
     # Empty-state fallback only kicks in when EVERY row is past.
     assert all("is_empty_state" not in r for r in rows)
+    assert any(r["is_past"] for r in rows), f"nothing past at {mid_term}: {rows}"
     upcoming = [r for r in rows if not r["is_past"] and not r["is_today"]]
     assert len(upcoming) >= 2, (
         f"expected at least 2 upcoming entries, got rows={rows}"
     )
 
 
-def test_key_dates_collapse_to_empty_state_when_all_past() -> None:
-    """A request landing after the last 114-2 milestone (2026-09-08) should
-    collapse the five 已結束 rows to a single empty-state message."""
+def test_every_shipped_key_date_belongs_to_the_term_it_is_filed_under() -> None:
+    """The sidebar labels these dates with the live 本學期 code, so a row
+    whose date falls outside that term's own calendar window is the page
+    asserting something false under an authoritative-looking heading."""
+    from apps.courses.views import NTNU_KEY_DATES_BY_TERM
+
+    for code, entries in NTNU_KEY_DATES_BY_TERM.items():
+        year, term = current_semester.parse_code(code)
+        for entry in entries:
+            assert current_semester.start_monday_matches_term(
+                entry["date"], year, term,
+            ), f"{code} calendar row {entry['date']} is outside the {code} window"
+
+
+def test_the_opening_key_date_is_the_configured_terms_first_teaching_day() -> None:
+    from apps.courses.views import current_term_key_dates
+
+    entries = current_term_key_dates()
+    assert entries, f"no home-page calendar for {current_semester.CODE}"
+    assert entries[0]["date"].isoformat() == current_semester.START_MONDAY
+
+
+def test_key_dates_render_nothing_for_a_term_we_have_no_calendar_for(
+    monkeypatch,
+) -> None:
+    """A term whose 校曆 has not been published yet must not borrow
+    another term's rows under its own label — the sidebar says so
+    instead of asserting wrong dates."""
     from datetime import date
 
-    from apps.courses.views import _build_key_dates
+    from apps.courses.views import NTNU_KEY_DATES_BY_TERM, _build_key_dates
 
-    rows = _build_key_dates(date(2027, 1, 1))
+    unknown = "119-1"
+    assert unknown not in NTNU_KEY_DATES_BY_TERM
+    monkeypatch.setattr(current_semester, "CODE", unknown)
+    rows = _build_key_dates(date(2030, 9, 10))
+
+    assert len(rows) == 1
+    assert rows[0]["is_empty_state"] is True
+    assert unknown in rows[0]["label"]
+    assert rows[0]["date_label"] == ""
+
+
+# ---------------------------------------------------------------------------
+# The shipped rows must be the registrar's own dates
+# ---------------------------------------------------------------------------
+
+# Day-division (日間學制) milestones copied from the 學年度行事曆 published
+# by NTNU 教務處 (aa.ntnu.edu.tw): 114 學年度 (本校第387次行政會議通過,
+# 114年10月28日1141030110號簽修訂) and 115 學年度 (本校第391次行政會議通過).
+# The sidebar used to carry week-level guesses — 加退選截止 3/1 when the
+# registrar's deadlines were 3/8 and 3/9, 暑假開始 6/27 when it was 6/15 —
+# under a heading that reads as authoritative, which is a date a student
+# would act on. Anything the sidebar shows has to appear here.
+OFFICIAL_TERM_MILESTONES: dict[str, dict[str, tuple[int, int, int]]] = {
+    "114-2": {
+        "上課開始": (2026, 2, 23),
+        "退選截止": (2026, 3, 8),
+        "加選截止": (2026, 3, 9),
+        "期中考試": (2026, 4, 13),   # 4/13-18
+        "期末考試": (2026, 6, 8),    # 6/8-13
+        "暑假開始": (2026, 6, 15),
+    },
+    "115-1": {
+        "上課開始": (2026, 9, 7),
+        "退選截止": (2026, 9, 20),
+        "加選截止": (2026, 9, 21),
+        "期中考試": (2026, 10, 26),  # 10/26-31
+        "期末考試": (2026, 12, 21),  # 12/21-26
+        "寒假開始": (2026, 12, 28),
+    },
+}
+
+
+def test_no_shipped_key_date_is_invented() -> None:
+    from datetime import date
+
+    from apps.courses.views import NTNU_KEY_DATES_BY_TERM
+
+    for code, entries in NTNU_KEY_DATES_BY_TERM.items():
+        official = OFFICIAL_TERM_MILESTONES.get(code)
+        assert official, f"no official calendar recorded for {code}"
+        allowed = {date(*parts) for parts in official.values()}
+        for entry in entries:
+            assert entry["date"] in allowed, (
+                f"{code} row 「{entry['label']}」 {entry['date']} is not in the "
+                f"official 學年度行事曆"
+            )
+
+
+def test_the_configured_terms_calendar_covers_the_milestones_students_act_on(
+) -> None:
+    """開學, 加退選 and both examination weeks, or the sidebar is decoration."""
+    from datetime import date
+
+    from apps.courses.views import current_term_key_dates
+
+    official = OFFICIAL_TERM_MILESTONES[current_semester.CODE]
+    shown = {entry["date"] for entry in current_term_key_dates()}
+
+    for milestone in ("上課開始", "退選截止", "加選截止", "期中考試", "期末考試"):
+        assert date(*official[milestone]) in shown, (
+            f"{current_semester.CODE} sidebar is missing {milestone}"
+        )
+
+
+def test_key_dates_collapse_to_empty_state_when_all_past() -> None:
+    """A request landing after the term's last milestone should collapse
+    the row of 已結束 badges into a single empty-state message."""
+    from datetime import timedelta
+
+    from apps.courses.views import _build_key_dates, current_term_key_dates
+
+    last = max(entry["date"] for entry in current_term_key_dates())
+    rows = _build_key_dates(last + timedelta(days=1))
     assert len(rows) == 1
     assert rows[0]["is_empty_state"] is True
     assert "本學期已結束" in rows[0]["label"]

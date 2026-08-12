@@ -281,7 +281,7 @@ def test_candidate_add_refuses_a_course_enrolled_this_term(client):
     assert response.status_code == 302
     message = _banner(response, "candidate_error")
     assert "GEAI2001" in message
-    assert "已選上" in message
+    assert "已在本學期課表中" in message
     assert _pool_codes(student) == []
 
 
@@ -303,7 +303,7 @@ def test_candidate_add_refusal_is_a_409_for_json_callers(client):
     assert response.status_code == 409
     body = response.json()
     assert body["ok"] is False
-    assert "已選上" in body["error"]
+    assert "已在本學期課表中" in body["error"]
     assert not CandidatePoolRecord.objects.filter(student=student).exists()
 
 
@@ -326,7 +326,7 @@ def test_refused_enrolled_course_does_not_consume_a_pool_slot(client):
     refused = client.post(ADD_URL, {"course_code": "DJENR001"})
     accepted = client.post(ADD_URL, {"course_code": "DJEXTRA1"})
 
-    assert "已選上" in _banner(refused, "candidate_error")
+    assert "已在本學期課表中" in _banner(refused, "candidate_error")
     # The refusal wrote nothing, so the last free slot is still available.
     assert _banner(accepted, "candidate_added") == "DJEXTRA1"
     assert "DJENR001" not in _pool_codes(student)
@@ -365,8 +365,14 @@ def test_candidate_add_allows_a_course_dropped_this_term(client):
     assert _pool_codes(student) == ["GEAI2001"]
 
 
-def test_candidate_add_allows_a_planned_course_this_term(client):
-    """PLANNED is a plan, not an enrolment — the pool may still hold it."""
+def test_candidate_add_refuses_a_planned_course_this_term(client):
+    """PLANNED is on this term's schedule, so the pool must refuse it.
+
+    The client hides every code in ``payload.enrolled_codes`` — PLANNED
+    and ENROLLED alike — from the visible chips, so a pooled PLANNED
+    course renders no chip, has no 移除 button and still eats one of the
+    ``MAX_POOL_COURSES`` slots.
+    """
     course = _course(
         _teacher(), "GEAI2001", "藝術與生活", [{"day": 3, "period": 5}],
     )
@@ -377,8 +383,8 @@ def test_candidate_add_allows_a_planned_course_this_term(client):
 
     response = client.post(ADD_URL, {"course_code": "GEAI2001"})
 
-    assert _banner(response, "candidate_added") == "GEAI2001"
-    assert _pool_codes(student) == ["GEAI2001"]
+    assert "已在本學期課表中" in _banner(response, "candidate_error")
+    assert _pool_codes(student) == []
 
 
 # --- 批次加入候選 must refuse what is already enrolled -------------------
@@ -593,7 +599,7 @@ def test_batch_add_page_reports_the_enrolled_skip(client):
 
     content = response.content.decode("utf-8")
     assert "skipped_enrolled" in content
-    assert "本學期已選上" in content
+    assert "已在本學期課表" in content
 
 
 def test_future_planner_js_reports_the_enrolled_skip():
@@ -604,4 +610,4 @@ def test_future_planner_js_reports_the_enrolled_skip():
     ).read_text(encoding="utf-8")
 
     assert "skipped_enrolled" in source
-    assert "本學期已選上" in source
+    assert "已在本學期課表" in source

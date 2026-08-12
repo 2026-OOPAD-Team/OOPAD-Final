@@ -221,12 +221,22 @@ class CreditsFilter(FilterStrategy):
     def apply(
         self, courses: list[BaseCourse], context: SearchContext
     ) -> list[BaseCourse]:
-        """Filter by exact credit count."""
+        """Filter by exact credit count.
+
+        ``credits`` reaches us straight off the ``/search/`` query string
+        (SearchView appends this strategy for any non-empty value), so a
+        hand-edited ``?credits=abc`` must degrade to "no credit filter"
+        rather than raise — same contract as PeriodRangeFilter /
+        PeriodStartFilter / MinRatingFilter above.
+        """
         credits = context.extras.get("credits")
         if credits is None:
             return courses
 
-        target_credits = int(credits) if isinstance(credits, str) else credits
+        try:
+            target_credits = int(credits)
+        except (TypeError, ValueError):
+            return courses
         result = []
         for c in courses:
             if c.get_credits() == target_credits:

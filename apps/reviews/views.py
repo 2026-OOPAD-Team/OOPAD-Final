@@ -23,7 +23,8 @@ from django.views import View
 from apps.core import semester as current_semester
 from apps.core.json_utils import safe_json_for_script
 from apps.core.models import CourseRecord, StudentCourseEnrollmentRecord, StudentRecord
-from apps.core.services import course_record_to_domain
+from apps.core.services import course_record_to_domain, live_enrollment_filter
+from apps.core.term_schedule import current_term_index
 from apps.core.views import MobileAwareView
 from apps.core.views import (
     resolve_authenticated_student as _resolve_student,
@@ -37,8 +38,8 @@ from apps.reviews.services import (
     submit_structured_review,
     teacher_full_label,
 )
+from domain.core.semester_code import SEMESTER_RE
 from domain.core.student import Student
-from domain.reviews.course_rating import SEMESTER_RE
 from domain.reviews.grade_distribution import GradeDistribution
 from domain.reviews.structured_review import SECTION_LABELS
 from domain.tools.email_template import EmailTemplateGenerator
@@ -190,19 +191,23 @@ class WantedBoardView(MobileAwareView):
     def get_context_data(self, **kwargs):
         from django.db.models import Count, Q
 
-        from apps.core.models import CourseRecord, StudentCourseEnrollmentRecord
+        from apps.core.models import CourseRecord
 
         context = super().get_context_data(**kwargs)
         candidates = (
             CourseRecord.objects
             .select_related("teacher")
             .annotate(
+                # Scoped to the current term: the board is meant to point
+                # readers at courses people are sitting in NOW and cannot
+                # find a review for. An all-time count ranks by historical
+                # popularity instead, so a course nobody is taking this
+                # term heads 徵求評價 while the term's real gaps sink. The
+                # 人數 rendered next to it is the same numerator the
+                # search card and the teacher dashboard print.
                 live_enrolled=Count(
                     "enrollments",
-                    filter=Q(enrollments__status__in=[
-                        StudentCourseEnrollmentRecord.Status.PLANNED,
-                        StudentCourseEnrollmentRecord.Status.ENROLLED,
-                    ]),
+                    filter=live_enrollment_filter(),
                 ),
                 review_count=Count(
                     "reviewrecord",
@@ -661,21 +666,34 @@ class CourseDetailView(MobileAwareView):
 
     def get_context_data(self, **kwargs) -> dict:
         context = super().get_context_data(**kwargs)
+        # ``live_enrolled`` is annotated onto the lookup rather than
+        # counted separately: one query, and one shared definition of
+        # which rows hold a seat. Scoped to the current term because the
+        # header renders it as 「N / M 人」 over ``CourseRecord.capacity``,
+        # a per-term number. Counting every term showed 4 / 2 on a
+        # capacity-2 course while the search card for the same course
+        # showed 0 / 2, and the figure only stayed plausible for as long
+        # as no student had rows from a finished term.
         course_record = get_object_or_404(
-            CourseRecord.objects.select_related("teacher"),
+            CourseRecord.objects
+            .select_related("teacher")
+            .annotate(live_enrolled=Count(
+                "enrollments", filter=live_enrollment_filter(),
+            )),
             code=kwargs["course_code"],
         )
-        course = course_record_to_domain(course_record)
+        # One index answers for both halves of the header line: the
+        # meeting times (through the domain object) and the room. Reading
+        # the room off ``course_record`` instead printed this term's hours
+        # next to whatever room the catalog row was last written with —
+        # 1857 of the 2160 offered codes in 115-1 disagree.
+        schedule_index = current_term_index([course_record])
+        course = course_record_to_domain(course_record, index=schedule_index)
         # 通識 admission-cohort note (empty for most courses) — the page
         # header shows the clean name and hovers this.
         context["course_annotation"] = course_record.name_annotation
 
-        enrolled_count = course_record.enrollments.filter(
-            status__in=[
-                StudentCourseEnrollmentRecord.Status.PLANNED,
-                StudentCourseEnrollmentRecord.Status.ENROLLED,
-            ],
-        ).count()
+        enrolled_count = course_record.live_enrolled
 
         # B3: moderated (is_hidden) reviews must not appear in the list
         # nor feed the 4-dim aggregate / radar below.
@@ -767,6 +785,7 @@ class CourseDetailView(MobileAwareView):
         context.update({
             "course": course,
             "course_record": course_record,
+            "course_classroom": schedule_index.classroom_for(course_record),
             "timeslots_display": _timeslots_display(course),
             "enrolled_count": enrolled_count,
             "rating_aggregate": rating_aggregate,

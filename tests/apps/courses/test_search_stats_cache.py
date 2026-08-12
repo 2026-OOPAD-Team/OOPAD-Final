@@ -22,6 +22,7 @@ from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 
+from apps.core import semester as current_semester
 from apps.core.models import (
     CourseRecord,
     StudentCourseEnrollmentRecord,
@@ -111,8 +112,13 @@ def test_warm_cache_query_count_is_flat_regardless_of_catalog_size():
         _annotated_courses_with_stats()
 
     # Only the fingerprint counts run on a hit (no per-course fan-out).
+    # Six aggregates: course / grade / review / live-enrolment, plus the
+    # current term's CourseOffering and CourseTermScheduleOverride
+    # signatures, which the cards' 時段 and the time filters now read
+    # through ``apps.core.term_schedule``. Flat is the property under
+    # test; the bound keeps the same one-query slack it always had.
     assert _agg_queries(hit.captured_queries) == 0
-    assert len(hit.captured_queries) <= 5
+    assert len(hit.captured_queries) <= 7
 
 
 # --------------------------------------------------------------------------- #
@@ -314,6 +320,8 @@ def test_warm_cache_does_not_leak_enrolled_markers_between_users():
 
     StudentCourseEnrollmentRecord.objects.create(
         student=enrolled_student, course=course,
+        # The per-user 已選 marker reads the CURRENT-term active schedule.
+        semester=current_semester.CODE,
         status=StudentCourseEnrollmentRecord.Status.ENROLLED,
     )
 

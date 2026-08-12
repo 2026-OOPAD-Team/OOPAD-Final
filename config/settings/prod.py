@@ -32,6 +32,17 @@ Env vars (set in Railway dashboard):
                             back to ``/static/`` served by WhiteNoise.
     CSRF_TRUSTED_ORIGINS  — optional, comma-separated; defaults to the
                             ALLOWED_HOSTS prefixed with https://.
+    DJANGO_TRUSTED_PROXY_IPS
+                          — optional, comma-separated addresses or CIDR
+                            ranges of the reverse proxies in front of
+                            this service. Only requests arriving from
+                            one of these peers get their
+                            ``CF-Connecting-IP`` header believed as the
+                            real client address (see
+                            ``TRUSTED_PROXY_IPS`` in base.py). Leave
+                            unset while the Railway origin is directly
+                            reachable — trusting nothing is the safe
+                            default.
 """
 from __future__ import annotations
 

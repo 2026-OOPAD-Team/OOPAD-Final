@@ -13,6 +13,7 @@ import pytest
 from bs4 import BeautifulSoup
 from django.urls import reverse
 
+from apps.core import semester as current_semester
 from apps.core.models import (
     CourseRecord,
     StudentCourseEnrollmentRecord,
@@ -48,8 +49,11 @@ def _seed_catalog() -> StudentRecord:
         code="AAA0000", name="已選課程", credits=3, teacher=teacher,
         category="required", timeslots=[{"day": 1, "period": 1}], capacity=40,
     )
+    # Scoped readers only count an enrollment that belongs to the term
+    # being displayed; a literal semester silently stops excluding
+    # AAA0000 the moment the term rolls.
     StudentCourseEnrollmentRecord.objects.create(
-        student=student, course=enrolled, semester="114-2",
+        student=student, course=enrolled, semester=current_semester.CODE,
         status=StudentCourseEnrollmentRecord.Status.ENROLLED,
     )
     for i in range(1, ADDABLE_TOTAL + 1):
@@ -304,7 +308,7 @@ def test_dropped_course_reappears_in_addable_list(client) -> None:
     student = _seed_catalog()
     course = CourseRecord.objects.get(code="TST0002")
     StudentCourseEnrollmentRecord.objects.create(
-        student=student, course=course, semester="114-2",
+        student=student, course=course, semester=current_semester.CODE,
         status=StudentCourseEnrollmentRecord.Status.DROPPED,
     )
     response = client.get(_batch_add_url())
@@ -326,7 +330,8 @@ def test_planned_or_enrolled_course_stays_excluded(client, status) -> None:
     student = _seed_catalog()
     course = CourseRecord.objects.get(code="TST0003")
     StudentCourseEnrollmentRecord.objects.create(
-        student=student, course=course, semester="114-2", status=status,
+        student=student, course=course, semester=current_semester.CODE,
+        status=status,
     )
     response = client.get(_batch_add_url())
     codes = [row["code"] for row in response.context["rows"]]

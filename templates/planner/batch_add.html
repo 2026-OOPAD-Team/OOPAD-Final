@@ -306,7 +306,7 @@
             if (skippedTotal > 0) {
               var reasons = [];
               if (skippedExists.length) reasons.push('已在候選池 ' + skippedExists.length + ' 門');
-              if (skippedEnrolled.length) reasons.push('本學期已選上 ' + skippedEnrolled.length + ' 門');
+              if (skippedEnrolled.length) reasons.push('已在本學期課表 ' + skippedEnrolled.length + ' 門');
               if (skippedFull.length) reasons.push('候選池已滿 ' + skippedFull.length + ' 門');
               if (unknown.length) reasons.push('查無此課 ' + unknown.length + ' 門');
               msg += '，' + skippedTotal + ' 門未加入（' + reasons.join('、') + '）';

@@ -102,7 +102,7 @@ class TestIcsAdapter:
         adapter = IcsExportAdapter(
             course_lookup=lookup,
             semester_label="114-1",
-            semester_start_monday=date(2025, 9, 8),
+            semester_start_monday=date(2025, 9, 1),
         )
         report = adapter.sync(version)
         assert report.success is True
@@ -115,7 +115,7 @@ class TestIcsAdapter:
         adapter = IcsExportAdapter(
             course_lookup=lookup,
             semester_label="114-1",
-            semester_start_monday=date(2025, 9, 8),
+            semester_start_monday=date(2025, 9, 1),
         )
         report = adapter.sync(version)
         # 3 slots all map to NTNU_MAIN_PERIODS → 3 VEVENT blocks.
@@ -128,12 +128,12 @@ class TestIcsAdapter:
         adapter = IcsExportAdapter(
             course_lookup=lookup,
             semester_label="114-1",
-            semester_start_monday=date(2025, 9, 8),  # a Monday
+            semester_start_monday=date(2025, 9, 1),  # a Monday
         )
         report = adapter.sync(version)
-        # CSIE2030 slot 1 = (day=1, period=3) → 2025-09-08 10:20-11:10.
-        assert "DTSTART;TZID=Asia/Taipei:20250908T102000" in report.payload
-        assert "DTEND;TZID=Asia/Taipei:20250908T111000" in report.payload
+        # CSIE2030 slot 1 = (day=1, period=3) → 2025-09-01 10:20-11:10.
+        assert "DTSTART;TZID=Asia/Taipei:20250901T102000" in report.payload
+        assert "DTEND;TZID=Asia/Taipei:20250901T111000" in report.payload
 
     def test_special_chars_in_course_name_are_escaped(self, version) -> None:
         course = _StubCourse(
@@ -144,7 +144,7 @@ class TestIcsAdapter:
         adapter = IcsExportAdapter(
             course_lookup={"X1": course},
             semester_label="114-1",
-            semester_start_monday=date(2025, 9, 8),
+            semester_start_monday=date(2025, 9, 1),
         )
         report = adapter.sync(
             TimetableVersion(version_id="t", course_codes=("X1",))
@@ -163,7 +163,7 @@ class TestIcsAdapter:
         adapter = IcsExportAdapter(
             course_lookup={**lookup, "WEIRD": course},
             semester_label="114-1",
-            semester_start_monday=date(2025, 9, 8),
+            semester_start_monday=date(2025, 9, 1),
         )
         report = adapter.sync(
             TimetableVersion(version_id="t", course_codes=("CSIE2030", "WEIRD")),
@@ -183,7 +183,7 @@ def test_both_adapters_are_calendar_sync_subclasses(lookup) -> None:
     ics = IcsExportAdapter(
         course_lookup=lookup,
         semester_label="114-1",
-        semester_start_monday=date(2025, 9, 8),
+        semester_start_monday=date(2025, 9, 1),
     )
     assert isinstance(console, CalendarSyncAdapter)
     assert isinstance(ics, CalendarSyncAdapter)

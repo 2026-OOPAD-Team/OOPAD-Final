@@ -219,10 +219,8 @@ class NotificationsView(MobileAwareView):
     def get_context_data(self, **kwargs):
         from datetime import datetime, timedelta, timezone
 
-        from apps.core.models import (
-            StudentCourseEnrollmentRecord,
-            SyllabusAnnouncementRecord,
-        )
+        from apps.core.models import SyllabusAnnouncementRecord
+        from apps.planner.services import active_enrollments
 
         context = super().get_context_data(**kwargs)
         student = resolve_authenticated_student(self.request)
@@ -238,16 +236,16 @@ class NotificationsView(MobileAwareView):
         # past, so a syllabus change there is no longer relevant to that
         # student, and including it would make the read side disagree with
         # the publish-side recipient count.
+        #
+        # That agreement is why this goes through ``active_enrollments``
+        # rather than an open-coded status filter: the publish side
+        # (``teacher.SyllabusView``) restricts recipients to the current
+        # term, so an unscoped read here delivered announcements the
+        # teacher had just been told would reach nobody. Every student's
+        # timetable becomes a past term at once on a rollover, so the
+        # disagreement would have been the normal case, not an edge one.
         enrolled_course_ids = list(
-            StudentCourseEnrollmentRecord.objects
-            .filter(
-                student=student,
-                status__in=[
-                    StudentCourseEnrollmentRecord.Status.PLANNED,
-                    StudentCourseEnrollmentRecord.Status.ENROLLED,
-                ],
-            )
-            .values_list("course_id", flat=True)
+            active_enrollments(student).values_list("course_id", flat=True),
         )
 
         announcements = list(

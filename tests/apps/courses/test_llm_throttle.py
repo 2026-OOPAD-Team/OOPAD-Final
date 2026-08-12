@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 from django.core.cache import cache
-from django.test import RequestFactory
+from django.test import RequestFactory, override_settings
 
 from apps.courses.services import llm_throttle
 
@@ -99,11 +99,62 @@ def test_global_daily_cap(rf, monkeypatch):
     assert decision.reason == "global_day"
 
 
+@override_settings(TRUSTED_PROXY_IPS=["10.0.0.9"])
 def test_cf_connecting_ip_is_trusted_over_remote_addr(rf):
+    """The operator declared 10.0.0.9 a proxy, so its header is believed."""
     req = rf.get("/search/nl/?q=test")
     req.META["REMOTE_ADDR"] = "10.0.0.9"
     req.META["HTTP_CF_CONNECTING_IP"] = "203.0.113.5"
     assert llm_throttle.get_client_ip(req) == "203.0.113.5"
+
+
+@override_settings(TRUSTED_PROXY_IPS=["10.0.0.0/24"])
+def test_trusted_proxy_accepts_cidr_ranges(rf):
+    """Cloudflare publishes ranges, not single addresses."""
+    req = rf.get("/search/nl/?q=test")
+    req.META["REMOTE_ADDR"] = "10.0.0.42"
+    req.META["HTTP_CF_CONNECTING_IP"] = "203.0.113.5"
+    assert llm_throttle.get_client_ip(req) == "203.0.113.5"
+
+
+@override_settings(TRUSTED_PROXY_IPS=["172.16.0.1"])
+def test_cf_header_ignored_from_an_undeclared_peer(rf):
+    """A trusted-proxy list that doesn't cover the peer still rejects."""
+    req = rf.get("/search/nl/?q=test")
+    req.META["REMOTE_ADDR"] = "10.0.0.9"
+    req.META["HTTP_CF_CONNECTING_IP"] = "203.0.113.5"
+    assert llm_throttle.get_client_ip(req) == "10.0.0.9"
+
+
+def test_cf_connecting_ip_ignored_when_no_trusted_proxy_configured(rf):
+    """Default deployment declares no proxy, so the header is just a
+    client-supplied string and must not become the quota key."""
+    req = rf.get("/search/nl/?q=test")
+    req.META["REMOTE_ADDR"] = "10.0.0.9"
+    req.META["HTTP_CF_CONNECTING_IP"] = "203.0.113.5"
+    assert llm_throttle.get_client_ip(req) == "10.0.0.9"
+
+
+def test_rotating_cf_header_cannot_mint_fresh_quota_buckets(rf, monkeypatch):
+    """One client rotating CF-Connecting-IP must stay inside one bucket."""
+    monkeypatch.setenv("DJANGO_NL_LLM_PER_IP_HOURLY", "2")
+    monkeypatch.setenv("DJANGO_NL_LLM_GLOBAL_HOURLY", "9999")
+    monkeypatch.setenv("DJANGO_NL_LLM_GLOBAL_DAILY", "9999")
+
+    def spoofed(value: str):
+        req = rf.get("/search/nl/?q=test")
+        req.META["REMOTE_ADDR"] = "10.0.0.9"
+        req.META["HTTP_CF_CONNECTING_IP"] = value
+        return req
+
+    for value in ("1.1.1.1", "2.2.2.2"):
+        req = spoofed(value)
+        assert llm_throttle.check(req).allowed is True
+        llm_throttle.record(req)
+
+    decision = llm_throttle.check(spoofed("3.3.3.3"))
+    assert decision.allowed is False
+    assert decision.reason == "ip_hour"
 
 
 def test_spoofable_x_forwarded_for_is_ignored(rf):

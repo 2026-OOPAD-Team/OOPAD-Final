@@ -446,9 +446,14 @@ STUDENT_IDENTITIES: dict[str, list[str]] = {
 
 
 # Per-student enrollment timeline. Each row is (semester, course_code, status).
-# COMPLETED is for past terms, ENROLLED is the current term (113-1), PLANNED
-# is future. Credits are inferred from CourseRecord and stored alongside the
-# enrollment so totals stay correct even if the catalog changes.
+# COMPLETED is for past terms, ENROLLED and PLANNED are the term the demo
+# student is sitting in. Credits are inferred from CourseRecord and stored
+# alongside the enrollment so totals stay correct even if the catalog changes.
+#
+# The semesters below are authored against ``ENROLLMENT_BASE_CODE`` and
+# re-anchored onto the configured term by ``rebase_semester`` at seed
+# time — read them as "this term", "one term ago", "two terms ago". Do
+# not add a literal term here expecting it to survive a rollover.
 STUDENT_ENROLLMENTS: dict[str, list[tuple[str, str, str]]] = {
     # grade=2 students: admitted 113, currently in 114-2 (大二下).
     # Each 114-2 schedule was checked against the real timeslots for
@@ -553,6 +558,92 @@ COURSE_OFFERINGS: list[tuple[str, list[str]]] = [
     ("01UG006", ["112-1", "112-2", "113-1", "113-2", "114-1", "114-2"]),
     ("01UG011", ["112-1", "112-2", "113-1", "113-2", "114-1", "114-2"]),
 ]
+
+
+# The term ``STUDENT_ENROLLMENTS`` is written against. Its rows are the
+# demo student's CURRENT term; everything earlier is their history.
+ENROLLMENT_BASE_CODE = "114-2"
+
+
+def _half_year_index(year: int, term: int) -> int:
+    """Order a term on a single axis of half-years (autumn 0, spring 1).
+
+    暑修 (term 3) rides on the tail of the same academic year's spring
+    half and shares spring's index. No authored row is a summer term, and
+    a summer CURRENT term is handled by the verbatim branch in
+    ``rebase_semester``, so the shared index is never observable.
+    """
+    return year * 2 + (0 if term == 1 else 1)
+
+
+def rebase_semester(code: str) -> str:
+    """Re-anchor one authored demo semester onto the configured term.
+
+    ``STUDENT_ENROLLMENTS`` is a narrative — 本學期, 上學期, the term
+    before that — that happens to be written down as 114-2 and earlier.
+    Seeding it verbatim was survivable while the app only *labelled* the
+    current term, but the active-schedule queries now SCOPE to it, so a
+    database seeded at 115-1 handed the demo student a timetable, an ICS
+    export and a planner that were all empty: their enrollments existed
+    but belonged to a term nobody was reading. Shifting the whole
+    timeline keeps the story intact at any term, and keeps COMPLETED
+    rows strictly in the past where the credit buckets expect them.
+    """
+    if code == ENROLLMENT_BASE_CODE:
+        # Verbatim, so a 暑修 (term 3) configuration puts its ENROLLED
+        # rows in 暑修 instead of the spring term sharing its index.
+        return current_semester.CODE
+    base_year, base_term = current_semester.parse_code(ENROLLMENT_BASE_CODE)
+    shift = (
+        _half_year_index(current_semester.YEAR, current_semester.TERM)
+        - _half_year_index(base_year, base_term)
+    )
+    index = _half_year_index(*current_semester.parse_code(code)) + shift
+    return f"{index // 2}-{index % 2 + 1}"
+
+
+def _codes_offered_in_term_half(term: int) -> list[str]:
+    """Course codes whose timeline puts them in the ``term`` half of a year.
+
+    ``COURSE_OFFERINGS`` is a fixed list of past semesters, but what it
+    encodes about a course is its pattern: 資料結構 is an autumn course,
+    演算法 is a spring course. Reading the pattern instead of the literal
+    semester strings is what lets a seeded database stay coherent after
+    the current term rolls past the last year listed above.
+    """
+    return [
+        code
+        for code, semesters in COURSE_OFFERINGS
+        if any(current_semester.parse_code(s)[1] == term for s in semesters)
+    ]
+
+
+# The two ``STUDENT_ENROLLMENTS`` statuses that describe a course the
+# student is sitting in RIGHT NOW rather than one already behind them.
+ACTIVE_ENROLLMENT_STATUSES: frozenset[str] = frozenset({"enrolled", "planned"})
+
+
+def demo_active_codes_this_term() -> list[str]:
+    """Course codes the rebased demo timeline puts a student in this term.
+
+    ``rebase_semester`` shifts the whole authored timeline onto the
+    configured term, so WHICH courses are ENROLLED / PLANNED now follows
+    the configuration and no longer follows the half of the year those
+    rows were written against: a 114-2 spring row becomes a 115-1 autumn
+    enrollment. The current-term offering roster has to cover these
+    codes, or the same database that seats a student in 演算法 also says
+    演算法 does not run this term.
+    """
+    codes: list[str] = []
+    for rows in STUDENT_ENROLLMENTS.values():
+        for semester, course_code, status in rows:
+            if status not in ACTIVE_ENROLLMENT_STATUSES:
+                continue
+            if rebase_semester(semester) != current_semester.CODE:
+                continue
+            if course_code not in codes:
+                codes.append(course_code)
+    return codes
 
 
 # Demo password for the seeded student/teacher accounts. Overridable via
@@ -1131,21 +1222,56 @@ class Command(BaseCommand):
         ``COURSE_OFFERINGS`` above populate ``graduation.CourseOfferingRecord``
         (a different table). Without this pass a seeded DB has zero
         ``core.CourseOffering`` rows, so the gate 409s every legitimate
-        enroll ("本學期未開課"). We build a current-term offering for each
-        seeded course whose ``COURSE_OFFERINGS`` timeline includes the
-        current semester — so the gate's data source agrees with the
-        catalog, while autumn-only courses (e.g. CSU0013) still correctly
-        get no current-term offering.
+        enroll ("本學期未開課").
+
+        The roster FOLLOWS the configured term. This used to look the
+        configured semester string up in ``COURSE_OFFERINGS``, whose
+        timelines stop at 114-2, so the first time an operator followed
+        the term rollover runbook the seeder produced zero rows and every
+        seeded database answered 本學期未開課，無法選課 for every course,
+        the exact outage the runbook orders its steps to prevent. What
+        the timelines really encode is which HALF of the year a course
+        runs in, so we match on the term half and let the year follow the
+        configuration: spring courses in a spring term, autumn courses
+        (e.g. CSU0013) in an autumn term.
+
+        The half pattern is only a default, and the demo timeline
+        overrides it. ``rebase_semester`` shifts every demo enrollment
+        onto the configured term regardless of half, so at an autumn term
+        the half roster and the demo timeline disagreed and 10 of the
+        courses the demo students were sitting in had no offering: the
+        student who dropped 演算法 could not add it back (409 本學期未開
+        課，無法選課) and it was missing from 批次加課. The point of the
+        demo data is that the demo flows work, not that a course is filed
+        under a particular half, so the roster gives way: every course the
+        rebased timeline seats a student in this term is offered this
+        term. Courses nobody is sitting in still follow their half.
 
         Idempotent: upserts on the (school, year, term, serial_number)
         unique key. ``serial_number`` uses the course code (the demo has
         one section per course); real imports use the scraped 開課序號.
         """
         current_code = current_semester.CODE
+        offered_codes = _codes_offered_in_term_half(current_semester.TERM)
+        if not offered_codes:
+            # 暑修 (term 3) appears in no seeded timeline. An empty
+            # current term would make the whole demo un-enrollable, which
+            # is worse than an over-generous roster, so fall back to the
+            # full catalog and say so rather than seed nothing.
+            offered_codes = [code for code, _ in COURSE_OFFERINGS]
+            self.stdout.write(
+                self.style.WARNING(
+                    f"  current offerings ({current_code}): no seeded course "
+                    f"has a term-{current_semester.TERM} timeline; seeding the "
+                    f"whole catalog so the 當期開課 gate stays enrollable"
+                )
+            )
+        # The demo timeline wins over the half pattern (see above).
+        for code in demo_active_codes_this_term():
+            if code not in offered_codes:
+                offered_codes.append(code)
         created = 0
-        for code, semesters in COURSE_OFFERINGS:
-            if current_code not in semesters:
-                continue
+        for code in offered_codes:
             course = course_lookup.get(code)
             if course is None:
                 continue
@@ -1183,6 +1309,11 @@ class Command(BaseCommand):
           - UC-7 feasibility timeline
           - UC-9 已修課過濾
           - UC-14 EnrollmentSimulator historical-applicant counts
+
+        Every row's semester is re-anchored onto the configured term (see
+        ``rebase_semester``), so the demo student is always sitting in
+        本學期 rather than in whichever term the table happens to be
+        written against.
         """
         status_map = {
             "completed": StudentCourseEnrollmentRecord.Status.COMPLETED,
@@ -1204,7 +1335,7 @@ class Command(BaseCommand):
                 _, was_new = StudentCourseEnrollmentRecord.objects.update_or_create(
                     student=student,
                     course=course,
-                    semester=semester,
+                    semester=rebase_semester(semester),
                     defaults={
                         "status": status_map[status],
                         "grade": grade,
@@ -1212,7 +1343,9 @@ class Command(BaseCommand):
                     },
                 )
                 created += int(was_new)
-        self.stdout.write(f"  enrollments: {created} created")
+        self.stdout.write(
+            f"  enrollments ({current_semester.CODE} timeline): {created} created"
+        )
 
     def _seed_grade_distributions(
         self, course_lookup: dict[str, CourseRecord],

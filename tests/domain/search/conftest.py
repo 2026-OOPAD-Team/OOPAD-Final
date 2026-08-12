@@ -18,6 +18,7 @@ All fixtures are auto-discovered by pytest and available in any test method.
 import pytest
 from django.contrib.auth.models import User
 
+from apps.core import semester as current_semester
 from apps.core.models import (
     CourseRecord,
     StudentCourseEnrollmentRecord,
@@ -96,13 +97,13 @@ def sample_student(sample_courses):
     StudentCourseEnrollmentRecord.objects.create(
         student=student_record,
         course=sample_courses[0],
-        semester="2025-1",
+        semester=current_semester.CODE,
         status=StudentCourseEnrollmentRecord.Status.PLANNED,
     )
     StudentCourseEnrollmentRecord.objects.create(
         student=student_record,
         course=sample_courses[1],
-        semester="2025-1",
+        semester=current_semester.CODE,
         status=StudentCourseEnrollmentRecord.Status.PLANNED,
     )
 

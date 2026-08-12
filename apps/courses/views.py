@@ -10,7 +10,7 @@ from datetime import date
 from django.core.cache import cache
 from django.core.paginator import Paginator
 from django.core.serializers.json import DjangoJSONEncoder
-from django.db.models import Avg, Count, Q, Sum
+from django.db.models import Avg, Count, Max, Q, Sum
 from django.http import HttpRequest
 
 from apps.core import semester as current_semester
@@ -18,10 +18,12 @@ from apps.core.json_utils import safe_json_for_script
 from apps.core.models import (
     CourseOffering,
     CourseRecord,
+    CourseTermScheduleOverride,
     StudentCourseEnrollmentRecord,
     StudentRecord,
 )
 from apps.core.services import course_record_to_domain, school_period_map
+from apps.core.term_schedule import current_term_index
 from apps.core.views import MobileAwareView, resolve_authenticated_student
 from apps.courses.services import llm_throttle
 from apps.planner.models import TimetableVersionRecord
@@ -292,13 +294,29 @@ def _search_stats_fingerprint() -> str:
     )
     # live_enrolled counts PLANNED + ENROLLED together, so a status move
     # WITHIN that set leaves every course's count unchanged; only entering
-    # or leaving the set matters, which the count captures.
+    # or leaving the set matters, which the count captures. Scoped to the
+    # current term exactly like the annotation it fingerprints, so the key
+    # moves when (and only when) the displayed number can.
     live_enroll_count = StudentCourseEnrollmentRecord.objects.filter(
+        semester=current_semester.CODE,
         status__in=[
             StudentCourseEnrollmentRecord.Status.PLANNED,
             StudentCourseEnrollmentRecord.Status.ENROLLED,
         ],
     ).count()
+    # The cards' 時段 and the time filters read this term's offerings and
+    # teacher overrides (``apps.core.term_schedule``), so an import or a
+    # UC-18 edit must flip the key too. ``updated_at`` catches an
+    # in-place edit that leaves the row count constant. The one input no
+    # cheap aggregate sees is a CourseOfferingTimeSlot rewrite that does
+    # not touch its offering row; the TTL below backstops that, and an
+    # import is followed by a redeploy anyway.
+    offering_sig = CourseOffering.objects.filter(
+        year=current_semester.YEAR, term=current_semester.TERM,
+    ).aggregate(n=Count("id"), t=Max("updated_at"))
+    override_sig = CourseTermScheduleOverride.objects.filter(
+        year=current_semester.YEAR, term=current_semester.TERM,
+    ).aggregate(n=Count("id"), t=Max("updated_at"))
     parts = (
         current_semester.CODE,
         course_sig["n"], course_sig["cap"],
@@ -306,8 +324,20 @@ def _search_stats_fingerprint() -> str:
         review_sig["n"], review_sig["r"], review_sig["t"],
         review_sig["c"], review_sig["w"], review_sig["g"],
         live_enroll_count,
+        offering_sig["n"], _stamp(offering_sig["t"]),
+        override_sig["n"], _stamp(override_sig["t"]),
     )
     return ":".join(str(p) for p in parts)
+
+
+def _stamp(moment) -> str:
+    """Compact a datetime for use inside a cache key.
+
+    ``str(datetime)`` contains spaces, which memcached rejects (Django
+    warns with ``CacheKeyWarning``); microsecond precision keeps two
+    edits in the same second distinguishable.
+    """
+    return "0" if moment is None else moment.strftime("%Y%m%d%H%M%S%f")
 
 
 def _search_stats_cache_key() -> str:
@@ -360,6 +390,12 @@ def _compute_annotated_courses_with_stats():
     The A+ / workload aggregates run as separate queries instead of extra
     ``annotate`` joins so the enrollment ``Count`` isn't inflated by JOIN
     row multiplication.
+
+    ``live_enrolled`` is scoped to the current term because it is rendered
+    as the numerator of the "12/50" corner, and ``capacity`` is a
+    per-term number that ``EnrollView._eligibility_gate`` compares against
+    current-term rows only. Counting every term made a course that still
+    had free seats read as 60/50 while enrollment kept succeeding.
     """
     records = (
         CourseRecord.objects
@@ -367,14 +403,24 @@ def _compute_annotated_courses_with_stats():
         .annotate(
             live_enrolled=Count(
                 "enrollments",
-                filter=Q(enrollments__status__in=[
-                    StudentCourseEnrollmentRecord.Status.PLANNED,
-                    StudentCourseEnrollmentRecord.Status.ENROLLED,
-                ]),
+                filter=Q(
+                    enrollments__semester=current_semester.CODE,
+                    enrollments__status__in=[
+                        StudentCourseEnrollmentRecord.Status.PLANNED,
+                        StudentCourseEnrollmentRecord.Status.ENROLLED,
+                    ],
+                ),
             ),
         )
     )
-    domain_courses = [course_record_to_domain(r) for r in records]
+    records = list(records)
+    # One index for the whole catalog: resolving each row's term
+    # schedule on its own would put three queries behind every one of
+    # the ~13.5K courses this function materializes.
+    term_index = current_term_index(records)
+    domain_courses = [
+        course_record_to_domain(r, index=term_index) for r in records
+    ]
 
     # Latest grade-distribution row per course — ascending year order so
     # later years overwrite earlier ones in the dict build. The model
@@ -441,25 +487,58 @@ def _compute_annotated_courses_with_stats():
 # ---------------------------------------------------------------------------
 # Home page constants
 # ---------------------------------------------------------------------------
-# Semester calendar entries surfaced on the home page. There is no
-# AcademicCalendarRecord model yet, so the data lives as a Python
-# constant rather than as hardcoded HTML in the template. When the
-# project grows an AcademicCalendarRecord this dict is what the
-# fixture should seed.
+# Semester calendar entries surfaced on the home page, keyed by the term
+# they describe. There is no AcademicCalendarRecord model yet, so the
+# data lives as a Python constant rather than as hardcoded HTML in the
+# template. When the project grows an AcademicCalendarRecord this dict is
+# what the fixture should seed.
 #
-# Dates below track NTNU's 114-2 academic calendar at approximate
-# week-level resolution; refresh against
-# https://www.aa.ntnu.edu.tw/zh_tw/Calendar when the next term's
-# official table is published. Treat these as "good enough for the
-# dashboard summary" rather than the canonical office source.
-NTNU_114_2_KEY_DATES: tuple[dict, ...] = (
-    {"date": date(2026, 2, 17), "label": f"{current_semester.CODE} 開學", "kind": "past"},
-    {"date": date(2026, 3, 1),  "label": "加退選截止",       "kind": "past"},
-    {"date": date(2026, 4, 14), "label": "期中考週",         "kind": "past"},
-    {"date": date(2026, 6, 13), "label": "期末考週",         "kind": "neutral"},
-    {"date": date(2026, 6, 27), "label": "暑假開始",         "kind": "neutral"},
-    {"date": date(2026, 9, 8),  "label": "114-3 暑修開始",   "kind": "neutral"},
-)
+# The sidebar heading is the LIVE 本學期 code, so this must be keyed by
+# term: it used to be one flat spring-2026 tuple whose 開學 row
+# interpolated ``current_semester.CODE``, which meant the day the term
+# rolled the page would state 115-1 開學 above a February 2026 date. A
+# term with no entry here renders an empty state instead, because a wrong
+# date under an authoritative heading is worse than no date.
+#
+# Every row is copied from the 學年度行事曆 published by NTNU 教務處
+# (aa.ntnu.edu.tw/zh_tw/Calender), 日間學制 rows: 114 學年度 (本校第387次
+# 行政會議通過, 114年10月28日1141030110號簽修訂) and 115 學年度 (本校第391次
+# 行政會議通過). Nothing here is estimated. The rows used to be week-level
+# guesses — 加退選截止 3/1 when the registrar's own deadlines are 退選 3/8
+# and 加選 3/9, 暑假開始 6/27 when it is 6/15 — and the sidebar heading is
+# the authoritative 本學期 code, so a student reads them as the office's
+# dates and misses a deadline by a week. If the office has not published
+# a term's calendar yet, leave the term out: the empty state below is
+# honest, an approximation is not. Every date must sit inside its own
+# term's calendar window.
+#
+# 考試週 rows carry the FIRST day of the registrar's examination week
+# (期中考試 114-2 4/13-18, 115-1 10/26-31; 期末考試 114-2 6/8-13, 115-1
+# 12/21-26); the calendar adds 請以授課教師所訂日期為準, which is why the
+# label says 週 rather than naming a single examination.
+NTNU_KEY_DATES_BY_TERM: dict[str, tuple[dict, ...]] = {
+    "114-2": (
+        {"date": date(2026, 2, 23), "label": "114-2 開學", "kind": "past"},
+        {"date": date(2026, 3, 8),  "label": "退選截止",    "kind": "past"},
+        {"date": date(2026, 3, 9),  "label": "加選截止",    "kind": "past"},
+        {"date": date(2026, 4, 13), "label": "期中考週",    "kind": "past"},
+        {"date": date(2026, 6, 8),  "label": "期末考週",    "kind": "neutral"},
+        {"date": date(2026, 6, 15), "label": "暑假開始",    "kind": "neutral"},
+    ),
+    "115-1": (
+        {"date": date(2026, 9, 7),  "label": "115-1 開學", "kind": "neutral"},
+        {"date": date(2026, 9, 20), "label": "退選截止",    "kind": "neutral"},
+        {"date": date(2026, 9, 21), "label": "加選截止",    "kind": "neutral"},
+        {"date": date(2026, 10, 26), "label": "期中考週",   "kind": "neutral"},
+        {"date": date(2026, 12, 21), "label": "期末考週",   "kind": "neutral"},
+        {"date": date(2026, 12, 28), "label": "寒假開始",   "kind": "neutral"},
+    ),
+}
+
+
+def current_term_key_dates() -> tuple[dict, ...]:
+    """Key dates for the configured term, or ``()`` when we have none."""
+    return NTNU_KEY_DATES_BY_TERM.get(current_semester.CODE, ())
 # Alias the project-wide semester label. The hero greeting and per-version
 # rows downstream read from this name; the value lives in
 # ``apps.core.semester`` so the term rollover is a one-line edit.
@@ -467,7 +546,7 @@ CURRENT_SEMESTER_LABEL = current_semester.LABEL
 
 
 def _build_key_dates(today: date) -> list[dict]:
-    """Project the ``NTNU_114_2_KEY_DATES`` constant into template rows.
+    """Project the configured term's key dates into template rows.
 
     When every entry has already passed (e.g. the home page is loaded
     during the summer recess before 114-3 fixtures land) the sidebar
@@ -475,7 +554,29 @@ def _build_key_dates(today: date) -> list[dict]:
     any signal. In that case we collapse the list to a single empty-
     state row so the section reads as "semester is over, calendar will
     refresh later" rather than five identical past markers.
+
+    A term we hold no calendar for (any term after a rollover, until
+    ``NTNU_KEY_DATES_BY_TERM`` is extended) gets its own empty state
+    naming the term, so the sidebar never re-labels another term's dates
+    as 本學期.
     """
+    entries = current_term_key_dates()
+    if not entries:
+        logger.info(
+            "no home-page academic calendar for term %s; rendering the "
+            "empty state (extend NTNU_KEY_DATES_BY_TERM at rollover)",
+            current_semester.CODE,
+        )
+        return [
+            {
+                "date_label": "",
+                "label": f"{current_semester.CODE} 校曆尚未更新",
+                "kind": "neutral",
+                "is_past": False,
+                "is_today": False,
+                "is_empty_state": True,
+            }
+        ]
     rows = [
         {
             "date_label": f"{d['date'].month}/{d['date'].day}",
@@ -484,7 +585,7 @@ def _build_key_dates(today: date) -> list[dict]:
             "is_past": d["date"] < today,
             "is_today": d["date"] == today,
         }
-        for d in NTNU_114_2_KEY_DATES
+        for d in entries
     ]
     if rows and all(r["is_past"] for r in rows):
         return [
@@ -668,7 +769,7 @@ def _build_home_payload(
         student_record=student_record,
         conflicts=conflicts,
         candidate_pool=candidate_pool,
-        key_dates=NTNU_114_2_KEY_DATES,
+        key_dates=current_term_key_dates(),
         today=today,
     )
 
@@ -920,8 +1021,14 @@ class BaseCourseView(MobileAwareView):
         """Hydrate the logged-in student into a domain object with enrollments.
 
         Returns None if there is no authenticated user or no matching
-        ``StudentRecord``. Pulls PLANNED + ENROLLED courses so conflict
-        checks cover both confirmed and draft picks.
+        ``StudentRecord``.
+
+        The enrollment set comes from the one shared definition in
+        ``apps.planner.services._student_with_enrollments`` (this term's
+        PLANNED + ENROLLED rows). This used to be an open-coded copy of
+        that query WITHOUT the semester clause, so ``ConflictFilter``
+        dropped a course from 不衝堂 results whose only clash was a row
+        from a term that had already ended.
         """
         if not self.request.user.is_authenticated:
             return None
@@ -933,23 +1040,7 @@ class BaseCourseView(MobileAwareView):
         except StudentRecord.DoesNotExist:
             return None
 
-        enrollments = (
-            StudentCourseEnrollmentRecord.objects.filter(
-                student=student_record,
-                status__in=[
-                    StudentCourseEnrollmentRecord.Status.PLANNED,
-                    StudentCourseEnrollmentRecord.Status.ENROLLED,
-                ],
-            ).select_related("course__teacher")
-        )
-        enrolled_courses = [course_record_to_domain(e.course) for e in enrollments]
-        return Student(
-            student_id=student_record.student_id,
-            name=student_record.name,
-            department=student_record.department,
-            grade=student_record.grade,
-            enrolled_courses=enrolled_courses,
-        )
+        return _student_with_enrollments(student_record)
 
 
 def _safe_int(value, default):
@@ -2277,7 +2368,17 @@ class NLSearchView(BaseCourseView):
         context['nl_llm_active'] = (
             _nl_provider() in {"llm", "hybrid"} and _llm_available()
         )
-        context['nl_force_llm'] = bool(self.request.GET.get('force_llm'))
+        # 強制模型解析 is a signed-in-only control (see
+        # ``_force_llm_requested``). Surface both "you may use it" and
+        # "we dropped your request" so an anonymous visitor who typed
+        # ``&force_llm=1`` isn't left wondering why nothing happened.
+        force_llm_requested = bool(self.request.GET.get('force_llm'))
+        force_llm_available = self.request.user.is_authenticated
+        context['nl_force_llm'] = force_llm_requested and force_llm_available
+        context['nl_force_llm_available'] = force_llm_available
+        context['nl_force_llm_denied'] = (
+            force_llm_requested and not force_llm_available
+        )
         context['student'] = student_domain_obj
         # ``next`` target for the per-card 加入候選 POST forms (F27/F29a):
         # the current URL minus the banner params, same contract as
@@ -2285,6 +2386,27 @@ class NLSearchView(BaseCourseView):
         context['candidate_next'] = _path_without_banner_params(self.request)
 
         return context
+
+    def _force_llm_requested(self) -> bool:
+        """Whether this request may skip the rule-sufficiency gate.
+
+        ``force_llm`` exists to bypass the cost-saving gate, so every
+        request carrying it spends one model call plus one rerank. The
+        endpoint itself needs no login, which would let an anonymous
+        client drain the shared hourly / daily budget and push every
+        real student onto the regex fallback for the rest of the window.
+        Restricting the flag to signed-in users ties that spend to an
+        account without touching the ordinary anonymous search path.
+        """
+        if not self.request.GET.get("force_llm"):
+            return False
+        if not self.request.user.is_authenticated:
+            logger.info(
+                "Dropping force_llm from an anonymous request; the flag "
+                "skips the rule-sufficiency gate and requires a login.",
+            )
+            return False
+        return True
 
     def _run_hybrid_pipeline(
         self,
@@ -2327,7 +2449,7 @@ class NLSearchView(BaseCourseView):
         # rules-only deployment is not bypassable from the query
         # string. Throttle and rule-fallback-on-failure still apply.
         force_llm = (
-            bool(self.request.GET.get("force_llm"))
+            self._force_llm_requested()
             and _nl_provider() in {"llm", "hybrid"}
         )
         dispatcher = _build_dispatcher(
