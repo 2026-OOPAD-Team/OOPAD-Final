@@ -9,6 +9,7 @@ import re
 from collections import Counter
 
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.core.exceptions import NON_FIELD_ERRORS
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
 from django.http import Http404, HttpResponseRedirect
@@ -187,11 +188,20 @@ def _flatten_form_errors(form) -> tuple[dict[str, str], list[str]]:
     The edit template hand-writes every input (there is no ``{{ form }}``
     render), so it needs the messages keyed by field name for the inline
     hints plus a ready-to-print 「標籤：訊息」 list for the alert box.
+
+    Non-field errors (``clean()`` failures, model ``validate_unique``)
+    are keyed ``__all__``, which has no form field and therefore no
+    label. They go into the summary on their own instead of being
+    labelled with the raw key and hung off an input the template does
+    not render.
     """
     field_errors: dict[str, str] = {}
     summary: list[str] = []
     for name, messages in form.errors.items():
         message = " ".join(messages)
+        if name == NON_FIELD_ERRORS:
+            summary.append(message)
+            continue
         field_errors[name] = message
         field = form.fields.get(name)
         label = field.label if field is not None and field.label else name
@@ -705,9 +715,14 @@ class EditCourseView(TeacherOnlyMixin, MobileAwareView):  # UC-18
             # convention the hidden timeslots input relies on — so the
             # default is the rendered room, not the catalog's.
             "classroom": rendered.classroom,
-            "capacity": "0",
-            "reserved_capacity": "0",
-            "external_capacity": "0",
+            # Stored values, not "0": an absent key means "keep what is
+            # stored" everywhere else in this payload, and defaulting the
+            # three capacity inputs to zero silently emptied a course's
+            # 修課上限 / 保留名額 / 外系開放 on any POST that did not carry
+            # them — which the enrollment gate then reads as unlimited.
+            "capacity": str(course_record.capacity),
+            "reserved_capacity": str(course_record.reserved_capacity),
+            "external_capacity": str(course_record.external_capacity),
             "add_rule": course_record.add_rule,
             "contact_email": "",
             "office": "",
@@ -1110,7 +1125,16 @@ class CreateCourseView(TeacherOnlyMixin, MobileAwareView):  # UC-18
         # graduation credit math. The create form now never writes over
         # an existing row at all; reassigning an instructor-less course
         # is a 系辦 operation, not a self-service one.
-        existing = CourseRecord.objects.filter(school=school, code=code).first()
+        # ``iexact`` on the code: an exact match let a case variant walk
+        # straight past this guard (post ``ge1001`` while ``GE1001``
+        # exists and the unique constraint does not fire either), so a
+        # teacher could plant a near-duplicate of a real catalog course
+        # that students then see twice in search.
+        existing = (
+            CourseRecord.objects
+            .filter(school=school, code__iexact=code)
+            .first()
+        )
         if existing is not None:
             logger.warning(
                 "Blocked create-form overwrite of %s/%s by teacher %s "

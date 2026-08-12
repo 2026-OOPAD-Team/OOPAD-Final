@@ -778,7 +778,7 @@
           }
           const reasons = [];
           if (existsN) reasons.push(`已在池 ${existsN}`);
-          if (enrolledN) reasons.push(`本學期已選上 ${enrolledN}`);
+          if (enrolledN) reasons.push(`已在本學期課表 ${enrolledN}`);
           if (fullN) reasons.push(`已滿 ${fullN}`);
           if (unknownN) reasons.push(`查無 ${unknownN}`);
           showToast(

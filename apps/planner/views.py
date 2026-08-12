@@ -49,12 +49,8 @@ from apps.planner.services import (
     empty_slots_for_student,
     enrollment_simulator,
 )
+from domain.core.semester_code import SEMESTER_PATTERN
 from domain.planner.timetable_planner import MAX_CANDIDATES_PER_SLOT
-
-# The ROC ``113-1`` semester format is one convention shared across the
-# whole system; RecordsView validates transcript rows against the same
-# string the reviews form uses.
-from domain.reviews.course_rating import SEMESTER_PATTERN
 
 logger = logging.getLogger(__name__)
 
@@ -1697,11 +1693,25 @@ def _write_enrollment_status(
     row flips instead of spawning a duplicate, ``credits_earned`` only
     carried for a COMPLETED row, and the graduation credit buckets
     resynced afterwards so UC-6 / UC-7 never read a stale total.
+
+    The resync only runs when the transition can actually move credits,
+    i.e. COMPLETED on one side of it or the other. Buckets are built from
+    COMPLETED rows alone, so resyncing after a 退選 (PLANNED/ENROLLED ->
+    DROPPED) recomputed an identical result while deleting and
+    recreating every bucket row for that student — a wipe window on a
+    hot path in exchange for nothing.
     """
     from apps.core.models import StudentCourseEnrollmentRecord
     from apps.graduation.services import sync_credit_buckets_from_completions
 
-    is_completed = status == StudentCourseEnrollmentRecord.Status.COMPLETED
+    completed = StudentCourseEnrollmentRecord.Status.COMPLETED
+    is_completed = status == completed
+    was_completed = StudentCourseEnrollmentRecord.objects.filter(
+        student=student_record,
+        course=course,
+        semester=semester,
+        status=completed,
+    ).exists()
     StudentCourseEnrollmentRecord.objects.update_or_create(
         student=student_record,
         course=course,
@@ -1711,7 +1721,8 @@ def _write_enrollment_status(
             "credits_earned": course.credits if is_completed else None,
         },
     )
-    sync_credit_buckets_from_completions(student_record)
+    if is_completed or was_completed:
+        sync_credit_buckets_from_completions(student_record)
 
 
 class RecordsView(MobileAwareView):
@@ -1726,9 +1737,9 @@ class RecordsView(MobileAwareView):
 
     template_name = "planner/records.html"
 
-    # One shared definition with the reviews form (see the comment on
-    # ``SEMESTER_PATTERN``): a duplicated literal is how the Unicode-digit
-    # hole survived a round of hardening on the reviews side only.
+    # One shared definition, in ``domain.core.semester_code``: a
+    # duplicated literal is how the Unicode-digit hole survived a round
+    # of hardening on the reviews side only.
     SEMESTER_RE = SEMESTER_PATTERN
 
     def get_context_data(self, **kwargs):
@@ -2259,15 +2270,17 @@ class DropView(View):
                 request, {"drop_error": message},
             ))
 
-        record = CourseRecord.objects.filter(code=course_code).first()
-        if record is None:
-            return fail(f"未知課程代碼: {course_code or '(空白)'}", 400)
-
+        # Resolve the course THROUGH the student's own enrollment row.
+        # ``CourseRecord`` uniqueness is (school, code), so looking the
+        # catalog up by code alone can pick a different school's row and
+        # then refuse a drop for a course that really is on this
+        # student's schedule. The row already names the right course.
         row = (
             StudentCourseEnrollmentRecord.objects
+            .select_related("course")
             .filter(
                 student=student_record,
-                course=record,
+                course__code=course_code,
                 semester=current_semester.CODE,
                 status__in=(
                     StudentCourseEnrollmentRecord.Status.PLANNED,
@@ -2277,12 +2290,15 @@ class DropView(View):
             .first()
         )
         if row is None:
+            if not CourseRecord.objects.filter(code=course_code).exists():
+                return fail(f"未知課程代碼: {course_code or '(空白)'}", 400)
             logger.info(
                 "drop skipped student=%s course=%s: not on this term schedule",
                 getattr(student_record, "student_id", "?"),
-                record.code,
+                course_code,
             )
             return fail("這門課不在本學期課表中，無法退選", 409)
+        record = row.course
 
         _write_enrollment_status(
             student_record,
@@ -2650,7 +2666,16 @@ def _drop_from_candidate_pool(
         if record is None:
             return [], []
         entries, groups = _pool_without_code(record, course_code)
-        if entries != record.entries or groups != record.groups:
+        # Compare against the NORMALIZED stored value, not the raw JSON:
+        # ``_pool_without_code`` returns normalized shapes, so comparing
+        # them with whatever happens to sit in the column made an
+        # untouched pool look changed and rewrote the row (plus its
+        # ``updated_at``) on every 選課, including the common case where
+        # the enrolled course was never a candidate at all.
+        if (
+            entries != _normalized_pool_entries(record.entries)
+            or groups != normalize_groups(record.groups)
+        ):
             record.entries = entries
             record.groups = groups
             record.save(update_fields=["entries", "groups", "updated_at"])
@@ -2660,17 +2685,23 @@ def _drop_from_candidate_pool(
 def _enrolled_this_term_codes(
     student_record: StudentRecord | None, course_codes: Iterable[str],
 ) -> set[str]:
-    """The subset of ``course_codes`` already ENROLLED in the current term.
+    """The subset of ``course_codes`` already on this term's schedule.
 
     The read side of the same invariant ``_drop_from_candidate_pool``
     maintains on the write side: the candidate pool and this term's
-    enrolled set are disjoint. Enrolling (直接選課 / 套用方案) purges the
-    pool; this lookup keeps the other direction shut so an
-    already-enrolled course cannot be pooled back in.
+    schedule are disjoint. Enrolling (直接選課 / 套用方案) purges the
+    pool; this lookup keeps the other direction shut so a course already
+    on the schedule cannot be pooled back in.
 
-    Only current-term ENROLLED counts. A PLANNED pick is a plan rather than
-    an enrolment, and a past-term or DROPPED row says nothing about this
-    term, so all of those remain legitimate candidates.
+    PLANNED counts as well as ENROLLED, because that is the set the
+    client hides: the React planner drops every code in
+    ``payload.enrolled_codes`` (``_student_enrolled_codes``, PLANNED +
+    ENROLLED) from the visible chips. Excluding only ENROLLED here left
+    a PLANNED course poolable as an entry that renders no chip, has no
+    移除 button and still eats one of the ``MAX_POOL_COURSES`` slots —
+    the same ghost state, reached through PLANNED instead. A past-term
+    or DROPPED row says nothing about this term, so those remain
+    legitimate candidates.
 
     Batched on purpose: the multi-code entrances (批次加入候選池, the
     ``?slot=`` deep-link merge) check a whole list per request, so one
@@ -2689,7 +2720,10 @@ def _enrolled_this_term_codes(
             student=student_record,
             course__code__in=codes,
             semester=current_semester.CODE,
-            status=StudentCourseEnrollmentRecord.Status.ENROLLED,
+            status__in=(
+                StudentCourseEnrollmentRecord.Status.PLANNED,
+                StudentCourseEnrollmentRecord.Status.ENROLLED,
+            ),
         )
         .values_list("course__code", flat=True)
     )
@@ -2698,11 +2732,11 @@ def _enrolled_this_term_codes(
 def _is_enrolled_this_term(
     student_record: StudentRecord, course_code: str,
 ) -> bool:
-    """True when ``course_code`` is an ENROLLED row for the current term.
+    """True when ``course_code`` is on this term's schedule already.
 
     Single-code shorthand over ``_enrolled_this_term_codes`` so every
-    entrance to the pool decides "already enrolled?" by the exact same
-    query.
+    entrance to the pool decides "already on the schedule?" by the exact
+    same query.
     """
     return bool(_enrolled_this_term_codes(student_record, [course_code]))
 
@@ -2924,8 +2958,8 @@ class CandidateAddView(_CandidatePoolEndpointBase):
                 request, wants_json, f"未知課程代碼: {course_code}", 400,
             )
 
-        # The pool and this term's enrolled set are disjoint. Accepting a
-        # course already enrolled this term minted an entry the client
+        # The pool and this term's schedule are disjoint. Accepting a
+        # course already on the schedule minted an entry the client
         # filters out of the visible chips (no chip means no 移除 button)
         # that still consumed one of the MAX_POOL_COURSES slots, with no UI
         # left to reclaim it. Refuse loudly (409 +
@@ -2934,13 +2968,14 @@ class CandidateAddView(_CandidatePoolEndpointBase):
         # and no empty CandidatePoolRecord for a student who had none.
         if _is_enrolled_this_term(student_record, course_code):
             logger.info(
-                "candidate add blocked (already enrolled) student=%s course=%s",
+                "candidate add blocked (already on schedule) student=%s "
+                "course=%s",
                 getattr(student_record, "student_id", "?"),
                 course_code,
             )
             return self._fail(
                 request, wants_json,
-                f"{course_code} 本學期已選上，不需加入候選池", 409,
+                f"{course_code} 已在本學期課表中，不需加入候選池", 409,
             )
 
         # Serialize concurrent pool edits (two tabs adding at once) the

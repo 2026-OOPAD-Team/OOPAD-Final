@@ -38,8 +38,8 @@ from apps.reviews.services import (
     submit_structured_review,
     teacher_full_label,
 )
+from domain.core.semester_code import SEMESTER_RE
 from domain.core.student import Student
-from domain.reviews.course_rating import SEMESTER_RE
 from domain.reviews.grade_distribution import GradeDistribution
 from domain.reviews.structured_review import SECTION_LABELS
 from domain.tools.email_template import EmailTemplateGenerator

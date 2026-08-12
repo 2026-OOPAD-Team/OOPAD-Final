@@ -992,7 +992,13 @@ function PlannerApp() {
             delete next[c.code];
             return next;
           });
-          setAddedCodes(data.enrolled_codes || []);
+          // Only adopt a schedule the server actually sent. `|| []`
+          // would turn a response missing the key into "you have no
+          // courses" and blank the whole grid; keeping the previous
+          // state makes that failure inert instead.
+          if (Array.isArray(data.enrolled_codes)) {
+            setAddedCodes(data.enrolled_codes);
+          }
         } else {
           setDropStates((s) => ({
             ...s, [c.code]: 'error:' + (data.error || '退選失敗，請重試'),

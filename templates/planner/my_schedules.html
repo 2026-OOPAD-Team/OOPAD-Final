@@ -42,6 +42,17 @@
     </div>
   {% else %}
 
+  {% comment %}
+  DropView's form-encoded failure path redirects here with ?drop_error=.
+  Without this block the refusal was invisible and the page looked as
+  though the 退選 had gone through.
+  {% endcomment %}
+  {% if request.GET.drop_error %}
+    <div class="app-card p-3 mb-4" style="background: var(--danger-50, #fef2f2); border-color: var(--danger-500);">
+      <p class="text-[13px]" style="color: var(--danger-700)">退選失敗：{{ request.GET.drop_error }}</p>
+    </div>
+  {% endif %}
+
   {% if apply_result %}
     {% if apply_result.error %}
       <div class="app-card p-3 mb-4" style="background: var(--danger-50, #fef2f2); border-color: var(--danger-500);">
